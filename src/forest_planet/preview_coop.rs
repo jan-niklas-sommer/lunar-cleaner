@@ -1086,10 +1086,10 @@ fn grant_for_aim(
     let Some((pulse,step))=terms else {return no(HeatDenial::UnownedTool);};
     let base = f64::from(pulse.reach_m);
     let reach = routed.map_or(base, |v| v.1);
-    // Ground-only trusted adapter may compute the existing close-gesture
-    // extension. Here also bound it by that canonical maximum (standing height
-    // 1.68m, crouch 0.43m); no object can receive the extended distance.
-    let max_reach = if kind == HeatRouteKind::Ground
+    // Trusted routed close gestures share the actual standing envelope.
+    // The router has the real stance, first occluder and horizontal check;
+    // independently reject more than the absolute configured maximum here.
+    let max_reach = if matches!(kind,HeatRouteKind::Ground|HeatRouteKind::Object)
         && matches!(
             economy.tools()[aim.tool_index].id.as_str(),
             "atem" | "feuerstock"
@@ -1104,6 +1104,13 @@ fn grant_for_aim(
     let distance = aim.eye_m.distance(aim.contact_m);
     if !distance.is_finite() || distance > reach + 1e-7 {
         return no(HeatDenial::OutOfReach);
+    }
+    if kind==HeatRouteKind::Object&&distance>base+1e-7{
+        let Some(up)=aim.eye_m.try_normalize()else{return no(HeatDenial::OutOfReach)};
+        let offset=aim.contact_m-aim.eye_m;let vertical=-up.dot(offset);
+        if vertical<=0.||!vertical.is_finite()||(offset+up*vertical).length()>base+1e-7{
+            return no(HeatDenial::OutOfReach)
+        }
     }
     if hint.distance(aim.ground_direction) * world_radius > MAX_HINT_ERROR_M {
         return no(HeatDenial::WrongAim);

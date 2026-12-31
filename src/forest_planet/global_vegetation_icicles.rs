@@ -16,7 +16,7 @@ use crate::{
         ConfirmedObjectFrostRead, ObjectFrostSite, ObjectPresentationStamp, ObjectSurface,
         VegetationFrostAttachment, active_geometry, frost_contact_tag, object_site_at_mesh_point,
     },
-    preview_scene_contact::SceneContactTag,
+    preview_scene_contact::{SceneContactTag,set_component_if_changed,PublishedContactBounds},
     preview_snow_coverage::SnowCoverageMode,
     preview_streaming_mesh::LocalFrame,
 };
@@ -409,7 +409,10 @@ fn transform(source: &Source, model: GlobalTreeIcicle, frame: LocalFrame) -> Tra
 }
 fn hide_ice(world:&mut World,ice:&Ice)->bool {
     let Ok(mut e)=world.get_entity_mut(ice.entity)else{return false;};
-    e.insert((Visibility::Hidden,InheritedVisibility::HIDDEN,SceneContactTag::Ignore));true
+    set_component_if_changed(&mut e,Visibility::Hidden);
+    set_component_if_changed(&mut e,InheritedVisibility::HIDDEN);
+    set_component_if_changed(&mut e,SceneContactTag::Ignore);
+    true
 }
 fn publish(world: &mut World, source: &Source, ice: &Ice, frame: LocalFrame) -> bool {
     if source.mask&(1<<ice.model.index)==0 || (source.hd&&!ice.confirmed){return hide_ice(world,ice);}
@@ -418,31 +421,30 @@ fn publish(world: &mut World, source: &Source, ice: &Ice, frame: LocalFrame) -> 
     }
     let tr = transform(source, ice.model, frame);
     let shown = ice.model.fraction >= HIDDEN_FRACTION;
-    world.entity_mut(ice.entity).insert((
-        ice.model,
-        tr,
-        GlobalTransform::from(tr),
-        Visibility::Inherited,
-        InheritedVisibility::VISIBLE,
-        VegetationFrostAttachment {
+    {
+        let mut e=world.entity_mut(ice.entity);
+        set_component_if_changed(&mut e,ice.model);
+        set_component_if_changed(&mut e,tr);
+        set_component_if_changed(&mut e,GlobalTransform::from(tr));
+        set_component_if_changed(&mut e,VegetationFrostAttachment {
             id: source.id,
             source_scene: source.scene,
             produced_frame: frame,
-        },
-    ));
-    // Existing generated-geometry eligibility resolves this actual cone mesh
-    // against the real active source and frame. Never invent a snow hit.
+        });
+        // Only a genuinely visible supported cone may become visible for the
+        // existing active_geometry check. A settled hidden cone never toggles.
+        if shown {
+            set_component_if_changed(&mut e,Visibility::Inherited);
+            set_component_if_changed(&mut e,InheritedVisibility::VISIBLE);
+        }
+    }
     if shown {
         if let Ok(Some(tag)) = frost_contact_tag(world, ice.entity, SnowCoverageMode::Opaque) {
-            world.entity_mut(ice.entity).insert(tag);
+            set_component_if_changed(&mut world.entity_mut(ice.entity),tag);
             return true;
         }
     }
-    world.entity_mut(ice.entity).insert((
-        Visibility::Hidden,
-        InheritedVisibility::HIDDEN,
-        SceneContactTag::Ignore,
-    ));
+    hide_ice(world,ice);
     !shown
 }
 // Exactly the existing generated cone geometry/contact owner, initialized
@@ -452,10 +454,16 @@ fn spawn_ice(world:&mut World,source:&Source,index:u8,a:[f32;4],frame:LocalFrame
     let mut model=GlobalTreeIcicle{id:source.id,index,anchor_model:Vec3::new(a[0],a[1],a[2]),radius_model:a[3],full_length_model:stable_length(source.id,index),fraction:1.};
     let target=confirmed_fraction(source,model,marks)?;model.fraction=target;
     let tr=transform(source,model,frame);
+    let bounds=Aabb::from_min_max(Vec3::new(-anchors::ICE_CONE_RADIUS_M,-0.5,-anchors::ICE_CONE_RADIUS_M),Vec3::new(anchors::ICE_CONE_RADIUS_M,0.5,anchors::ICE_CONE_RADIUS_M));
+    // The native cone is generated once and never changed in place. All
+    // animation is its entity transform, not the shared mesh positions.
+    let proof=world.get_resource::<Assets<Mesh>>().and_then(|a|a.get(mesh))
+        .and_then(|m|PublishedContactBounds::capture(mesh.id(),m,1,bounds));
     let entity=world.spawn((Name::new("E281 global measured canopy icicle"),model,Mesh3d(mesh.clone()),MeshMaterial3d(material.clone()),tr,
         GlobalTransform::from(tr),Visibility::Inherited,InheritedVisibility::VISIBLE,
-        Aabb::from_min_max(Vec3::new(-anchors::ICE_CONE_RADIUS_M,-0.5,-anchors::ICE_CONE_RADIUS_M),Vec3::new(anchors::ICE_CONE_RADIUS_M,0.5,anchors::ICE_CONE_RADIUS_M)),
+        bounds,
         NotShadowCaster,VegetationFrostAttachment{id:source.id,source_scene:source.scene,produced_frame:frame})).id();
+    if let Some(proof)=proof{world.entity_mut(entity).insert(proof);}
     let ice=Ice{entity,model,target,confirmed:true};
     if !publish(world,source,&ice,frame){world.despawn(entity);return None;}
     Some(ice)

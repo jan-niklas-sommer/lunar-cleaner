@@ -116,7 +116,7 @@ fn ready(world:&World,play:&NativeSessionPlay)->bool{
     // near coverage witness as the authoritative dispatch, no independent
     // guessed remote/dual decor permission. Actual sweep/aim still belongs
     // to the single canonical Host actor lane.
-    native_split::partner_scene_ready(world,play)
+    native_split::partner_scene_ready(world,play)&&native_split_camera::ready_for_input(world,play)
 }
 fn equipment_cycle(play:&NativeSessionPlay,pad:NativePadFrame)->Option<RuntimeInput>{
     if !pad.previous_tool&&!pad.next_tool{return None;}
@@ -262,6 +262,14 @@ pub(super) fn sample(world:&mut World){
             input.pending=Some(PendingInput{binding,source,input:input_frame});
         }
     });
+}
+/// A camera/layout can become invalid between PreUpdate input sampling and
+/// dispatch. Drop that presentation lease and require a neutral P2 device
+/// before the next valid visual pair arms; never replay held input.
+pub(super) fn invalidate_visual(world:&mut World){
+    if let Some(mut input)=world.get_resource_mut::<NativeSplitInput>(){
+        input.pending=None;input.partner_ready=false;input.partner_gate.disarm();input.close_shop();
+    }
 }
 /// One current physical frame for the actual same-world local participant.
 /// Never replay an old held trigger/pose after a source/binding change.

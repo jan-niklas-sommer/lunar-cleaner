@@ -73,6 +73,39 @@ mod cap_tests {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("assets"))
     }
+    #[test]
+    fn actual_consumed_flame_keeps_clearing_fixed_footprint_after_centre_is_free(){
+        use terrain::ForestTerrainSettings;
+        let terrain=ForestTerrain::with_settings(42,2000.,ForestTerrainSettings{
+            mean_elevation_m:8.,broad_amplitude_m:0.,hill_amplitude_m:0.,detail_amplitude_m:0.,..Default::default()
+        }).unwrap();
+        let mut frost=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
+        let mut economy=ForestEconomy::load(&assets(),true).unwrap();
+        let index=economy.tools().iter().position(|tool|tool.id=="flammenwerfer").unwrap();
+        assert!(economy.select(index));
+        let d=DVec3::Y;let ground=terrain.ground_position(d).unwrap();
+        let frame=LocalFrame::from_radial(ground,d).unwrap();
+        let aim=BodyHeatAim{frame,origin:ground+d*1.68,forward:-d,eye_height_m:1.68};
+        let mut world=World::new();world.insert_resource(Assets::<Mesh>::default());
+        let mut system=SystemState::<SceneContactQuery>::new(&mut world);
+        let q=system.get(&world).unwrap();
+        let mut marks=GlobalObjectMarks::default();let mut paid=0.;let mut count=0;
+        for _ in 0..64{
+            let (pulse,_)=economy.server_pulse_profile(index).unwrap();
+            let target=resolve_heat_target_with_radius(&world,&q,&terrain,&frost,economy.selected(),aim,0.15,pulse.radius_m).unwrap();
+            if !target.eligible(){assert!(matches!(target,HeatTarget::ExposedGround(_)));break}
+            let offers=economy.tick_heat(0.05,true,true);
+            for offer in offers{
+                let got=dispatch_consumed_pulse(&world,&q,&terrain,&mut frost,&mut economy,&mut marks,aim,0.15,offer).unwrap();
+                assert!(got.newly_thawed_m2()>0.);
+                paid+=got.newly_thawed_m2();count+=1;
+            }
+        }
+        assert!(count>2);
+        let (pulse,_)=economy.server_pulse_profile(index).unwrap();
+        assert!(!frost.cap_has_thawable(d,f64::from(pulse.radius_m)).unwrap());
+        assert!(paid>1.);
+    }
     fn root_global(world: &mut World, root: Entity, frame: LocalFrame) -> GlobalTransform {
         let pose = *world.get::<DecorBodyPose>(root).unwrap();
         let g = GlobalTransform::from(pose.transform(frame));

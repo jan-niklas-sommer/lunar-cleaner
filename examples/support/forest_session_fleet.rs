@@ -925,11 +925,8 @@ pub(super) fn prepare_industry_storage_demand(world:&World,play:&NativeSessionPl
 /// Exact operation-local routing for all actual session/vehicle/robot
 /// receipts. Only current active + staged chunks; no retained global key
 /// history or copied receipt payload to exhaust as the planet melts.
-pub(super) fn notice_delta_visible(pending:&mut BTreeSet<ChunkId>,delta:&ThawDelta,stream:&GlobalStreamRender)->Result<(),String> {
-    if delta.changed_cells==0{return Ok(());}
-    let changed=DirtyFrostTiles::from_delta(delta)?;
-    pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&stream.snow_candidate_chunks())?);
-    Ok(())
+pub(super) fn notice_delta_visible(pending:&mut SnowDirtyQueue,delta:&ThawDelta,stream:&GlobalStreamRender)->Result<(),String> {
+    super::notice_snow_delta(pending,delta,stream)
 }
 
 /// Real current authenticated post-peer radial foot capsule. This is only

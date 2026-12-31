@@ -4,7 +4,7 @@
 //! ForestEconomy HeatPulse and passes it exactly once to dispatch.
 use crate::{
     global_heat::{
-        GlobalHeatReceipt, GroundContact, GroundReachWitness, first_ground_contact,
+        GlobalHeatReceipt, GroundContact, GroundReachWitness, first_ground_contact_checked,
         standing_ground_reach,
     },
     global_object_frost::{
@@ -85,7 +85,7 @@ fn unit(v: DVec3) -> Option<DVec3> {
     }
     v.try_normalize()
 }
-fn ray_for(aim: BodyHeatAim, reach: f64) -> Result<AimRay, ObjectHeatError> {
+pub(crate) fn ray_for(aim: BodyHeatAim, reach: f64) -> Result<AimRay, ObjectHeatError> {
     if !reach.is_finite() || reach <= 0. || reach > 60. {
         return Err(ObjectHeatError::InvalidAim);
     }
@@ -128,7 +128,7 @@ fn canonical_ground(
     let up = unit(aim.origin).ok_or(ObjectHeatError::InvalidGround)?;
     let ray = unit(aim.forward).ok_or(ObjectHeatError::InvalidAim)?;
     let ground = terrain
-        .ground_radius_m(up)
+        .frost_support_radius_m(up)
         .ok_or(ObjectHeatError::InvalidGround)?;
     let snow =
         thickness * f64::from(frost.frost_at(up).ok_or(ObjectHeatError::InvalidGround)?) / 255.;
@@ -139,9 +139,8 @@ fn canonical_ground(
     if !(aim.origin + ray * reach).is_finite() {
         return Err(ObjectHeatError::InvalidGround);
     }
-    Ok(first_ground_contact(
-        terrain, frost, thickness, aim.origin, ray, reach, None,
-    ))
+    first_ground_contact_checked(terrain,frost,thickness,aim.origin,ray,reach,None)
+        .map_err(ObjectHeatError::Ground)
 }
 #[derive(Clone, Copy)]
 struct Resolved {
@@ -152,17 +151,9 @@ struct Resolved {
 /// low frost contact within the configured horizontal footprint. This is not
 /// an increase to horizontal reach, radius or pulse budget. The immutable
 /// first-contact decision still applies to intervening solid geometry.
-fn object_within_reach(tool: &ForestTool, aim: BodyHeatAim, hit: ObjectFrostContact, base: f64, scan: f64) -> bool {
-    let distance = f64::from(hit.distance_m);
-    if distance <= base { return true; }
-    if !matches!(tool.id.as_str(), "atem" | "feuerstock") || scan <= base || distance > scan {
-        return false;
-    }
-    let Some(up) = unit(aim.origin) else { return false; };
-    let delta = hit.live_body_point - aim.origin;
-    let vertical = -up.dot(delta);
-    let horizontal = (delta + up * vertical).length();
-    vertical.is_finite() && vertical > 0. && horizontal.is_finite() && horizontal <= base
+pub use crate::global_heat::object_reach_for_contact;
+fn object_within_reach(tool:&ForestTool,aim:BodyHeatAim,hit:ObjectFrostContact,base:f64,_scan:f64)->bool{
+    object_reach_for_contact(&tool.id,aim.eye_height_m,aim.origin,aim.forward,hit.live_body_point,base).is_some()
 }
 fn resolve(
     world: &World,
@@ -172,13 +163,17 @@ fn resolve(
     tool: &ForestTool,
     aim: BodyHeatAim,
     thickness: f64,
+    footprint_m:f64,
 ) -> Result<Resolved, ObjectHeatError> {
     let base = f64::from(tool.reach_m);
     if !tool.supported || !base.is_finite() || base <= 0. {
         return Err(ObjectHeatError::InvalidPulse);
     }
     let reach = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);
-    let ray = ray_for(aim, reach)?;
+    let ray=ray_for(aim,reach)?;
+    if !crate::global_heat::heat_origin_clear(terrain,frost,thickness,aim.origin).map_err(ObjectHeatError::Ground)?{
+        return Ok(Resolved{target:HeatTarget::Blocked{distance_m:0.},ground:None})
+    }
     let ground = canonical_ground(terrain, frost, thickness, aim, reach)?;
     let witness = ground.map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
         distance_m: g.distance_m,
@@ -189,10 +184,7 @@ fn resolve(
     let target = match outcome {
         ObjectContactOutcome::GroundFirst => {
             let g = ground.ok_or(ObjectHeatError::InvalidGround)?;
-            if frost
-                .frost_at(g.direction)
-                .ok_or(ObjectHeatError::InvalidGround)?
-                > 0
+            if frost.cap_has_thawable(g.direction,footprint_m).map_err(ObjectHeatError::Ground)?
             {
                 HeatTarget::Ground(g)
             } else {
@@ -221,7 +213,17 @@ pub fn resolve_heat_target(
     aim: BodyHeatAim,
     thickness: f64,
 ) -> Result<HeatTarget, ObjectHeatError> {
-    Ok(resolve(world, scene, terrain, frost, tool, aim, thickness)?.target)
+    // Existing legacy/read-only callers use catalog base terms. Actual
+    // authoritative Solo/Host callers use the exact consumed/effective pulse.
+    let radius=if let Some((p,_))=tool.configured_heat_terms(){p.radius_m}
+        else {let equiv=(tool.area_per_s*f64::from(tool.pulse_s)/std::f64::consts::PI).sqrt() as f32;
+            tool.width_m.map_or(equiv,|w|(w*0.5).max(equiv))};
+    resolve_heat_target_with_radius(world,scene,terrain,frost,tool,aim,thickness,radius)
+}
+pub fn resolve_heat_target_with_radius(world:&World,scene:&SceneContactQuery<'_,'_>,terrain:&ForestTerrain,
+    frost:&FrostSurface,tool:&ForestTool,aim:BodyHeatAim,thickness:f64,radius:f32)->Result<HeatTarget,ObjectHeatError>{
+    if !radius.is_finite()||radius<=0.{return Err(ObjectHeatError::InvalidPulse)}
+    Ok(resolve(world,scene,terrain,frost,tool,aim,thickness,f64::from(radius))?.target)
 }
 fn pulse_matches(economy:&ForestEconomy,pulse:HeatPulse)->bool {
     // The actual accepted direct cadence used the exact same effective
@@ -289,7 +291,7 @@ fn dispatch_validated_pulse(
                 && p.radius_m.to_bits()==pulse.radius_m.to_bits())
     } else { pulse_matches(economy,pulse) };
     if !valid { return Err(ObjectHeatError::InvalidPulse); }
-    let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness)?;
+    let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness,f64::from(pulse.radius_m))?;
     if let Some(path) = observed_effect_path_m {
         if !path.is_finite() || path<=0. || path>f64::from(pulse.reach_m) {
             return Err(ObjectHeatError::InvalidPulse);
@@ -340,11 +342,8 @@ fn dispatch_validated_pulse(
             // Revalidate the actual selected contact with the same permitted
             // sweep. A nominal contact still uses strict base reach.
             let base = f64::from(pulse.reach_m);
-            let scan = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);
-            if !object_within_reach(tool, aim, hit, base, scan) {
-                return Ok(PulseOutcome::NoChange(HeatTarget::Blocked { distance_m: f64::from(hit.distance_m) }));
-            }
-            let reach = if f64::from(hit.distance_m) <= base { base } else { scan };
+            let Some(reach)=object_reach_for_contact(&tool.id,aim.eye_height_m,aim.origin,aim.forward,hit.live_body_point,base)
+                else{return Ok(PulseOutcome::NoChange(HeatTarget::Blocked{distance_m:f64::from(hit.distance_m)}));};
             let ray = ray_for(aim, reach)?;
             let witness =
                 resolved

@@ -585,23 +585,60 @@ impl RobotPowerCoverage{
         self.sources.iter().any(|(_,ground)|surface_distance(*ground,point,self.radius_m)
             .is_some_and(|distance|distance<=self.reach_m))
     }
-    /// A small geodesic subsegment whose endpoints share one convex storage
-    /// cap stays entirely covered. Do not jump across tiny gaps between
-    /// two sources just because the robot's endpoints both have a source.
+    /// Exact union of the paid spherical storage caps along the actual
+    /// shortest great-circle segment. The old 25 cm samples could require
+    /// one cap to cover two endpoints even when two overlapping caps cover
+    /// the entire segment. Never bridge a gap by endpoint-only coincidence.
     pub(crate) fn covers_motion(&self,from:DVec3,towards:DVec3)->bool{
         let Some(a)=from.try_normalize()else{return false;};
         let Some(b)=towards.try_normalize()else{return false;};
-        let Some(distance)=surface_distance(a,b,self.radius_m)else{return false;};
-        let n=(distance/0.25).ceil().max(1.) as usize;
-        if n>128||self.reach_m>=std::f64::consts::FRAC_PI_2*self.radius_m{return false;}
-        let mut last=a;
-        for i in 1..=n{
-            let Some(next)=a.lerp(b,i as f64/n as f64).try_normalize()else{return false;};
-            if !self.sources.iter().any(|(_,source)|surface_distance(*source,last,self.radius_m)
-                .is_some_and(|d|d<=self.reach_m)&&surface_distance(*source,next,self.radius_m)
-                .is_some_and(|d|d<=self.reach_m)){return false;}
-            last=next;
-        }true
+        if !self.radius_m.is_finite()||self.radius_m<=0.
+            ||!self.reach_m.is_finite()||self.reach_m<=0.
+            ||self.reach_m>=std::f64::consts::FRAC_PI_2*self.radius_m{return false;}
+        let cross=a.cross(b);
+        let theta=cross.length().atan2(a.dot(b));
+        // Preserve the original bounded-motion envelope (128 x 25 cm).
+        if !theta.is_finite()||theta*self.radius_m>32.
+            ||!self.covers(a)||!self.covers(b){return false;}
+        if theta==0.{return true;}
+        // Convex cap with both endpoints already owns the entire geodesic.
+        // Common same-store movement stays allocation-free.
+        if self.sources.iter().any(|(_,ground)|
+            surface_distance(*ground,a,self.radius_m).is_some_and(|d|d<=self.reach_m)
+            &&surface_distance(*ground,b,self.radius_m).is_some_and(|d|d<=self.reach_m)){
+            return true;
+        }
+        let Some(normal)=cross.try_normalize()else{return false;};
+        let Some(tangent)=normal.cross(a).try_normalize()else{return false;};
+        let alpha=self.reach_m/self.radius_m;
+        let (sin_alpha,cos_alpha)=alpha.sin_cos();
+        let mut intervals=Vec::with_capacity(self.sources.len());
+        for (_,ground) in &self.sources {
+            let Some(s)=ground.try_normalize()else{return false;};
+            // For a*cos(t)+tangent*sin(t), dot(s,p)>=cos(alpha).
+            // Project the cap axis into the great-circle plane. Calculating
+            // the angular half-width from the cross-track sine avoids
+            // subtracting nearly equal cosines on large-radius planets.
+            let lateral=s.dot(normal).abs();
+            if lateral>sin_alpha {continue;}
+            let half=((sin_alpha-lateral)*(sin_alpha+lateral)).max(0.).sqrt().atan2(cos_alpha);
+            let center=s.dot(tangent).atan2(s.dot(a));
+            if !center.is_finite()||!half.is_finite(){return false;}
+            for shift in [-std::f64::consts::TAU,0.,std::f64::consts::TAU] {
+                let lo=(center+shift-half).max(0.);
+                let hi=(center+shift+half).min(theta);
+                if lo<=hi{intervals.push((lo,hi));}
+            }
+        }
+        intervals.sort_unstable_by(|a,b|a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut covered=0.;
+        for (lo,hi) in intervals {
+            // No positive gap tolerance: a genuine break cannot fund motion.
+            if lo>covered{return false;}
+            covered=f64::max(covered,hi);
+            if covered>=theta{return true;}
+        }
+        false
     }
 }
 /// Only the host owns this state. Read-only render/replica adapters consume
@@ -1386,6 +1423,32 @@ mod e288_robot_power_source_tests{
         buy(&mut s,3,reach);
         assert!(s.robot_power_coverage().unwrap().covers_motion(from,to));
         assert!(!before.covers_motion(from,to)); // old detached read never grows
+    }
+    #[test]
+    fn exact_storage_arc_accepts_narrow_overlap_and_rejects_real_gap() {
+        for radius in [1000.,2000.,6250.] {
+            let reach=18.;
+            let dir=|m:f64|{let a=m/radius;DVec3::new(a.cos(),a.sin(),0.)};
+            let from=dir(reach-0.10);let to=dir(reach+0.10);
+            let cover=|separation:f64|RobotPowerCoverage{
+                radius_m:radius,reach_m:reach,
+                sources:vec![(BuildingId(0),dir(0.)),(BuildingId(1),dir(separation))],
+            };
+            let overlap=cover(2.*reach-0.02);
+            assert!(overlap.covers(from)&&overlap.covers(to));
+            assert!(overlap.covers_motion(from,to)&&overlap.covers_motion(to,from));
+            let gap=cover(2.*reach+0.02);
+            assert!(gap.covers(from)&&gap.covers(to));
+            assert!(!gap.covers_motion(from,to)&&!gap.covers_motion(to,from));
+            assert!(overlap.covers_motion(from,from));
+            assert!(!overlap.covers_motion(dir(-32.),from));
+            // Crossing an off-axis storage boundary uses the projected cap,
+            // not the equatorial reach guessed from the end points.
+            let shifted=RobotPowerCoverage{radius_m:radius,reach_m:reach,
+                sources:vec![(BuildingId(0),DVec3::new((2f64/radius).cos(),0.,(2f64/radius).sin()))]};
+            assert!(shifted.covers_motion(dir(-1.),dir(1.)));
+            assert!(!shifted.covers_motion(dir(-1.),dir(reach)));
+        }
     }
     #[test]
     fn two_paid_robot_demands_share_one_source_cap_and_never_admit_a_car(){

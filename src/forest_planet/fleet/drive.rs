@@ -414,7 +414,7 @@ impl Fleet {
                 self.dirty |= cost > 0.;
             }
             if self.arcade_aircraft(i){
-                match self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,input,h,false){
+                match self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,input,h,aircraft::FlightAttempt::Normal){
                     Ok(offer)=>{
                         self.dir=offer.q;self.heading=offer.heading;self.speed=offer.speed;
                         self.steer=input.steer;self.altitude=offer.altitude;self.travel+=offer.distance.abs();
@@ -423,18 +423,27 @@ impl Fleet {
                     }
                     Err(FieldService::Loading)=>{self.msg=FieldService::Loading.label().into();}
                     Err(why)=>{
-                        // Collision at last accepted actual chassis. Try only
-                        // a neutral, speed-zero, sinking/leveling substep, with
-                        // the SAME full original hull/terrain/peer proof. If
-                        // blocked as well, retain the previous physical pose.
-                        if let Ok(offer)=self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,Controls::default(),h,true){
+                        // A rejected landing on wet/steep ground must not
+                        // reset airborne throttle and speed below stall on
+                        // every attempted frame. Try the explicit go-around
+                        // proposal from the last actual aircraft state, with
+                        // all original gear/terrain/hull/peer checks intact.
+                        let airborne=self.airborne_aircraft();
+                        let (attempt,recovery_input)=if airborne{
+                            (aircraft::FlightAttempt::GoAround,input)
+                        }else{(aircraft::FlightAttempt::GroundStop,Controls::default())};
+                        if let Ok(offer)=self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,recovery_input,h,attempt){
                             self.dir=offer.q;self.heading=offer.heading;self.speed=offer.speed;
-                            self.steer=0.;self.altitude=offer.altitude;self.travel+=offer.distance.abs();
+                            self.steer=recovery_input.steer;self.altitude=offer.altitude;self.travel+=offer.distance.abs();
                             if self.aircraft.is_none_or(|s|s.grounded)&&offer.state.grounded{self.spin+=offer.distance;}
                             self.aircraft=Some(offer.state);
-                        }else{
+                        }else if !airborne{
                             self.speed=0.;self.steer=0.;
-                            if let Some(s)=self.aircraft.as_mut(){s.throttle=0.;s.vertical=s.vertical.min(0.);}
+                            if let Some(s)=self.aircraft.as_mut(){s.throttle=0.;s.vertical=0.;}
+                        }else{
+                            // No new state, flight energy or pose was admitted
+                            // by the sweep. Keep the actual last accepted state.
+                            self.steer=0.;
                         }
                         self.msg=why.label().into();
                     }

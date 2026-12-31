@@ -363,6 +363,73 @@ fn clear_static(world:&World,home:DVec3,p:Position,blockers:&[Blocker])->bool{
 fn clear_pair(a:DVec3,ar:f64,b:DVec3,br:f64,radius_m:f64)->bool{
     global_supply::surface_distance(a,b,radius_m).is_some_and(|d|d>=ar+br)
 }
+/// Conservative spherical body broadphase. Each paid robot is represented by
+/// its normalized centre on the same planet radius as clear_pair(). Chord
+/// distance is never larger than arc distance: querying a padded Cartesian
+/// cube of candidate radius + largest occupied radius cannot omit an
+/// intersecting pair. The final predicate below is still the exact old arc
+/// test, including tangent equality. This index owns no gameplay state.
+const ROBOT_BODY_CELL_M:f64=8.;
+#[derive(Default)]
+struct RobotBodyIndex{
+    bins:BTreeMap<[i32;3],BTreeSet<RobotId>>,
+    keys:BTreeMap<RobotId,[i32;3]>,
+    max_radius:f64,
+}
+impl RobotBodyIndex{
+    fn center(ground:DVec3,world_radius_m:f64)->Option<DVec3>{
+        if !world_radius_m.is_finite()||world_radius_m<=0.{return None;}
+        let p=ground.try_normalize()?*world_radius_m;
+        p.is_finite().then_some(p)
+    }
+    fn key(p:DVec3)->Option<[i32;3]>{
+        let q=(p/ROBOT_BODY_CELL_M).floor();
+        if !q.is_finite()||q.abs().max_element()>=f64::from(i32::MAX)-2.{return None;}
+        Some(q.to_array().map(|x|x as i32))
+    }
+    fn insert_body(&mut self,id:RobotId,ground:DVec3,radius:f64,world_radius_m:f64)->Option<()>{
+        if !radius.is_finite()||radius<=0.{return None;}
+        let key=Self::key(Self::center(ground,world_radius_m)?)?;
+        if let Some(old)=self.keys.insert(id,key){
+            if old!=key{
+                let set=self.bins.get_mut(&old)?;
+                if !set.remove(&id){return None;}
+                if set.is_empty(){self.bins.remove(&old);}
+            }
+        }
+        self.bins.entry(key).or_default().insert(id);
+        // Never shrink within a bounded scene, even after a tilted body
+        // changes its real radius. Overestimation adds narrowphase only.
+        self.max_radius=self.max_radius.max(radius);
+        Some(())
+    }
+    fn from_positions(positions:&BTreeMap<RobotId,Position>,world_radius_m:f64)->Option<Self>{
+        let mut out=Self::default();
+        for (&id,p) in positions{
+            if p.world_radius_m.to_bits()!=world_radius_m.to_bits(){return None;}
+            out.insert_body(id,p.ground,p.radius()?,world_radius_m)?;
+        }
+        Some(out)
+    }
+    fn visit(&self,ground:DVec3,radius:f64,world_radius_m:f64,
+        mut exact:impl FnMut(RobotId)->bool)->Option<bool>{
+        if !radius.is_finite()||radius<=0.{return None;}
+        let p=Self::center(ground,world_radius_m)?;
+        // Conservative floating-point slack at cube boundaries ONLY; never
+        // applied to the actual collision predicate.
+        let extent=radius+self.max_radius+world_radius_m.max(1.)*1e-9;
+        let lo=Self::key(p-DVec3::splat(extent))?;
+        let hi=Self::key(p+DVec3::splat(extent))?;
+        if (0..3).any(|axis|i64::from(hi[axis])-i64::from(lo[axis])>16){return None;}
+        for x in lo[0]..=hi[0]{for y in lo[1]..=hi[1]{for z in lo[2]..=hi[2]{
+            if let Some(rows)=self.bins.get(&[x,y,z]){
+                for &id in rows{if !exact(id){return Some(false);}}
+            }
+        }}}
+        Some(true)
+    }
+}
+
 #[derive(Clone,Copy)]
 struct Position{kind:RobotKind,ground:DVec3,shape:Shape,heading:DVec3,plane:Option<RobotContactPlane>,ready:bool,
     world_radius_m:f64,world_raster:u32,selected_compact:bool}
@@ -934,7 +1001,7 @@ pub(super) struct RobotScene<'a>{
     autonomous:Option<AutonomousProof>,local_scene_ready:bool,observer:DVec3,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
     fleet:native_fleet::NativeFleetBodyRead,
     host_peer:Option<global_session_controls::HostPeerBodyRead>,host_body:Option<Blocker>,peer_body:Option<Blocker>,
-    positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
+    positions:RefCell<BTreeMap<RobotId,Position>>,body_index:RefCell<Option<RobotBodyIndex>>,permitted:RefCell<BTreeSet<RobotId>>,
     observed:RefCell<BTreeSet<RobotId>>,
     purchase_target:Cell<Option<TopologyMutationTarget>>,
     purchase_verified:Cell<Option<(RobotKind,DVec3)>>,
@@ -1029,10 +1096,11 @@ impl<'a> RobotScene<'a>{
             if presentation.guest_scope.is_some(){return None;}
             presentation.rows.iter().map(|(id,r)|(*id,r.position)).collect()
         };
+        let body_index=RobotBodyIndex::from_positions(&positions,world_radius_m);
         Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,occupied_paid,world_radius_m,
             frame:b.extended_active_frame().map(|f|f.frame),blocks,autonomous,local_scene_ready,observer:center,
             fleet,station_plan,host_peer,host_body,peer_body,
-            positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new()),
+            positions:RefCell::new(positions),body_index:RefCell::new(body_index),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new()),
             purchase_target:Cell::new(None),purchase_verified:Cell::new(None)})
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{self.bound_purchase(b,false)}
@@ -1099,7 +1167,28 @@ impl<'a> RobotScene<'a>{
             &&!robot_fleet_overlap(&self.fleet,position)
             &&self.host_body.into_iter().chain(self.peer_body).all(|body|position.blocker_sphere()
                 .is_some_and(|(center,r)|center.distance(body.center)>=r+body.radius))
-            &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||p.world_radius_m.to_bits()==self.world_radius_m.to_bits()&&p.radius().is_some_and(|r|clear_pair(ground,radius,p.ground,r,self.world_radius_m)))
+            &&self.paid_bodies_clear(skip,ground,radius)
+    }
+    fn paid_bodies_clear(&self,skip:Option<RobotId>,ground:DVec3,radius:f64)->bool{
+        let positions=self.positions.borrow();
+        let exact=|id:RobotId|Some(id)==skip||positions.get(&id).is_some_and(|p|
+            p.world_radius_m.to_bits()==self.world_radius_m.to_bits()
+            &&p.radius().is_some_and(|r|clear_pair(ground,radius,p.ground,r,self.world_radius_m)));
+        let index=self.body_index.borrow();
+        if let Some(index)=index.as_ref().filter(|i|i.keys.len()==positions.len()){
+            if let Some(clear)=index.visit(ground,radius,self.world_radius_m,|id|exact(id)){return clear;}
+        }
+        // Unknown/invalid/oversize index never means free occupancy.
+        positions.keys().copied().all(exact)
+    }
+    fn update_paid_body_index(&self,id:RobotId,position:Position){
+        let mut index=self.body_index.borrow_mut();
+        if let Some(active)=index.as_mut(){
+            if position.world_radius_m.to_bits()!=self.world_radius_m.to_bits()
+                ||position.radius().and_then(|r|active.insert_body(id,position.ground,r,self.world_radius_m)).is_none(){
+                *index=None;
+            }
+        }
     }
     fn candidate(&self,kind:RobotKind,ground:DVec3,heading:DVec3,frost:Option<&FrostSurface>,ready:bool)->Option<Position>{
         let model=shape(self.world,kind)?;
@@ -1217,6 +1306,7 @@ impl<'a> RobotScene<'a>{
         self.permitted.borrow_mut().clear();self.observed.borrow_mut().clear();
         // Newly purchased (not yet imported) rows are known to the owner;
         // never allow other robots through them or grant work before import.
+        *self.body_index.borrow_mut()=None; // incomplete rebuild cannot be queried
         let mut positions=self.positions.borrow_mut();
         if positions.keys().any(|id|!robots.contains_key(id)){return Err("foreign robot presentation state".into());}
         if self.autonomous.is_some(){positions.clear();}
@@ -1234,6 +1324,7 @@ impl<'a> RobotScene<'a>{
                 else{return if self.autonomous.is_some(){Ok(Vec::new())}else{Err("actual paid robot support missing".into())};};
             positions.insert(id,position);
         }
+        *self.body_index.borrow_mut()=RobotBodyIndex::from_positions(&positions,self.world_radius_m);
         drop(positions);
         let mut permits=Vec::new();
         // This is a geometry/time upper bound, not an energy grant. For
@@ -1243,7 +1334,16 @@ impl<'a> RobotScene<'a>{
         for (&id,r) in robots{
             if r.job().is_none()||r.activity==RobotActivity::Paused{continue;}
             let p=self.positions.borrow().get(&id).copied();
-            if p.filter(|p|p.ready).and_then(|p|self.candidate(r.kind,r.ground,p.heading,b.surface(),true)).is_some_and(|p|self.clear(Some(id),p)){
+            let ready=p.filter(|p|p.ready).and_then(|p|{
+                // The paid cold pose just built above is from this exact
+                // immutable Frost/terrain/heading/asset read. Outside the
+                // live yard, candidate() would rebuild that identical
+                // support plane. Reuse it only here in this same pass.
+                if !self.live_at(p.ground,p.shape.radius)&&b.surface().is_some_and(|f|p.matches_frost(f)){
+                    Some(p)
+                }else{self.candidate(r.kind,r.ground,p.heading,b.surface(),true)}
+            });
+            if ready.is_some_and(|p|self.clear(Some(id),p)){
                 self.permitted.borrow_mut().insert(id);permits.push(WorkPermit{robot:id,seconds:dt});
             }
         }Ok(permits)
@@ -1253,7 +1353,8 @@ impl<'a> RobotScene<'a>{
         let p=self.positions.borrow().get(&id).copied()?;
         if p.kind!=kind||p.ground!=from||!p.ready{return None;}
         let next=self.segment(id,p.shape,from,towards)?;
-        self.positions.borrow_mut().get_mut(&id)?.ground=next;Some(next)
+        let updated={let mut rows=self.positions.borrow_mut();let p=rows.get_mut(&id)?;p.ground=next;*p};
+        self.update_paid_body_index(id,updated);Some(next)
     }
     pub(super) fn traverse_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{
         if !seconds.is_finite()||seconds<=0.||!self.permitted.borrow().contains(&id){return None;}
@@ -1261,7 +1362,7 @@ impl<'a> RobotScene<'a>{
         if p.kind!=kind||p.ground!=from||!p.ready||!p.matches_frost(frost){return None;}
         if p.shape.tracks.is_none(){return self.traverse(id,kind,from,towards,seconds);}
         let next=self.selected_segment(id,p,towards,frost)?;
-        self.positions.borrow_mut().insert(id,next);Some(next.ground)
+        self.positions.borrow_mut().insert(id,next);self.update_paid_body_index(id,next);Some(next.ground)
     }
     /// Real authored Effect anchor from the reached chassis pose, radial
     /// first contact against canonical snow/earth and all current blockers.
@@ -1477,5 +1578,40 @@ mod e289_industry_geometry_tests {
         assert!(robot_frost_matches(&old,&old_frost));
         let selected_medium=profiles.get(PlanetSize::Medium).terrain(42).unwrap();
         assert!(!robot_frost_matches(&selected_medium,&old_frost));
+    }
+}
+
+
+#[cfg(test)]
+mod robot_body_broadphase_regressions{
+    use super::*;
+    #[test]
+    fn exact_pair_candidates_match_full_scan_before_and_after_movement(){
+        for planet in [1000.,2000.,6250.]{
+            for count in [1u32,16,64]{
+                let mut index=RobotBodyIndex::default();
+                let mut rows=BTreeMap::new();
+                let ground=|x:f64,z:f64|DVec3::new(x,planet,z).normalize()*planet;
+                for i in 0..count{
+                    let p=ground(f64::from(i%8)*5.-19.,f64::from(i/8)*5.-19.);
+                    let r=0.65+f64::from(i%4)*0.4;
+                    rows.insert(RobotId(i),(p,r));
+                    index.insert_body(RobotId(i),p,r,planet).unwrap();
+                }
+                // Move an actual paid robot across several old/new buckets;
+                // it must neither vanish nor leave a ghost duplicate.
+                let at=ground(37.,-11.);
+                rows.insert(RobotId(0),(at,2.1));index.insert_body(RobotId(0),at,2.1,planet).unwrap();
+                assert_eq!(index.keys.len(),rows.len());
+                for x in -24..=42{for z in [-22.,-18.,-11.,0.,12.,22.]{
+                    let p=ground(f64::from(x),z);let r=1.15;
+                    let exact=|id:RobotId|{
+                        let (other,other_r)=rows[&id];
+                        clear_pair(p,r,other,other_r,planet)
+                    };
+                    assert_eq!(index.visit(p,r,planet,|id|exact(id)).unwrap(),rows.keys().copied().all(exact));
+                }}
+            }
+        }
     }
 }

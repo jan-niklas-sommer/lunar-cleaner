@@ -6,7 +6,7 @@ use super::{NativePreferencePath,private_join_path};
 use crate::{cozy_menu::{ForestGraphicsLevel,display_contract::DisplaySettings},product_startup::{ProductPreferenceFile,ProductPreferenceKind}};
 use bevy::prelude::Resource;
 use serde::{Deserialize,Serialize};
-use std::{ffi::OsStr,fs::{self,File,Metadata,OpenOptions},io::{ErrorKind,Read,Write},marker::PhantomData,path::{Component,Path,PathBuf}};
+use std::{ffi::OsStr,fs::{self,File,Metadata,OpenOptions},io::{ErrorKind,Read,Write},marker::PhantomData,path::{Component,Path,PathBuf},time::{Duration,Instant}};
 
 pub(super) trait SettingsPreference:Sized+Send+Sync+'static{
     const KIND:ProductPreferenceKind;
@@ -168,21 +168,30 @@ fn repairable_owned_marker(bytes:&[u8],magic:&[u8])->bool{
         Err(_)=>true, // malformed syntax under the exact known outer marker
     }
 }
+const SAVE_RETRY_LIMIT:u8=4;
+const SAVE_RETRY_DELAY:Duration=Duration::from_secs(2);
+struct PendingWrite{bytes:Vec<u8>,attempts:u8,due:Instant}
+enum PublishError{Retryable(String),Conflict(String)}
+impl From<String> for PublishError{fn from(v:String)->Self{Self::Retryable(v)}}
+impl From<&str> for PublishError{fn from(v:&str)->Self{Self::Retryable(v.into())}}
+impl PublishError{
+    fn conflict(s:&str)->Self{Self::Conflict(s.into())}
+}
 /// A typed disk lease, not an actual setting or input/display controller.
 /// Keeping it across applies detects another writer's changed exact bytes.
 #[derive(Resource)]
 pub(super) struct SettingsStore<T:SettingsPreference>{
-    path:Option<NativePreferencePath>,expected:Option<Vec<u8>>,blocked:bool,_snapshot:PhantomData<T>,
+    path:Option<NativePreferencePath>,expected:Option<Vec<u8>>,blocked:bool,pending:Option<PendingWrite>,_snapshot:PhantomData<T>,
 }
 impl<T:SettingsPreference> SettingsStore<T>{
-    fn disabled()->Self{Self{path:None,expected:None,blocked:true,_snapshot:PhantomData}}
+    fn disabled()->Self{Self{path:None,expected:None,blocked:true,pending:None,_snapshot:PhantomData}}
     fn load(selection:Result<Option<NativePreferencePath>,String>)->Result<(Option<T>,Self,Option<String>),String>{
         let (_,magic,limit,check)=specification(T::KIND)?;
         let path=match selection{
             Ok(v)=>v,
             Err(_)=>return Ok((None,Self::disabled(),Some("Private settings path unavailable; actual local defaults used; file preserved.".into()))),
         };
-        let mut store=Self{path,expected:None,blocked:false,_snapshot:PhantomData};
+        let mut store=Self{path,expected:None,blocked:false,pending:None,_snapshot:PhantomData};
         let Some(selection)=&store.path else{return Ok((None,store,None));};
         let found=(||{
             let path=selection.revalidate(T::KIND,check)?;
@@ -220,13 +229,36 @@ impl<T:SettingsPreference> SettingsStore<T>{
     /// Call only after native accepted/confirmed apply, never for a pending
     /// display request, a hover, a guessed default or a failed device read.
     pub(super) fn persist(&mut self,confirmed:&T)->Result<(),String>{
+        // New accepted live preference supersedes any older unsaved bytes.
+        self.pending=None;
         let wanted=encode(confirmed)?;
-        if self.blocked{return Err("private settings file preserved; correct the private file and restart before saving".into());}
+        self.try_publish(wanted,1,Instant::now())
+    }
+    fn try_publish(&mut self,wanted:Vec<u8>,attempts:u8,now:Instant)->Result<(),String>{
+        if self.blocked{return Err("Private settings not saved; existing file preserved. Correct it and restart.".into());}
         let Some(selection)=&self.path else{return Ok(());};
         let (_,_,limit,check)=specification(T::KIND)?;
-        publish(selection,T::KIND,check,limit,self.expected.as_deref(),&wanted)?;
-        self.expected=Some(wanted);Ok(())
+        match publish(selection,T::KIND,check,limit,self.expected.as_deref(),&wanted){
+            Ok(())=>{self.expected=Some(wanted);Ok(())}
+            Err(PublishError::Conflict(e))=>{self.blocked=true;Err(format!("Settings not saved: {e}; restart to reload the preserved file."))}
+            Err(PublishError::Retryable(e))=>{
+                if attempts<SAVE_RETRY_LIMIT{
+                    self.pending=Some(PendingWrite{bytes:wanted,attempts,due:now+SAVE_RETRY_DELAY});
+                    Err(format!("Settings not saved yet: {e}. Retrying."))
+                }else{Err(format!("Settings not saved after {attempts} attempts: {e}. Change/apply settings again after correcting the problem."))}
+            }
+        }
     }
+    /// Called by the existing owner after publishing any newer confirmed
+    /// live settings. No disk access at all unless an actual safe retry is due.
+    pub(super) fn retry_pending(&mut self)->Option<Result<(),String>>{
+        let now=Instant::now();
+        if self.pending.as_ref().is_none_or(|v|now<v.due){return None;}
+        let pending=self.pending.take()?;
+        Some(self.try_publish(pending.bytes,pending.attempts.saturating_add(1),now))
+    }
+    pub(super) fn retry_is_pending(&self)->bool{self.pending.is_some()}
+
 }
 fn create_pending(path:&Path)->Result<(PathBuf,File),String>{
     let parent=path.parent().ok_or("private settings parent missing")?;
@@ -243,34 +275,63 @@ fn create_pending(path:&Path)->Result<(PathBuf,File),String>{
     }
     Err("private settings pending name limit".into())
 }
+/// A stable same-directory lock for every app writer of this exact
+/// private settings file. Do NOT unlink the lock on release: replacing the
+/// inode/name would let one waiter lock the old file while another locks a
+/// new file. File handles release their OS lock on Drop/crash.
+fn acquire_writer_lock(path:&Path,kind:ProductPreferenceKind)->Result<File,PublishError>{
+    let parent=path.parent().ok_or("private settings parent missing")?;
+    let lock_path=parent.join(format!(".forest-{}.lock",kind.filename()));
+    if let Ok(meta)=fs::symlink_metadata(&lock_path){
+        if !plain(&meta)||!meta.is_file(){return Err(PublishError::conflict("settings lock path is not a plain file"));}
+    }
+    let mut options=OpenOptions::new();options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)] {use std::os::windows::fs::OpenOptionsExt;options.custom_flags(0x0020_0000);}
+    #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    let lock=options.open(&lock_path).map_err(|_|"private settings lock unavailable")?;
+    lock.try_lock().map_err(|_|"another settings writer holds the lock")?;
+    let opened=lock.metadata().map_err(|_|"private settings lock readback unavailable")?;
+    let current=fs::symlink_metadata(&lock_path).map_err(|_|"private settings lock path missing")?;
+    if !matching_metadata(&opened,&current)||lock_path.canonicalize().ok().as_deref()!=Some(lock_path.as_path()){
+        return Err(PublishError::conflict("settings lock path changed"));
+    }
+    Ok(lock)
+}
 fn publish(selection:&NativePreferencePath,kind:ProductPreferenceKind,check:fn(&OsStr)->Result<PathBuf,String>,limit:usize,
-    expected:Option<&[u8]>,wanted:&[u8])->Result<(),String>{
+    expected:Option<&[u8]>,wanted:&[u8])->Result<(),PublishError>{
     let path=selection.revalidate(kind,check)?;
-    if path!=selection.path()||read_raw(&path,limit)?.as_deref()!=expected{
-        return Err("private settings changed since read; existing file preserved".into());
+    if path!=selection.path(){return Err(PublishError::conflict("private settings owner path changed"));}
+    // Exact lease comparison, temp publication and readback are all inside
+    // the same OS lock. Another game instance must compare only after this
+    // writer releases it, and then reject differing expected bytes.
+    let _guard=acquire_writer_lock(&path,kind)?;
+    if selection.revalidate(kind,check)?!=path||read_raw(&path,limit)?.as_deref()!=expected{
+        return Err(PublishError::conflict("private settings changed since read"));
     }
     if expected==Some(wanted){return Ok(());}
     let (pending,mut file)=create_pending(&path)?;
-    let written=file.write_all(wanted).and_then(|_|file.sync_all()).map_err(|_|"private settings write/sync failed".to_owned());
+    let written=file.write_all(wanted).and_then(|_|file.sync_all()).map_err(|_|PublishError::from("private settings write/sync failed"));
     let stamp=file.metadata().ok();drop(file);
     let owns_pending=||stamp.as_ref().is_some_and(|stamp|fs::symlink_metadata(&pending).is_ok_and(|m|matching_metadata(stamp,&m))
         &&pending.canonicalize().ok().as_deref()==Some(pending.as_path()));
     let mut moved=false;
+    let mut published=false;
     let result=written.and_then(|_|{
         if !owns_pending()||read_raw(&pending,limit)?.as_deref()!=Some(wanted)
             ||selection.revalidate(kind,check)?!=path||read_raw(&path,limit)?.as_deref()!=expected{
-            return Err("private settings changed before publication; existing file preserved".into());
+            return Err(PublishError::conflict("private settings changed before publication"));
         }
         if expected.is_none(){
             // Atomic create without replacing an independently appeared file.
-            fs::hard_link(&pending,&path).map_err(|_|"private settings fresh publication failed".to_owned())?;
+            fs::hard_link(&pending,&path).map_err(|_|"private settings fresh publication failed")?;
         }else{
             // Same-directory atomic replacement after the exact old owned
             // marker check, so a failed write cannot truncate the old file.
-            fs::rename(&pending,&path).map_err(|_|"private settings atomic replacement failed".to_owned())?;moved=true;
+            fs::rename(&pending,&path).map_err(|_|"private settings atomic replacement failed")?;moved=true;
         }
+        published=true;
         if selection.revalidate(kind,check)?!=path||read_raw(&path,limit)?.as_deref()!=Some(wanted){
-            return Err("private settings publication readback differs".into());
+            return Err(PublishError::conflict("private settings publication readback differs"));
         }
         #[cfg(unix)] {
             File::open(path.parent().ok_or("private settings parent missing")?)
@@ -280,7 +341,9 @@ fn publish(selection:&NativePreferencePath,kind:ProductPreferenceKind,check:fn(&
     });
     // Never delete target/other files and never remove a replaced temp path.
     if !moved&&owns_pending(){let _=fs::remove_file(&pending);}
-    result
+    // If target publication succeeded but readback failed, retrying against
+    // the old byte lease would be unsafe. Keep it as an explicit uncertainty.
+    if published&&result.is_err(){Err(PublishError::conflict("settings publication state uncertain"))}else{result}
 }
 
 #[cfg(test)]
@@ -313,6 +376,59 @@ mod tests{
         assert!(!repairable_owned_marker(b"FOREST_LOCAL_DISPLAY_V2\nversion=2\n",b"FOREST_LOCAL_DISPLAY_V1\n"));
         assert!(!repairable_owned_marker(b"FOREST_LOCAL_DISPLAY_V1\nversion=2\n",b"FOREST_LOCAL_DISPLAY_V1\n"));
         assert!(repairable_owned_marker(b"FOREST_LOCAL_DISPLAY_V1\nversion=1\n[display\n",b"FOREST_LOCAL_DISPLAY_V1\n"));
+    }
+    #[test]
+    fn writer_lock_serializes_independent_handles_and_releases_on_drop(){
+        let mut nonce=[0u8;16];getrandom::fill(&mut nonce).unwrap();
+        let name=nonce.iter().map(|b|format!("{b:02x}")).collect::<String>();
+        let dir=std::env::temp_dir().join(format!("forest-settings-lock-test-{name}"));
+        fs::create_dir(&dir).unwrap();
+        let dir=dir.canonicalize().unwrap();
+        let path=dir.join(ProductPreferenceKind::Display.filename());
+        let first=acquire_writer_lock(&path,ProductPreferenceKind::Display).ok().expect("first lock");
+        assert!(acquire_writer_lock(&path,ProductPreferenceKind::Display).is_err());
+        let separate=acquire_writer_lock(&dir.join(ProductPreferenceKind::Controls.filename()),ProductPreferenceKind::Controls).ok().expect("different settings kind");
+        drop(first);drop(separate);
+        let after=acquire_writer_lock(&path,ProductPreferenceKind::Display).ok().expect("released lock");
+        drop(after);
+        fs::remove_file(dir.join(format!(".forest-{}.lock",ProductPreferenceKind::Display.filename()))).unwrap();
+        fs::remove_file(dir.join(format!(".forest-{}.lock",ProductPreferenceKind::Controls.filename()))).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn same_confirmed_value_retries_after_lock_and_stale_writer_preserves_winner(){
+        // Isolated fixture, not a real preference directory or real file.
+        // Candidate paths must be under the actual user's home.
+        let home=std::env::var_os(if cfg!(windows){"USERPROFILE"}else{"HOME"}).expect("user home");
+        let home=PathBuf::from(home).canonicalize().unwrap();
+        let mut nonce=[0u8;16];getrandom::fill(&mut nonce).unwrap();
+        let name=nonce.iter().map(|b|format!("{b:02x}")).collect::<String>();
+        let dir=home.join(format!(".forest-settings-retry-test-{name}"));
+        fs::create_dir(&dir).unwrap();
+        let path=dir.join(ProductPreferenceKind::Display.filename());
+        let load=||SettingsStore::<SavedDisplayPreferences>::load(Ok(Some(NativePreferencePath::Candidate(path.clone())))).unwrap().1;
+        let mut first=load();let mut stale=load();
+        let a=SavedDisplayPreferences{display:Some(display()),graphics:None};
+        let b=SavedDisplayPreferences{display:Some(DisplaySettings{frame_cap:FrameCap::Custom(111),..display()}),graphics:None};
+        let guard=acquire_writer_lock(&path,ProductPreferenceKind::Display).ok().unwrap();
+        assert!(stale.persist(&b).is_err());assert!(stale.retry_is_pending());assert!(stale.expected.is_none());
+        drop(guard);
+        assert!(first.persist(&a).is_ok());
+        // Deterministic interleaving: the second writer retries only after
+        // the first committed a different value. It must not replace it.
+        stale.pending.as_mut().unwrap().due=Instant::now();
+        assert!(stale.retry_pending().unwrap().is_err());assert!(stale.blocked);
+        assert_eq!(decode::<SavedDisplayPreferences>(&read_raw(&path,4096).unwrap().unwrap()).unwrap(),a);
+        let mut latest=load();
+        let guard=acquire_writer_lock(&path,ProductPreferenceKind::Display).ok().unwrap();
+        assert!(latest.persist(&b).is_err());assert!(latest.retry_is_pending());
+        drop(guard);
+        latest.pending.as_mut().unwrap().due=Instant::now();
+        assert!(latest.retry_pending().unwrap().is_ok());assert!(!latest.retry_is_pending());
+        assert_eq!(decode::<SavedDisplayPreferences>(&read_raw(&path,4096).unwrap().unwrap()).unwrap(),b);
+        fs::remove_file(&path).unwrap();
+        fs::remove_file(dir.join(format!(".forest-{}.lock",ProductPreferenceKind::Display.filename()))).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
     #[test]
     fn private_v1_cap_compatibility_and_custom_bounds(){

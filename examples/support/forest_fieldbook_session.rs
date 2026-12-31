@@ -599,7 +599,7 @@ impl NativeBookController {
         // the chosen exact slot is independently revalidated before start.
         let solo_slot=match product.slot(SessionRole::Solo){Ok(product_startup::ProductSlot::Fresh(p)|product_startup::ProductSlot::Continue(p))=>Some(p),_=>None};
         let host_slot=match product.slot(SessionRole::Host){Ok(product_startup::ProductSlot::Fresh(p)|product_startup::ProductSlot::Continue(p))=>Some(p),_=>None};
-        let mut owner=Self{root,product:Some(product),pending_product_launch:Some(launch),product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended:true,industry:true,configured_heat:true,host_fleet:true,storage_power:false,robot_power:true,jetpack:false,
+        let mut owner=Self{root,product:Some(product),pending_product_launch:Some(launch),loading_epoch:None,deferred_entry:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended:true,industry:true,configured_heat:true,host_fleet:true,storage_power:false,robot_power:true,jetpack:false,
             robot_track_profile:Some(tracks.profile().clone()),generator_terms:Some(generator),robot_track_source:Some(tracks),equipment_v9:false,equipment_v10:true,
             remote_breath_v11:true,remote_tools_v13:true,industry_view_v14:false,industry_topology_v15:false,normal_plan:Some(normal_plan),
             normal_station:false,compact_station:false,combined_industry:false,station_wait:None,compact_solo:false,compact_network:false,compact_extended_network:true,

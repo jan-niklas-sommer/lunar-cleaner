@@ -944,7 +944,7 @@ fn actual_in_place_geometry_publication_retires_stale_bearing_without_extra_ray(
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
     {
         let mut meshes = f.w.resource_mut::<Assets<Mesh>>();
-        let actual = meshes.get_mut(&mesh).unwrap();
+        let mut actual = meshes.get_mut(&mesh).unwrap();
         let VertexAttributeValues::Float32x3(mut moved) =
             actual.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().clone()
         else { panic!("expected authored mesh positions") };

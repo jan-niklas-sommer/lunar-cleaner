@@ -33,7 +33,7 @@ mod native_language;
 mod native_loading;
 #[path = "support/forest_snow_work_plan.rs"]
 mod forest_snow_work_plan;
-use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, route_confirmed_receipts};
+use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, SnowDirtyQueue, SnowStageProfiler, SnowPhase, dirty_snow_chunks, route_confirmed_receipts};
 #[path = "support/forest_snow_transition.rs"]
 mod forest_snow_transition;
 #[path = "../src/forest_planet/global_object_area_economy.rs"]
@@ -445,7 +445,7 @@ struct GlobePlay {
     exposed_ground_frames: u64,
     // Large vehicle tracks retain only touched render chunks, never the whole tile history.
     coverage: Option<BTreeSet<ChunkId>>,
-    pending: BTreeSet<ChunkId>,
+    pending: SnowDirtyQueue,
     snow_ready: bool,
     revision: u64,
     total_receipts: u64,
@@ -556,7 +556,7 @@ impl GlobePlay {
         if delta.changed_cells == 0 {
             return Ok(());
         }
-        native_fleet::notice_delta_visible(&mut self.pending,delta,stream)?;
+        notice_snow_delta(&mut self.pending,delta,stream)?;
         if let Some(chunks) = &mut self.coverage {
             fleet::remember(chunks, &self.frost, stream.state().grid(), &delta.changed_tiles)?;
         }
@@ -566,6 +566,21 @@ impl GlobePlay {
             .ok_or("frost revision overflow")?;
         Ok(())
     }
+}
+/// Exact live, operation-local receipt route. Deferred scheduler work must
+/// never call this: only the already accepted canonical authority does.
+fn notice_snow_delta(pending:&mut SnowDirtyQueue,delta:&ThawDelta,stream:&GlobalStreamRender)->Result<(),String>{
+    if delta.changed_cells==0{return Ok(());}
+    let dirty=DirtyFrostTiles::from_delta(delta)?;
+    pending.receipt(dirty_snow_chunks(&dirty,stream.state().grid(),&stream.snow_candidate_chunks())?)
+}
+fn notice_snow_receipts<'a>(pending:&mut SnowDirtyQueue,stream:&GlobalStreamRender,
+    deltas:impl IntoIterator<Item=&'a ThawDelta>)->Result<(),String>{
+    let mut ids=BTreeSet::new();
+    let result=route_confirmed_receipts(&mut ids,stream.state().grid(),&stream.snow_candidate_chunks(),deltas);
+    // Keep already routed, real earlier receipts even if a later malformed
+    // delta forces the caller's existing fail-closed visual path.
+    pending.receipt(ids)?;result
 }
 #[derive(Component)]
 struct SolidSceneRoot;
@@ -594,20 +609,19 @@ struct PendingSnowRefinement {
     request: ChunkMeshRequest,
     cache: ExactRefinementCache,
     attempts: usize,
-    frost_area_bits: u64,
+    local_frontier: u64,
     last_used_tick: u64,
 }
 impl PendingSnowRefinement {
     const MAX_SAME_FRONTIER_RETRIES: usize = 64;
-    fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, frost: &FrostSurface) -> Self {
-        let area = frost.thawed_area_m2().to_bits();
+    fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> Self {
         let mut row = row.filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, frost_area_bits: area, last_used_tick: 0 });
-        if row.frost_area_bits != area { row.attempts = 0; row.frost_area_bits = area; }
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, local_frontier, last_used_tick: 0 });
+        if row.local_frontier != local_frontier { row.attempts = 0; row.local_frontier = local_frontier; }
         row
     }
-    fn eligible(&self, frost: &FrostSurface) -> bool {
-        self.attempts < Self::MAX_SAME_FRONTIER_RETRIES || self.frost_area_bits != frost.thawed_area_m2().to_bits()
+    fn eligible(&self, local_frontier: u64) -> bool {
+        self.attempts < Self::MAX_SAME_FRONTIER_RETRIES || self.local_frontier != local_frontier
     }
     fn retain_live(rows: &mut BTreeMap<ChunkId, Self>, wanted: &BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>) {
         rows.retain(|id, r| wanted.get(id) == Some(&(r.parent, r.request)));
@@ -641,10 +655,10 @@ impl GlobeSnow {
     // At most a few recent complete active/staged caches; payload is
     // measured, not estimated by triangle count. No unbounded world ledger.
     const MAX_COMPLETED_CACHE_BYTES: usize = 64 * 1024 * 1024;
-    fn take_refinement(&mut self, staged: bool, id: ChunkId, parent: Entity, request: ChunkMeshRequest, frost: &FrostSurface) -> PendingSnowRefinement {
+    fn take_refinement(&mut self, staged: bool, id: ChunkId, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> PendingSnowRefinement {
         let pending = if staged { self.staged_refinement.remove(&id) } else { self.active_refinement.remove(&id) };
         let completed = self.completed_refinement.remove(&(staged, id));
-        PendingSnowRefinement::take(pending.or(completed),parent,request,frost)
+        PendingSnowRefinement::take(pending.or(completed),parent,request,local_frontier)
     }
     fn remember_refinement(&mut self, staged: bool, id: ChunkId, mut row: PendingSnowRefinement, tick: u64) {
         row.completed(id);
@@ -662,6 +676,47 @@ impl GlobeSnow {
         self.completed_refinement.retain(|(is_staged,id),r|
             (if *is_staged { staged } else { active }).get(id)==Some(&(r.parent,r.request)));
     }
+}
+#[cfg(test)]
+mod snow_frontier_regressions{
+    use super::*;
+    fn request(id:ChunkId,segments:u16,lod:streaming::ChunkLod)->ChunkMeshRequest{
+        ChunkMeshRequest{
+            ticket:streaming::ChunkTicket{chunk:id,stream_epoch:1,generation:u64::from(segments)},
+            spec:preview_streaming_mesh::ChunkMeshSpec{id,grid_side:8,lod,segments,edge_segments:[8;4]},
+        }
+    }
+    #[test]fn blocked_active_and_staged_retry_only_for_local_receipt_or_replaced_request(){
+        let a=ChunkId(0);let b=ChunkId(100);let parent=Entity::PLACEHOLDER;
+        let old=request(a,16,streaming::ChunkLod::Near);let next=request(a,8,streaming::ChunkLod::Mid);
+        let mut dirty=SnowDirtyQueue::default();dirty.receipt([a]).unwrap();let f=dirty.frontier(a);
+        let mut active=PendingSnowRefinement::take(None,parent,old,f);
+        let mut staged=PendingSnowRefinement::take(None,parent,next,f);
+        active.attempts=PendingSnowRefinement::MAX_SAME_FRONTIER_RETRIES;
+        staged.attempts=PendingSnowRefinement::MAX_SAME_FRONTIER_RETRIES;
+        dirty.receipt([b]).unwrap();
+        assert!(!active.eligible(dirty.frontier(a)));assert!(!staged.eligible(dirty.frontier(a)));
+        dirty.insert(a);assert_eq!(dirty.frontier(a),f);
+        let replacement=PendingSnowRefinement::take(Some(active),parent,next,f);
+        assert_eq!(replacement.attempts,0);
+        dirty.receipt([a]).unwrap();
+        assert!(staged.eligible(dirty.frontier(a)));
+        let staged=PendingSnowRefinement::take(Some(staged),parent,next,dirty.frontier(a));
+        assert_eq!(staged.attempts,0);
+    }
+    #[test]fn successful_contour_diagnostic_is_lazy_but_deferred_and_regression_are_preserved(){
+        let mut calls=0;
+        assert!(contour_detail_if(true,false,false,||{calls+=1;"not needed".into()}).is_none());
+        assert_eq!(calls,0);
+        assert_eq!(contour_detail_if(false,false,false,||{calls+=1;"incomplete".into()}).as_deref(),Some("incomplete"));
+        assert_eq!(contour_detail_if(true,true,false,||{calls+=1;"regression".into()}).as_deref(),Some("regression"));
+        assert_eq!(contour_detail_if(true,false,true,||{calls+=1;"explicit".into()}).as_deref(),Some("explicit"));assert_eq!(calls,3);
+    }
+}
+/// Allocate candidate diagnostics ONLY for actual incomplete/regressed
+/// geometry or explicit developer logging, never a successful idle hot path.
+fn contour_detail_if(complete:bool,missing_prior:bool,logging:bool,make:impl FnOnce()->String)->Option<String>{
+    if !complete||missing_prior||logging{Some(make())}else{None}
 }
 enum SnowCandidate {
     Ready(Option<Mesh>, Vec<usize>),
@@ -1182,7 +1237,7 @@ fn install_native_preferences(app:&mut App,prefs:&native_product::FieldbookPrefe
     };
     let control=control.unwrap_or_default();let accepted=saved.unwrap_or_default();
     let state=NativePreferenceState{controls_body:control.to_toml()?,controls_checked_revision:control.revision(),controls,
-        display,graphics_restore:accepted.graphics,graphics_dirty:false,accepted:accepted.clone(),warning:control_warning.or(display_warning)};
+        display,graphics_restore:accepted.graphics,graphics_dirty:false,accepted:accepted.clone(),warning:{let notices=[control_warning,display_warning].into_iter().flatten().collect::<Vec<_>>();(!notices.is_empty()).then(||notices.join(" / "))}};
     let revision=control.revision();
     native_display::install(app);
     if let Some(value)=accepted.display{native_display::restore_preferred(app.world_mut(),value)?;}
@@ -1207,7 +1262,7 @@ fn native_control_capture(world:&mut World){
     if capture.is_some_and(|(_,d)|d==control_settings::BindingDevice::Gamepad)&&pinned.is_none_or(|id|world.get::<Gamepad>(id).is_none()){
         let _=world.resource_mut::<ControlSettings>().apply(control_settings::ControlCommand::CancelCapture);
     }
-    let pad_id=if world.resource::<ControlSettings>().blocked(){pinned}else if relevant{pinned.or_else(||native_interface::control_capture_pad(world))}else{None};
+    let pad_id=if world.resource::<ControlSettings>().blocked(){pinned}else if relevant{native_interface::neutral_gate_pad(world)}else{None};
     let (revision,was_blocked,blocked,neutral)=world.resource_scope(|w,mut settings:Mut<ControlSettings>|{
         let was=settings.blocked();
         let keys=w.resource::<ButtonInput<KeyCode>>();let mouse=w.resource::<ButtonInput<MouseButton>>();
@@ -1233,7 +1288,11 @@ fn native_control_capture(world:&mut World){
     if blocked_frame{
         // Clear only the real collected physical edges after capture observed
         // them, not held state, and never inject a synthetic remapped key.
-        world.resource_mut::<ButtonInput<KeyCode>>().clear();world.resource_mut::<ButtonInput<MouseButton>>().clear();
+        let recovery_menu=focused&&!was_blocked&&!blocked
+            &&world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden())
+            &&!world.get_resource::<native_split_input::NativeSplitInput>().is_some_and(|s|s.assigned())
+            &&!native_loading::input_blocked(world);
+        if !recovery_menu{world.resource_mut::<ButtonInput<KeyCode>>().clear();world.resource_mut::<ButtonInput<MouseButton>>().clear();}
         if let Some(mut p)=world.get_resource_mut::<NativeSessionPlay>(){p.queued=None;p.door_offer=false;p.revoke_jetpack_input();p.mouse_look.disarm();p.shop=false;}
         if let Some(mut pilot)=world.get_resource_mut::<Pilot>(){pilot.captured=false;}
         let mut q=world.query_filtered::<&mut CursorOptions,With<PrimaryWindow>>();
@@ -1267,6 +1326,11 @@ fn native_preference_sync(world:&mut World){
             if let Err(e)=state.display.persist(&accepted){state.warning=Some(e);}
             state.accepted=accepted;
         }
+        let retry_results=[state.controls.retry_pending(),state.display.retry_pending()];
+        let mut saved_retry=false;let mut retry_warnings=Vec::new();
+        for result in retry_results.into_iter().flatten(){match result{Err(e)=>retry_warnings.push(e),Ok(())=>saved_retry=true}}
+        if !retry_warnings.is_empty(){if let Some(previous)=state.warning.take(){retry_warnings.insert(0,previous);}state.warning=Some(retry_warnings.join(" / "));}
+        else if saved_retry&&state.warning.is_none()&&!state.controls.retry_is_pending()&&!state.display.retry_is_pending(){state.warning=Some("A pending settings write succeeded.".into());}
         if let Some(warning)=state.warning.take(){
             if let Some(mut field)=w.get_resource_mut::<cozy_menu::FieldState>(){field.present_settings_notice(warning);}else{state.warning=Some(warning);}
         }
@@ -1275,7 +1339,7 @@ fn native_preference_sync(world:&mut World){
 fn native_apply_control_command(world:&mut World,command:control_settings::ControlCommand)->Result<(),String>{
     use control_settings::{ControlCommand as C,BindingDevice};
     let begin=matches!(&command,C::BeginCapture{..});
-    let pad=if begin{native_interface::control_capture_pad(world)}else{None};
+    let pad=if matches!(&command,C::BeginCapture{device:BindingDevice::Gamepad,..}){native_interface::control_capture_pad(world)}else{None};
     if matches!(&command,C::BeginCapture{device:BindingDevice::Gamepad,..})&&pad.is_none(){
         return Err("Kein eindeutiger aktueller Controller fuer diese Belegung.".into());
     }
@@ -1330,7 +1394,7 @@ struct NativeSessionPlay {
     guest_camera_frame: Option<LocalFrame>,
     wetness_frontier: Option<SessionWetnessFrontier>,
     history_ready: bool,
-    pending: BTreeSet<ChunkId>,
+    pending: SnowDirtyQueue,
     snow_ready: bool,
     fatal_visual: bool,
     status: String,
@@ -1707,7 +1771,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, pending: BTreeSet::new(), snow_ready: false,
+            history_ready: false, pending: SnowDirtyQueue::default(), snow_ready: false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -1746,24 +1810,24 @@ impl NativeSessionPlay {
         // not that the entire world was copied into a lifetime dirty history.
         // On initial/restore/real recovery, only current visible and hidden
         // staged Earth need work. Future residency queries the live scalar.
-        self.pending.extend(Self::snow_candidate_chunks(stream));
+        self.pending.receipt(Self::snow_candidate_chunks(stream))?;
         self.history_ready=true;
         Ok(())
     }
     fn notice_delta(&mut self, delta: &ThawDelta, stream: &GlobalStreamRender) -> Result<(), String> {
-        native_fleet::notice_delta_visible(&mut self.pending,delta,stream)
+        notice_snow_delta(&mut self.pending,delta,stream)
     }
     fn update_history(&mut self, tick: &ControlsTick, stream: &GlobalStreamRender) -> Result<(), String> {
         if self.bridge.surface().is_none()||!self.history_ready{return self.refresh_resident_frost(stream);}
         match &tick.session.authority {
             SessionFrameAuthority::Solo(runtime)=>{
                 if runtime.heat.receipts.iter().any(|r|r.delta.changed_cells!=0){
-                    route_confirmed_receipts(&mut self.pending,stream.state().grid(),&Self::snow_candidate_chunks(stream),runtime.heat.receipts.iter().map(|r|&r.delta))?;
+                    notice_snow_receipts(&mut self.pending,stream,runtime.heat.receipts.iter().map(|r|&r.delta))?;
                 }
             }
             SessionFrameAuthority::Host{network,..}=>{
                 if network.accepted_deltas().any(|d|d.frost.changed_cells!=0){
-                    route_confirmed_receipts(&mut self.pending,stream.state().grid(),&Self::snow_candidate_chunks(stream),network.accepted_deltas().map(|d|&d.frost))?;
+                    notice_snow_receipts(&mut self.pending,stream,network.accepted_deltas().map(|d|&d.frost))?;
                 }
             }
             SessionFrameAuthority::Guest{network,..}=>{
@@ -1775,7 +1839,7 @@ impl NativeSessionPlay {
                         if !keys.is_empty(){
                             let frost=self.bridge.surface().ok_or("current authenticated Guest Frost is absent")?;
                             let changed=DirtyFrostTiles::from_applied_keys(frost,keys)?;
-                            self.pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&Self::snow_candidate_chunks(stream))?);
+                            self.pending.receipt(dirty_snow_chunks(&changed,stream.state().grid(),&Self::snow_candidate_chunks(stream))?)?;
                         }
                     }
                 }
@@ -2108,7 +2172,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
             coverage: None,
-            pending: BTreeSet::new(),
+            pending: SnowDirtyQueue::default(),
             snow_ready: false,
             revision: 0,
             total_receipts: 0,
@@ -4373,7 +4437,7 @@ fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
             coverage: None,
-            pending: BTreeSet::new(),
+            pending: SnowDirtyQueue::default(),
             snow_ready: true,
             revision: 0,
             total_receipts: 0,
@@ -5045,7 +5109,7 @@ impl SnowFrostOwner{
 }
 struct SnowSyncRead<'a> {
     frost: &'a FrostSurface,
-    pending: &'a mut BTreeSet<ChunkId>,
+    pending: &'a mut SnowDirtyQueue,
     coverage: Option<&'a BTreeSet<ChunkId>>,
     camera: Option<CameraPose>,
     reach: Option<f64>,
@@ -5147,61 +5211,75 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
     if dirty {
         let missing_prior = SnowWorkPlan::missing_prior(prior_refined, &refined_original, count);
         let complete = shell.exact_candidate_complete();
-        let deferred_original = shell.deferred_exact_triangles.iter().map(|(i,reason)| (order[*i],reason)).collect::<Vec<_>>();
-        let detail = format!(
-            "chunk={id:?} segments={} frontier={:.8} prior={:?} requested={} exact={:?} deferred_ids={:?} coarse={} unresolved_coarse={} omitted_clear={} deferred={} (neighbor {}, work {}, complexity {}, mesh {}, unknown {}, reused {}, chunk_budget_exhausted {}) vertices={} indices={} max_coarse_edge_m={:.3}",
-            request.spec.segments,
-            play.frost.thawed_area_m2(),
-            prior_refined,
-            shell.stats.requested_exact_refinements,
-            refined_original,
-            deferred_original,
-            shell.stats.coarse_triangles,
-            shell.stats.unresolved_coarse_triangles,
-            shell.stats.omitted_clear_triangles,
-            shell.stats.deferred_refinements,
-            shell.stats.deferred_neighbour_refinements,
-            shell.stats.deferred_work_refinements,
-            shell.stats.deferred_complexity_refinements,
-            shell.stats.deferred_mesh_refinements,
-            shell.stats.deferred_unknown_selections,
-            shell.stats.reused_refinements,
-            shell.stats.refinement_budget_exhausted,
-            shell.shell.vertices.len(),
-            shell.shell.indices.len(),
-            shell.stats.max_coarse_edge_m
-        );
-        if std::env::var("FOREST_LIFE_LOG").as_deref() == Ok("1") {
-            info!("E247_CONTOUR_CANDIDATE complete={complete} {detail}");
-        }
+        static LIFE_LOG:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        let logging=*LIFE_LOG.get_or_init(||std::env::var("FOREST_LIFE_LOG").as_deref()==Ok("1"));
+        // Successful dirty candidates normally build NO diagnostic string or
+        // deferred-ID list. Actual incomplete/regressed candidates keep a
+        // bounded informative error; detailed successful logging is opt-in.
+        let detail=contour_detail_if(complete,missing_prior,logging,||{
+            const SAMPLE:usize=16;
+            let deferred_original=shell.deferred_exact_triangles.iter().take(SAMPLE)
+                .map(|(i,reason)|(order[*i],reason)).collect::<Vec<_>>();
+            format!(
+                "chunk={id:?} segments={} local_frontier={} prior_count={} prior_sample={:?} requested={} exact_count={} exact_sample={:?} deferred_ids_count={} deferred_sample={:?} coarse={} unresolved_coarse={} omitted_clear={} deferred={} (neighbor {}, work {}, complexity {}, mesh {}, unknown {}, reused {}, chunk_budget_exhausted {}) vertices={} indices={} max_coarse_edge_m={:.3}",
+                request.spec.segments,play.pending.frontier(id),
+                prior_refined.len(),&prior_refined[..prior_refined.len().min(SAMPLE)],
+                shell.stats.requested_exact_refinements,
+                refined_original.len(),&refined_original[..refined_original.len().min(SAMPLE)],
+                shell.deferred_exact_triangles.len(),deferred_original,
+                shell.stats.coarse_triangles,shell.stats.unresolved_coarse_triangles,shell.stats.omitted_clear_triangles,
+                shell.stats.deferred_refinements,shell.stats.deferred_neighbour_refinements,shell.stats.deferred_work_refinements,
+                shell.stats.deferred_complexity_refinements,shell.stats.deferred_mesh_refinements,shell.stats.deferred_unknown_selections,
+                shell.stats.reused_refinements,shell.stats.refinement_budget_exhausted,shell.shell.vertices.len(),shell.shell.indices.len(),
+                shell.stats.max_coarse_edge_m
+            )
+        });
+        if logging{info!("E247_CONTOUR_CANDIDATE complete={complete} {}",detail.as_deref().expect("explicit candidate diagnostic"));}
         // Never publish a mixed coarse/exact dirty candidate. This is
         // especially important for an initially empty refinement set or a
         // hidden next-LOD request: stable prior IDs alone are insufficient.
         // Old exact shell retains its owner while this candidate retries.
         if !complete {
-            return Ok(SnowCandidate::Deferred(detail));
+            return Ok(SnowCandidate::Deferred(detail.expect("actual incomplete contour diagnostic")));
         }
         if missing_prior {
-            return Err(format!("exact snow contour regression in {id:?}: {detail}"));
+            return Err(format!("exact snow contour regression in {id:?}: {}",detail.expect("actual regression diagnostic")));
         }
     }
-    // Water remains Doti's existing water/shore material. Omit only
-    // fully submerged triangles, not dry ground or authored shoreline.
-    let level = terrain.radius_m() + terrain.settings().lake_level_m;
-    let v = &shell.shell.vertices;
-    shell.shell.indices = shell
-        .shell
-        .indices
-        .chunks_exact(3)
-        .filter(|tri| {
-            !tri.iter().all(|&i| {
-                v[i as usize].water_kind == terrain::WaterKind::Lake
-                    && v[i as usize].body_position.length() < level - 0.002
+    // Selected Waldplanet frost occupies the real water surface rather than
+    // invisible lake-bed frost. Keep the same canonical direction, scalar,
+    // cell IDs and exact contour topology; this changes only presentation.
+    if terrain.selected_planet_recipe().is_some(){
+        for v in &mut shell.shell.vertices{
+            let actual=terrain.ground_radius_m(v.direction).ok_or("invalid ice support direction")?;
+            let heat_support=terrain.frost_support_radius_m(v.direction).ok_or("invalid ice support direction")?;
+            let lift=(heat_support-actual).max(0.);
+            if lift>0.{
+                v.body_position+=v.direction*lift;
+                let radius=v.body_position.length();
+                if radius<heat_support{v.body_position=v.body_position.try_normalize().ok_or("invalid ice support vertex")?*heat_support;}
+            }
+        }
+    }else{
+        // Historical unselected scenes keep the old submerged filter.
+        // Water remains Doti's existing water/shore material. Omit only
+        // fully submerged triangles, not dry ground or authored shoreline.
+        let level = terrain.radius_m() + terrain.settings().lake_level_m;
+        let v = &shell.shell.vertices;
+        shell.shell.indices = shell
+            .shell
+            .indices
+            .chunks_exact(3)
+            .filter(|tri| {
+                !tri.iter().all(|&i| {
+                    v[i as usize].water_kind == terrain::WaterKind::Lake
+                        && v[i as usize].body_position.length() < level - 0.002
+                })
             })
-        })
-        .flatten()
-        .copied()
-        .collect();
+            .flatten()
+            .copied()
+            .collect();
+    }
     let chunk_frame =
         LocalFrame::from_axes(shell.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z)
             .map_err(str::to_owned)?;
@@ -5310,7 +5388,7 @@ fn active_snow_jobs(wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,snow:&Gl
     stream:&GlobalStreamRender,pilot:&Pilot)->Vec<(ChunkId,Entity,ChunkMeshRequest)>{
     let grid=stream.state().grid();
     let mut jobs=wanted.iter().filter(|(id,_)|(!snow.resident.contains_key(id)||play.pending.contains(id))
-        && snow.active_refinement.get(id).is_none_or(|retry|retry.eligible(play.frost)))
+        && snow.active_refinement.get(id).is_none_or(|retry|retry.eligible(play.pending.frontier(**id))))
         .map(|(&id,&(parent,request))|{
             let rank=if play.pending.contains(&id){0}else{1};
             let center=grid.center(id).unwrap();
@@ -5337,20 +5415,21 @@ fn prepare_paired_snow(
 ){
     if !stream.snow_pairing_enabled(){return;}
     let tick=stream.stats().ticks;
+    let mut profile=SnowStageProfiler::new("paired_prepare",tick);
     let Some(mut play)=read_snow(legacy.as_deref_mut(),session.as_deref_mut(),fleet.as_ref().is_some_and(|f|f.seated()))else{
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);
-        let _=stream.submit_snow_permits(tick,false,Vec::new());return;
+        profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
     };
     if *play.fatal_visual{
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);*play.snow_ready=false;
-        let _=stream.submit_snow_permits(tick,false,Vec::new());return;
+        profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
     }
     if snow.frost_owner.is_some_and(|old|play.owner.replaces(old)){
         // Source switched or rolled back since a previous successful build.
         // Publish revokes visible old pair this tick, then the new owner
         // builds exact hidden replacements on the next bounded stage.
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);snow.frost_owner=Some(play.owner);*play.snow_ready=false;
-        let _=stream.submit_snow_permits(tick,false,Vec::new());stream.request_snow_pair_reset();return;
+        profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());stream.request_snow_pair_reset();return;
     }
     snow.frost_owner=Some(play.owner);
     let wanted=active_snow_wanted(&stream,&parts);
@@ -5362,17 +5441,18 @@ fn prepare_paired_snow(
     PendingSnowRefinement::retain_live(&mut snow.active_refinement, &wanted);
     PendingSnowRefinement::retain_live(&mut snow.staged_refinement, &staged_wanted);
     snow.retain_completed(&wanted,&staged_wanted);
+    play.pending.retain_frontiers(|id|wanted.contains_key(&id)||staged_wanted.contains_key(&id));
     if staged_wanted.len()!=stream.staged_count(){
         // A foreign/lost actual Earth marker cannot become a fake permit.
         *play.status="Schnee-/Terrain-Freigabe: inkonsistente versteckte Erdteile".into();*play.fatal_visual=true;*play.snow_ready=false;
-        clear_snow_rows(&mut commands,&mut meshes,&mut snow);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
+        clear_snow_rows(&mut commands,&mut meshes,&mut snow);profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
     }
     if wanted.len()!=stream.active_count()||wanted.keys().any(|id|!snow.resident.get(id).is_some_and(|r|snow_row_actual(r,&meshes,&shells))){
         // Never leave an orphaned visible Earth while a missing actual shell
         // is rebuilt under the budget. Recover the genuine owned roots as
         // hidden staging; no invented snow or missing child grants access.
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);snow.frost_owner=Some(play.owner);*play.snow_ready=false;
-        let _=stream.submit_snow_permits(tick,false,Vec::new());stream.request_snow_pair_reset();return;
+        profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());stream.request_snow_pair_reset();return;
     }
     let lost_stage:Vec<_>=snow.staged.iter().filter(|(_,r)|!snow_row_actual(r,&meshes,&shells)).map(|(&id,_)|id).collect();
     for id in lost_stage{if let Some(row)=snow.staged.remove(&id){drop_snow(&mut commands,&mut meshes,row);}snow.staged_dirty.insert(id);}
@@ -5385,9 +5465,13 @@ fn prepare_paired_snow(
     let mut budget=SnowFrameBudget::new(SNOW_BUILDS_PER_FRAME,std::time::Duration::from_millis(3));
     let material=snow.material.clone();
     for (id,parent,request) in active_snow_jobs(&wanted,&snow,&play,&stream,&pilot){
+        profile.phase(SnowPhase::Selection);
         if !budget.begin_job(){break;}
-        let mut retry = snow.take_refinement(false,id,parent,request,play.frost);
-        let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache) {
+        profile.phase(SnowPhase::Build);profile.attempt();
+        let mut retry = snow.take_refinement(false,id,parent,request,play.pending.frontier(id));
+        let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache);
+        profile.phase(SnowPhase::Publication);
+        let result=match candidate {
             Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
             Ok(SnowCandidate::Deferred(detail)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
@@ -5410,11 +5494,15 @@ fn prepare_paired_snow(
         // before far changes. A still-dirty old active record cannot lose
         // a competing staged-dirty bit when one build exhausts the budget.
         for (id,parent,request) in staged_jobs{
+            profile.phase(SnowPhase::Selection);
             if play.pending.contains(&id)||snow.staged.contains_key(&id)&&!snow.staged_dirty.contains(&id)
-                ||snow.staged_refinement.get(&id).is_some_and(|retry|!retry.eligible(play.frost)){continue;}
+                ||snow.staged_refinement.get(&id).is_some_and(|retry|!retry.eligible(play.pending.frontier(id))){continue;}
             if !budget.begin_job(){break;}
-            let mut retry = snow.take_refinement(true,id,parent,request,play.frost);
-            let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.staged.get(&id),&mut retry.cache) {
+            profile.phase(SnowPhase::Build);profile.attempt();
+            let mut retry = snow.take_refinement(true,id,parent,request,play.pending.frontier(id));
+            let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.staged.get(&id),&mut retry.cache);
+            profile.phase(SnowPhase::Publication);
+            let result=match candidate {
                 Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
                 Ok(SnowCandidate::Deferred(detail)) => {
                     snow.staged_dirty.insert(id);
@@ -5431,6 +5519,7 @@ fn prepare_paired_snow(
             }
         }
     }
+    profile.phase(SnowPhase::Permit);
     let valid=!*play.fatal_visual;
     let permits=if valid{snow.staged.iter().filter(|(id,r)|!snow.staged_dirty.contains(id)&&!play.pending.contains(id)&&staged_wanted.get(id)==Some(&(r.parent,r.request)))
         .map(|(_,r)|SnowPairPermit{request:r.request,earth:r.parent,shell:r.part.clone(),built_tick:r.built_tick}).collect()}else{Vec::new()};
@@ -5464,6 +5553,7 @@ fn sync_snow(
     mut legacy:Option<ResMut<GlobePlay>>,mut session:Option<ResMut<NativeSessionPlay>>,fleet:Option<Res<fleet::Fleet>>,
     mut snow:ResMut<GlobeSnow>,parts:Query<(Entity,&GlobalStreamChunkPart)>,mut images:ResMut<Assets<Image>>,mut materials:ResMut<Assets<StandardMaterial>>,
 ){
+    let mut profile=SnowStageProfiler::new(if stream.snow_pairing_enabled(){"paired_adopt"}else{"legacy_sync"},stream.stats().ticks);
     let Some(mut play)=read_snow(legacy.as_deref_mut(),session.as_deref_mut(),fleet.as_ref().is_some_and(|f|f.seated()))else{
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);return;
     };
@@ -5473,6 +5563,7 @@ fn sync_snow(
         // Its old Earth child was recursively removed; release only its owned
         // mesh handle, not the new child's mesh or shared material.
         let published:Vec<_>=snow.staged.iter().filter(|(id,r)|wanted.get(id)==Some(&(r.parent,r.request))).map(|(&id,_)|id).collect();
+        profile.phase(SnowPhase::Publication);
         for id in published{
             let row=snow.staged.remove(&id).expect("actual paired staged row");snow.staged_dirty.remove(&id);
             snow.completed_refinement.remove(&(false,id));
@@ -5490,6 +5581,7 @@ fn sync_snow(
                 }else{drop_snow(&mut commands,&mut meshes,old);}
             }
         }
+        profile.phase(SnowPhase::Selection);
         prune_snow_rows(&mut commands,&mut meshes,&mut snow.resident,&wanted);
         let staged_wanted:BTreeMap<_,_>=stream.staged_snow_jobs().into_iter().map(|(id,parent,request)|(id,(parent,request))).collect();
         prune_snow_rows(&mut commands,&mut meshes,&mut snow.staged,&staged_wanted);
@@ -5497,6 +5589,7 @@ fn sync_snow(
         PendingSnowRefinement::retain_live(&mut snow.active_refinement, &wanted);
         PendingSnowRefinement::retain_live(&mut snow.staged_refinement, &staged_wanted);
         snow.retain_completed(&wanted,&staged_wanted);
+        play.pending.retain_frontiers(|id|wanted.contains_key(&id)||staged_wanted.contains_key(&id));
         *play.snow_ready=!*play.fatal_visual&&stream.state().grid().cell_for(pilot.dir).is_some_and(|id|
             snow.resident.get(&id).is_some_and(|r|wanted.get(&id)==Some(&(r.parent,r.request)))&&!play.pending.contains(&id));
         return;
@@ -5512,11 +5605,16 @@ fn sync_snow(
     PendingSnowRefinement::retain_live(&mut snow.active_refinement,&wanted);
     snow.staged_refinement.clear();
     snow.retain_completed(&wanted,&BTreeMap::new());
+    play.pending.retain_frontiers(|id|wanted.contains_key(&id));
     play.pending.retain(|id|wanted.contains_key(id));
     let material=snow.material.clone();
     for (id,parent,request) in active_snow_jobs(&wanted,&snow,&play,&stream,&pilot).into_iter().take(SNOW_BUILDS_PER_FRAME){
-        let mut retry = snow.take_refinement(false,id,parent,request,play.frost);
-        let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache) {
+        profile.phase(SnowPhase::Selection);
+        profile.phase(SnowPhase::Build);profile.attempt();
+        let mut retry = snow.take_refinement(false,id,parent,request,play.pending.frontier(id));
+        let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache);
+        profile.phase(SnowPhase::Publication);
+        let result=match candidate {
             Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
             Ok(SnowCandidate::Deferred(detail)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
@@ -5534,6 +5632,7 @@ fn sync_snow(
             Err(e)=>{snow_build_error(&mut play,id,e);break;},
         }
     }
+    profile.phase(SnowPhase::Selection);
     *play.snow_ready=!*play.fatal_visual&&stream.state().grid().cell_for(pilot.dir).is_some_and(|id|snow.resident.contains_key(&id)&&(!play.strict_session||!play.pending.contains(&id)));
 }
 
@@ -6058,7 +6157,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
             coverage: None,
-            pending: BTreeSet::new(),
+            pending: SnowDirtyQueue::default(),
             snow_ready: false,
             revision: 0,
             total_receipts: 0,

@@ -8,7 +8,7 @@ use crate::control_settings::{BindingDevice,CaptureOutcome,ControlAction,Control
 pub enum SettingsAction {
     Display,Graphics,GraphicsDetails,Accessibility,Controls,Mouse,Pad,
     Bindings(BindingDevice),DisplayMode,DisplayMonitor,DisplayResolution,DisplaySync,DisplayCap,CapStep(bool),CapSet(FrameCap),
-    DisplayApply,DisplayConfirm,DisplayCancel,
+    DisplayApply,DisplayConfirm,DisplayCancel,DismissPreferenceNotice,
     Preset(ForestGraphicsLevel),Detail(ForestGraphicsDetail),
     InputMethod,MouseSensitivity(bool),InvertY,PadDeadzone(bool),PadLook(bool),SwapSticks,
     BindingPage(bool),Capture(ControlAction),CancelCapture,ResetControls,
@@ -198,11 +198,45 @@ pub(super) fn update_display_status(mut state:ResMut<FieldState>,display:Option<
             }
         }else{*dragging=None;}
     }else{*dragging=None;}
-    let value=if state.notice.is_empty(){display_notice(display.as_deref(),lang)}else{state.notice.clone()};
+    // Never let an old preference/error notice replace the actual present
+    // mode readback or a live timed Apply/Keep/Cancel transaction.
+    let value=display_notice(display.as_deref(),lang);
     for (mut text,mut font) in &mut q{
         if text.0!=value{text.0.clone_from(&value);}
         let size=bevy::text::FontSize::Px(16.);
         if font.font_size!=size{font.font_size=size;}
+    }
+}
+#[derive(Component)]pub(super) struct PreferenceFooter;
+#[derive(Component)]pub(super) struct PreferenceText;
+#[derive(Component)]pub(super) struct PreferenceDismiss;
+pub(super) fn persistence_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language){
+    let footer=c.spawn((ChildOf(p),PreferenceFooter,Pickable::IGNORE,Visibility::Hidden,pos(74.,647.,442.,48.))).id();
+    let label=text(c,footer,a,"",4.,0.,351.,15.,false,RUST);
+    c.entity(label).insert(PreferenceText);
+    let ok=c.spawn((ChildOf(footer),PreferenceDismiss,Button,InteractionDisabled,
+        Action::Setting(SettingsAction::DismissPreferenceNotice),Hovered::default(),a.img("button-rest"),
+        pos(361.,2.,77.,43.),Name::new(lang.text("Hinweis bestaetigen","Dismiss notice")))).id();
+    text(c,ok,a,"OK",24.,8.,45.,21.,true,INK);
+    let ring=image(c,ok,a,"focus-ring",-1.,-1.,79.,45.);
+    c.entity(ring).insert((Ring(ok),Visibility::Hidden));
+}
+pub(super) fn update_persistence_notice(mut c:Commands,state:Res<FieldState>,display:Option<Res<DisplayReadback>>,
+    control:Option<Res<ControlSettings>>,mut footers:Query<&mut Visibility,With<PreferenceFooter>>,
+    mut labels:Query<&mut Text,With<PreferenceText>>,buttons:Query<(Entity,Has<InteractionDisabled>),With<PreferenceDismiss>>){
+    let notice=state.settings_notice.as_deref().or_else(||(state.page==Page::Display&&!state.notice.is_empty()).then_some(state.notice.as_str()));
+    let visible=!state.hidden&&is_page(state.page)&&notice.is_some();
+    for mut vis in &mut footers{vis.set_if_neq(if visible{Visibility::Inherited}else{Visibility::Hidden});}
+    let enabled=visible&&!display.as_ref().is_some_and(|r|r.pending.is_some())
+        &&!control.as_ref().is_some_and(|r|r.blocked());
+    for (entity,disabled) in &buttons{
+        if enabled&&disabled{c.entity(entity).remove::<InteractionDisabled>().insert(TabIndex(101));}
+        else if !enabled&&!disabled{c.entity(entity).insert(InteractionDisabled).remove::<TabIndex>();}
+    }
+    if let Some(notice)=notice{
+        let mut line=notice.chars().take(110).collect::<String>();
+        if notice.chars().count()>110{line.push_str("...");}
+        for mut label in &mut labels{if label.0!=line{label.0.clone_from(&line);}}
     }
 }
 fn row(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,key:Action,caption:&str,y:f32,height:f32,order:i32,enabled:bool,selected:bool){
@@ -259,6 +293,9 @@ pub(super) fn activated(state:&mut FieldState,a:SettingsAction,display:Option<&D
     if control.is_some_and(|r|r.blocked())&&state.page==Page::Bindings&&a!=SettingsAction::CancelCapture{return;}
     if display.is_some_and(|r|r.pending.is_some())&&state.page==Page::Display&&!matches!(a,SettingsAction::DisplayConfirm|SettingsAction::DisplayCancel){return;}
     match a {
+        SettingsAction::DismissPreferenceNotice if is_page(state.page)=>{
+            if state.settings_notice.take().is_none()&&state.page==Page::Display{state.notice.clear();}
+        },
         SettingsAction::Display if state.page==Page::Settings&&display.is_some()=>{
             state.e293.display_draft=display.and_then(|r|r.current.clone().or_else(||r.confirmed.clone()));open(state,Page::Display,key);
         },
@@ -525,7 +562,7 @@ mod tests{
         let current=DisplaySettings{mode:DisplayMode::Windowed,width:1280,height:720,refresh_millihertz:None,bit_depth:None,
             monitor_index:0,monitor_key:"monitor-0".into(),sync:SyncMode::Vsync,frame_cap:FrameCap::Fps60};
         let r=DisplayReadback{current:Some(current.clone()),monitors:vec![DisplayMonitor{index:0,key:"monitor-0".into(),name:"Monitor".into(),
-            width:1920,height:1080,refresh_millihertz:Some(120_000),windowed_modes:vec![one,two],exclusive_modes:vec![exclusive]}],
+            width:1920,height:1080,refresh_millihertz:Some(120_000),borderless_available:true,windowed_modes:vec![one,two],exclusive_modes:vec![exclusive]}],
             supported_sync_modes:vec![SyncMode::Vsync],frame_caps:vec![FrameCap::Fps60],..default()};
         let n=next_display(&r,&current,SettingsAction::DisplayResolution).unwrap();
         assert_eq!(n.resolution(),two);assert!(r.supports(&n));

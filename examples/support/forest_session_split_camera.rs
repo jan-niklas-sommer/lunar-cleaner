@@ -20,6 +20,9 @@ const MAX_LAYER_NODES:usize=32_768;
 #[derive(Component)]
 pub(super) struct SplitPartnerCamera;
 pub(super) struct SplitPartnerView<'a>{
+    pub identity:replica::WorldIdentity,
+    pub binding:transport::SessionBinding,
+    pub source:u64,
     pub pose:transport::BodyPose,
     pub host_pose:Option<transport::BodyPose>,
     pub tool_name:&'a str,
@@ -236,9 +239,14 @@ fn ignore_avatar_contacts(world:&mut World,root:Entity){
     }
     for entity in nodes{if world.get_entity(entity).is_ok(){world.entity_mut(entity).insert(SceneContactTag::Ignore);}}
 }
+#[derive(Clone,Copy)]
+struct PresentedPair{
+    identity:replica::WorldIdentity,binding:transport::SessionBinding,source:u64,
+    frame:LocalFrame,body:transport::BodyPose,
+}
 #[derive(Resource,Default)]
 struct SplitState{
-    primary:Option<PrimarySnapshot>,partner:Option<Entity>,hud:Option<SplitHud>,
+    primary:Option<PrimarySnapshot>,partner:Option<Entity>,hud:Option<SplitHud>,presented:Option<PresentedPair>,
     host_avatar:Option<GlobalPlayerAvatar>,partner_avatar:Option<GlobalPlayerAvatar>,
     borrowed_host:Option<Entity>,borrowed_partner:Option<Entity>,
     layers:BTreeMap<Entity,LayerWrite>,
@@ -369,6 +377,7 @@ impl SplitState{
         }
     }
     fn clear(&mut self,world:&mut World){
+        self.presented=None;
         if let Some(hud)=self.hud.take(){let _=world.despawn(hud.root);}
         if let Some(partner)=self.partner.take(){let _=world.despawn(partner);}
         self.hide_avatars(world);
@@ -391,6 +400,7 @@ impl SplitState{
         }
     }
     fn reconcile(&mut self,world:&mut World,view:SplitPartnerView<'_>)->Result<(),String>{
+        self.presented=None; // any failed/partial reconcile cannot arm P2
         self.clear_fallback_road_layers(world);
         let primary=PrimaryRead::actual(world)?;
         let (top,bottom)=split_viewports(primary.size).ok_or("local split viewport is too small")?;
@@ -454,8 +464,38 @@ impl SplitState{
         if view.controls_ready{self.sync_avatars(world,frame,&view)?;}else{self.hide_avatars(world);}
         self.sync_layers(world,primary.entity)?;
         self.hud.as_ref().ok_or("local split HUD missing")?.update(world,&view)?;
+        if view.controls_ready{
+            self.presented=Some(PresentedPair{identity:view.identity,binding:view.binding,source:view.source,frame,body:view.pose});
+        }
         Ok(())
     }
+}
+/// Authoritative P2 input is permitted only with the same current published
+/// visible pair. Never treat a collision-ready but missing camera as a
+/// usable input target. This read works while the dispatch owns Pilot/Play.
+pub(super) fn ready_for_input(world:&World,p:&NativeSessionPlay)->bool{
+    let Some(state)=world.get_resource::<SplitState>()else{return false;};
+    let (Some(proof),Some(primary),Some(partner),Some(hud))=(state.presented,state.primary.as_ref(),state.partner,state.hud.as_ref())else{return false;};
+    if p.bridge.extended_world_identity()!=Some(proof.identity)||p.bridge.local_partner_binding()!=Some(proof.binding)
+        ||p.bridge.source_sequence()!=Some(proof.source)||p.object_scene_frame!=Some(proof.frame)
+        ||p.controls.local_partner_observer_pose(&p.bridge)!=Some(proof.body){return false;}
+    if !world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|s.is_hidden()){return false;}
+    let Some(mut q)=world.try_query_filtered::<(Entity,&Window),With<PrimaryWindow>>()else{return false;};
+    let Ok((window,w))=q.single(world)else{return false;};
+    if !w.focused||!w.width().is_finite()||!w.height().is_finite()||w.width()<640.||w.height()<480.{return false;}
+    let Some((top,bottom))=split_viewports(UVec2::new(w.physical_width(),w.physical_height()))else{return false;};
+    let camera_ready=|entity,viewport:&Viewport|{
+        world.get::<Camera>(entity).is_some_and(|c|c.is_active&&same_viewport(c.viewport.as_ref(),Some(viewport)))
+            &&world.get::<RenderTarget>(entity).is_some_and(|t|targets_window(t,window))
+            &&world.get::<RenderLayers>(entity).is_none_or(|l|l.intersects(&RenderLayers::layer(0)))
+    };
+    world.get::<GlobalCamera>(primary.entity).is_some()&&world.get::<SplitPartnerCamera>(partner).is_some()
+        &&same_viewport(Some(&primary.applied_viewport),Some(&top))
+        &&camera_ready(primary.entity,&top)&&camera_ready(partner,&bottom)
+        &&world.get::<UiTargetCamera>(hud.root).is_some_and(|t|t.0==partner)
+        &&world.get::<Text>(hud.label).is_some()&&world.get::<Text>(hud.status).is_some()&&world.get_entity(hud.reticle).is_ok()
+        &&world.get::<Transform>(partner).zip(camera_transform(proof.frame,proof.body).ok()).is_some_and(|(actual,expected)|
+            actual.translation.distance_squared(expected.translation)<1e-5&&actual.rotation.dot(expected.rotation).abs()>0.99999)
 }
 pub(super) fn install(app:&mut App){app.init_resource::<SplitState>();}
 pub(super) fn sync(world:&mut World,partner:Option<SplitPartnerView<'_>>,active:bool)->Result<(),String>{

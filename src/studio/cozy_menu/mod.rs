@@ -413,6 +413,7 @@ pub struct FieldState {
     catalog_index: usize,
     industry_index: usize,
     pub notice: String,
+    settings_notice:Option<String>,
     hidden: bool,
 }
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,7 +524,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, semantic_action_buttons, update_graphics_status, settings_pages::update_display_status, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, semantic_action_buttons, update_graphics_status, settings_pages::update_display_status, settings_pages::update_persistence_notice, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated)
@@ -1280,15 +1281,12 @@ impl FieldState {
     pub fn present_audio_notice(&mut self,notice:impl Into<String>) {
         if !self.hidden&&self.page==Page::Audio{self.notice=notice.into();}
     }
-    /// Real preference-owner result, preserving the page, trail and focus.
+    /// Keep a typed preference notice independently of the current menu,
+    /// page/trail and transient interaction notice. Startup and background
+    /// failures must survive until the user can actually read/dismiss them.
     pub fn present_settings_notice(&mut self,notice:impl Into<String>){
-        if !self.hidden&&settings_pages::is_page(self.page){
-            let next=notice.into();
-            if self.notice!=next{
-                self.notice=next;
-                if !matches!(self.page,Page::Display|Page::Graphics|Page::Audio){self.drawn=None;}
-            }
-        }
+        let next=notice.into();
+        if self.settings_notice.as_ref()!=Some(&next){self.settings_notice=Some(next);}
     }
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.
@@ -1508,6 +1506,9 @@ fn rebuild(
         text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);
         focus.clear();
         return;
+    }
+    if settings_pages::is_page(s.page){
+        settings_pages::persistence_footer(&mut c,p,&a,lang);
     }
     let initial = if s.page==Page::Home&&actual_split.is_some(){Action::Host}
     else if s.page==Page::Home {

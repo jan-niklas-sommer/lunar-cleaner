@@ -100,6 +100,25 @@ pub(super) fn control_capture_pad(world:&mut World)->Option<Entity>{
     let mut actual=query.iter(world).filter(|e|eligible(*e));
     let only=actual.next()?;actual.next().is_none().then_some(only)
 }
+/// Only an actual eligible gameplay pad participates in the generic
+/// neutral gate. Explicit gamepad rebinding still uses control_capture_pad,
+/// independent of the current gameplay method. An idle connected controller
+/// must not lock keyboard-only play. Auto has its independent pad arming gate.
+pub(super) fn neutral_gate_pad(world:&mut World)->Option<Entity>{
+    let method=world.get_resource::<ControlSettings>()?.input_method();
+    if let Some(split)=world.get_resource::<NativeSplitInput>().filter(|s|s.assigned()){
+        if split.primary_keyboard_mouse_enabled(){return None;}
+        return control_capture_pad(world);
+    }
+    match method{
+        control_settings::InputMethod::KeyboardMouse=>None,
+        control_settings::InputMethod::Gamepad=>control_capture_pad(world),
+        // Auto cannot let a pad's drift prevent a keyboard recovery. The
+        // actual NativePadInput owner still disarms on this generic gate and
+        // independently requires neutral pad state before gameplay.
+        control_settings::InputMethod::Auto=>None,
+    }
+}
 fn clear_control_edge(world:&mut World,settings:&ControlSettings,action:A){
     world.resource_scope(|world,mut keys:Mut<ButtonInput<KeyCode>>|{
         let mut mouse=world.resource_mut::<ButtonInput<MouseButton>>();
@@ -302,7 +321,11 @@ pub(super) fn map_tick(world:&mut World) {
     // Non-split menu navigation/back intentionally remains keyboard accessible
     // even when a controller is the exclusive gameplay method. An actual text
     // editor keeps its typed characters/arrows/Enter; Escape is its safe Back.
-    let menu_keyboard=!capture_block&&menu&&(!split_active||keyboard_allowed)&&focused;
+    // The true binding-capture modal and loading cover still consume these
+    // inputs. A stuck gameplay neutral gate must not make the non-split
+    // fieldbook's existing keyboard recovery path impossible after capture.
+    let menu_keyboard=menu&&focused&&if split_active{!capture_block&&keyboard_allowed}
+        else{!settings.blocked()&&!native_loading::input_blocked(world)};
     let raw_escape=if menu&&edit_focus{menu_keyboard&&keys.just_pressed(KeyCode::Escape)}
         else{(keyboard_allowed||menu_keyboard)&&settings.just_pressed(back_action,keys,mouse)};
     let key_escape=raw_escape&&!split_active;
@@ -354,7 +377,7 @@ pub(super) fn map_tick(world:&mut World) {
     // The pointer-only native widgets and this one consumed semantic read
     // cannot both activate a button from Enter/Space. Back wins; a physical
     // keyboard navigation gesture otherwise has deterministic priority.
-    let menu_read=if menu_ready||keyboard_menu.back{
+    let menu_read=if menu_ready||keyboard_menu.back||keyboard_menu.up||keyboard_menu.down||keyboard_menu.activate{
         if keyboard_menu.back||menu_read.back{cozy_menu::ForestMenuPadRead{back:true,..default()}}
         else if keyboard_menu.up||keyboard_menu.down||keyboard_menu.activate{keyboard_menu}else{menu_read}
     }else{default()};

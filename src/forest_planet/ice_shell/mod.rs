@@ -234,6 +234,7 @@ impl Coat {
         Some(())
     }
 
+    #[cfg(test)]
     fn update(
         &mut self,
         w: &mut World,
@@ -243,6 +244,22 @@ impl Coat {
         entries: &[ObjectMarkEntry],
         step: f32,
         fresh: bool,
+    ) -> Option<()> {
+        let dirty=self.applied!=entries;
+        self.update_indexed(w,palette,frame,marks,entries,step,fresh,dirty,None)
+    }
+
+    fn update_indexed(
+        &mut self,
+        w: &mut World,
+        palette: &IcePalette,
+        frame: LocalFrame,
+        marks: &dyn ConfirmedObjectFrostRead,
+        entries: &[ObjectMarkEntry],
+        step: f32,
+        fresh: bool,
+        dirty:bool,
+        indices:Option<&[usize]>,
     ) -> Option<()> {
         if self.draw.is_none() {
             // A completely retracted skin has no draw transforms or picker
@@ -264,16 +281,31 @@ impl Coat {
             w.entity_mut(draw.far).insert(palette.range(true));
             draw.level = palette.level;
         }
-        let dirty = self.applied != entries;
         if dirty {
-            let changed: Vec<_> = entries
-                .iter()
-                .enumerate()
-                .filter_map(|(i, m)| (self.applied.get(i) != Some(m)).then_some(m))
-                .collect();
+            use crate::global_object_frost::presentation_cache::exact_group_indices;
+            // Last successful coat version always precedes the shared frame
+            // suffix. On replacement/missing history, diff actual rows.
+            let indexed=indices.filter(|i|!fresh&&exact_group_indices(&self.applied,entries,i));
+            let changed:Vec<_>=if let Some(indices)=indexed{
+                indices.iter().filter_map(|&i|{
+                    let m=&entries[i];
+                    (self.applied.get(i)!=Some(m)).then_some(m)
+                }).collect()
+            }else{
+                entries.iter().enumerate()
+                    .filter_map(|(i,m)|(self.applied.get(i)!=Some(m)).then_some(m)).collect()
+            };
             let skin = self.local.get_or_insert_with(|| self.template.skin.clone());
             skin.confirm(draw.geometry, self.pose, marks, &changed, fresh)?;
-            self.applied = entries.to_vec();
+            if let Some(indices)=indexed{
+                for &i in indices{
+                    if let Some(old)=self.applied.get_mut(i){*old=entries[i].clone();}
+                    else {self.applied.push(entries[i].clone());}
+                }
+            }else{
+                self.applied.clear();
+                self.applied.extend_from_slice(entries);
+            }
         }
         if dirty || self.moving {
             self.moving = self.local.as_mut()?.advance(step);
@@ -288,6 +320,8 @@ pub(super) struct Coatings {
     templates: BTreeMap<String, Arc<Template>>,
     rejected: BTreeSet<String>,
     active: BTreeMap<DecorId, Coat>,
+    applied_versions: crate::global_object_frost::presentation_cache::Versions,
+    last_stamp:Option<ObjectPresentationStamp>,
     owners: BTreeMap<Entity, DecorId>,
     presented: Option<LocalFrame>,
     exempt: Vec<(DecorId, Entity)>,
@@ -313,7 +347,7 @@ impl super::GlobalBuildingFrostDeform {
         if palette.settings.validate().is_err() || palette.level >= 3 || draw.level != palette.level
             || !world.get_resource::<Assets<Shader>>()?.contains(&palette.shader)
             || draw.near != mesh || draw.near == draw.far || coat.frame != frame
-            || coat.applied.as_slice() != self.mark_cache.get(&id).map_or(&[][..], Vec::as_slice)
+            || !coat_rows_match(&self.coatings.applied_versions,&self.versions,&self.mark_cache,id,coat)
             || world.get::<IceFrostAttachment>(mesh) != Some(&IceFrostAttachment {
                 id, base: coat.base, paired_frost: coat.paired, produced_frame: frame,
             })
@@ -387,7 +421,19 @@ impl super::GlobalBuildingFrostDeform {
             && coat.owned.is_none()
             && !coat.moving
             && !coat.applied.is_empty()
-            && self.mark_cache.get(&id) == Some(&coat.applied)
+            && coat_rows_match(&c.applied_versions,&self.versions,&self.mark_cache,id,coat)
+    }
+}
+/// Version-backed proof in production. No-version callers retain the strict
+/// original row equality (including the existing isolated CPU fixtures);
+/// a missing canonical group is not an implicit cleared nonempty group.
+fn coat_rows_match(applied:&crate::global_object_frost::presentation_cache::Versions,
+    versions:&crate::global_object_frost::presentation_cache::Versions,
+    cache:&BTreeMap<DecorId,Vec<ObjectMarkEntry>>,id:DecorId,coat:&Coat)->bool{
+    if let Some(version)=versions.get(&id){
+        applied.get(&id)==Some(version)&&cache.contains_key(&id)
+    }else{
+        coat.applied.as_slice()==cache.get(&id).map_or(&[][..],Vec::as_slice)
     }
 }
 impl Coatings {
@@ -396,6 +442,8 @@ impl Coatings {
             c.remove_render(w);
         }
         self.owners.clear();
+        self.applied_versions.clear();
+        self.last_stamp=None;
         self.presented = None;
         self.exempt.clear();
         // Last strong handle releases every shared Bevy asset on session reset.
@@ -430,6 +478,7 @@ impl Coatings {
         marks: &dyn ConfirmedObjectFrostRead,
         frame: LocalFrame,
         cache: &BTreeMap<DecorId, Vec<ObjectMarkEntry>>,
+        versions:&crate::global_object_frost::presentation_cache::Versions,
         dt: f32,
     ) {
         self.presented = None;
@@ -446,7 +495,10 @@ impl Coatings {
             }
             return;
         }
+        let Some(stamp)=marks.presentation_stamp() else{self.clear(w);return;};
+        let changes=crate::global_object_frost::presentation_cache::changed_rows(marks,self.last_stamp,stamp);
         let step = dt.min(0.1) / palette.settings.schmelze_s;
+        let applied=&self.applied_versions;
         self.active.retain(|&id, c| {
             let valid = d.presence(id).is_some_and(|p| {
                 p.visible.is_some()
@@ -460,7 +512,11 @@ impl Coatings {
                     Some(dr) => w.get_entity(dr.near).is_ok() && w.get_entity(dr.far).is_ok(),
                     // Re-sample a completed object if its own confirmed marks
                     // change, even if a different frost attachment took the hit.
-                    None => cache.get(&id) == Some(&c.applied),
+                    None => !c.applied.is_empty()&&(
+                        coat_rows_match(applied,versions,cache,id,c)
+                        || changes.as_ref().is_none_or(|rows|!rows.contains_key(&id))
+                            &&cache.get(&id)==Some(&c.applied)
+                    ),
                 };
             if !valid {
                 if let Some(draw) = &c.draw {
@@ -470,6 +526,7 @@ impl Coatings {
             }
             valid
         });
+        self.applied_versions.retain(|id,_|self.active.contains_key(id));
         for r in d.residents() {
             let id = r.id();
             let entries = cache.get(&id).map_or(&[][..], Vec::as_slice);
@@ -545,9 +602,19 @@ impl Coatings {
             }
             let c = self.active.get_mut(&id).unwrap();
             let token = c.draw.as_ref().map(|dr| dr.near);
+            let indices=changes.as_ref().and_then(|m|m.get(&id)).map(Vec::as_slice);
+            // A complete fallback can stamp many equal groups. Only then
+            // compare the actual full rows so that a rebaseline alone does
+            // not re-evaluate or respawn a settled unchanged coat.
+            let dirty=!coat_rows_match(&self.applied_versions,versions,cache,id,c)
+                &&(indices.is_some()||c.applied!=entries);
             let valid = c
-                .update(w, &palette, frame, marks, entries, step, fresh)
+                .update_indexed(w, &palette, frame, marks, entries, step, fresh,dirty,indices)
                 .is_some();
+            if valid {
+                if let Some(&v)=versions.get(&id){self.applied_versions.insert(id,v);}
+                else{self.applied_versions.remove(&id);}
+            }else{self.applied_versions.remove(&id);}
             if !valid || c.draw.is_none() {
                 if let Some(e) = token {
                     self.owners.remove(&e);
@@ -560,6 +627,7 @@ impl Coatings {
             }
         }
         self.templates.retain(|_, t| Arc::strong_count(t) > 1);
+        self.last_stamp=Some(stamp);
         self.presented = Some(frame);
     }
 }

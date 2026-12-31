@@ -69,7 +69,7 @@ pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
 #[path = "global_object_replica.rs"]
 mod session_object_replica;
 use object_heat_dispatch::{
-    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, dispatch_due_configured_heat, resolve_heat_target,
+    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, dispatch_due_configured_heat, resolve_heat_target, resolve_heat_target_with_radius, object_reach_for_contact, ray_for,
 };
 use session_object_replica::{GuestObjectReplica,ObjectMarkEdit,ObjectReplicaDelta,PreparedPagedObjects,PagedObjectSender,PagedObjectReceiver,PagedObjectCompleted,
     encode_paged_object_delta,paged_object_delta_source};
@@ -547,15 +547,9 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             forward: q.view.view.camera.forward,
             eye_height_m: q.view.eye_height_m,
         };
-        let target = resolve_heat_target(
-            self.world,
-            self.scene,
-            self.terrain,
-            frost,
-            tool,
-            aim,
-            self.thickness,
-        )
+        let pulse=q.effective_pulse.ok_or("missing actual routed Host heat terms")?;
+        let target=resolve_heat_target_with_radius(self.world,self.scene,self.terrain,
+            frost,tool,aim,self.thickness,pulse.radius_m)
         .map_err(|e| format!("{e:?}"))?;
         if local_direct{
             self.host_local_direct=Some(HostLocalDirectScene{binding:q.binding,tool_index:q.tool_index,camera:q.view.view.camera,
@@ -590,23 +584,21 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         }
         let pulse = accepted.pulse();
         let camera = q.view.view.camera;
-        // Strict nominal object reach; floor extension never applies here.
-        let base = f64::from(pulse.reach_m);
-        let ray = AimRay::new(
-            self.frame.body_to_local(camera.origin_body).as_vec3(),
-            self.frame.vector_to_local(camera.forward).as_vec3(),
-            pulse.reach_m,
-        )
-        .ok_or("invalid accepted object ray")?;
-        let ground = crate::global_heat::first_ground_contact(
+        if q.effective_pulse!=Some(pulse){return Err("accepted object profile changed".into())}
+        let base=f64::from(pulse.reach_m);
+        let reach=object_reach_for_contact(q.close_gesture_id.unwrap_or(""),q.view.eye_height_m,
+            camera.origin_body,camera.forward,contact.live_body_point,base).ok_or("invalid accepted object reach")?;
+        let ray=ray_for(BodyHeatAim{frame:self.frame,origin:camera.origin_body,
+            forward:camera.forward,eye_height_m:q.view.eye_height_m},reach).map_err(|e|format!("{e:?}"))?;
+        let ground = crate::global_heat::first_ground_contact_checked(
             self.terrain,
             frost,
             self.thickness,
             camera.origin_body,
             camera.forward,
-            base,
+            reach,
             None,
-        )
+        )?
         .map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
             distance_m: g.distance_m,
             body_point: g.point,
@@ -704,7 +696,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         let a=event.aim();
         let body=BodyHeatAim{frame:self.frame,origin:a.camera.origin_body,forward:a.camera.forward,eye_height_m:0.};
         let tool=&economy.tools()[index];
-        let target=resolve_heat_target(self.world,self.scene,self.terrain,frost,tool,body,self.thickness)
+        let target=resolve_heat_target_with_radius(self.world,self.scene,self.terrain,frost,tool,body,self.thickness,event.pulse().radius_m)
             .map_err(|e|format!("{e:?}"))?;
         match target {
             SessionHeatTarget::Ground(contact) if event.allows_current_surface(contact.distance_m) =>
@@ -718,9 +710,9 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
                     self.frame.vector_to_local(body.forward).as_vec3(),
                     pulse.reach_m,
                 ).ok_or("invalid due configured frost ray")?;
-                let ground=crate::global_heat::first_ground_contact(
+                let ground=crate::global_heat::first_ground_contact_checked(
                     self.terrain,frost,self.thickness,body.origin,body.forward,f64::from(pulse.reach_m),None,
-                ).map_or(GroundWitness::Miss,|g|GroundWitness::Hit{distance_m:g.distance_m,body_point:g.point});
+                )?.map_or(GroundWitness::Miss,|g|GroundWitness::Hit{distance_m:g.distance_m,body_point:g.point});
                 let result=self.marks.confirm_reachable(
                     self.world,self.scene,self.frame,ray,ground,pulse.radius_m,pulse.budget_m2,
                 ).map_err(|e|format!("{e:?}"))?;
@@ -3659,15 +3651,11 @@ impl GlobalSessionBridge {
             obstacle,
             jetpack,
             |f, e, a| {
-                let target = resolve_heat_target(
-                    world,
-                    scene,
-                    terrain,
-                    f,
-                    e.selected(),
-                    body(a),
-                    a.snow_depth_m,
-                )
+                let selected=e.selected_index();
+                let (p,_)=if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)){
+                    e.server_configured_profile(selected)
+                }else{e.server_pulse_profile(selected)}.ok_or("missing actual selected Solo heat terms")?;
+                let target=resolve_heat_target_with_radius(world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,p.radius_m)
                 .map_err(|e| format!("{e:?}"))?;
                 let ground_contact = match target {
                     SessionHeatTarget::Ground(g) | SessionHeatTarget::ExposedGround(g) => Some(g),
@@ -3683,9 +3671,7 @@ impl GlobalSessionBridge {
                 if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)) {
                     // Initial real scene query supplies only cosmetic path
                     // length. No mutation or future hit grant at acceptance.
-                    let target = resolve_heat_target(
-                        world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,
-                    ).map_err(|err|format!("{err:?}"))?;
+                    let target=resolve_heat_target_with_radius(world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,p.radius_m).map_err(|err|format!("{err:?}"))?;
                     let serial=configured.next_serial()?;
                     let (distance,visual_end) = match target {
                         SessionHeatTarget::Ground(g)=>(g.distance_m,g.point),
@@ -4522,11 +4508,14 @@ impl GlobalSessionBridge {
                                 terrain, support, &pose, self.runtime.settings().stand_body_m,
                                 |foot,h|obstacle(foot,foot,h),
                             );
-                            let target = resolve_heat_target(
-                                world, scene, terrain, frost, tool,
-                                BodyHeatAim { frame, origin: camera.origin_body, forward: camera.forward, eye_height_m },
-                                self.runtime.snow_depth_m(),
-                            ).map_err(|e| format!("guest scene contact: {e:?}"))?;
+                            let body=BodyHeatAim{frame,origin:camera.origin_body,forward:camera.forward,eye_height_m};
+                            // Actual read-only current Host profile also carries the
+                            // researched effective radius; do not infer it from level zero.
+                            let target=if let Some(token)=equipment.filter(|_|guest.guest_equipment_opted()){
+                                let Some(offer)=guest.guest_equipment_snapshot().and_then(|s|s.offer(usize::from(token.index)))else{return Ok(None)};
+                                resolve_heat_target_with_radius(world,scene,terrain,frost,tool,body,self.runtime.snow_depth_m(),offer.radius_m)
+                            }else{resolve_heat_target(world,scene,terrain,frost,tool,body,self.runtime.snow_depth_m())}
+                            .map_err(|e|format!("guest scene contact: {e:?}"))?;
                             if guest.guest_equipment_opted(){
                                 let Some(expected)=equipment else{return Ok(None);};
                                 let hint=match target{
