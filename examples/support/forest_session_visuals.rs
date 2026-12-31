@@ -1176,9 +1176,14 @@ fn optical_observer(frame:LocalFrame,camera:&Transform,scene_ready:bool,confirme
 fn selected_optical_continuity(v2:bool,solo:bool,split:bool,hd:bool,station:bool)->bool{
     v2&&solo&&!split&&hd&&station
 }
+// Match the original ordinary weather stage: post-propagation object/foot
+// certificates and streaming chart stamps are NOT weather admission gates.
+fn ordinary_weather_scene(history_ready:bool,snow_ready:bool,center_current:bool)->bool{
+    history_ready&&snow_ready&&center_current
+}
 fn weather_tick(
     mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
-    (view,pilot,stream,tree_bank,tree_collision):(Res<WorldView>,Res<Pilot>,Res<GlobalStreamRender>,Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>),
+    (view,pilot):(Res<WorldView>,Res<Pilot>),
     camera:Single<(&Transform,&Camera,&Projection,Has<bevy::light::Skybox>),With<GlobalCamera>>,time:Res<Time>,
     (book,map,loading):(Res<cozy_menu::FieldState>,Res<native_interface::NativeMapFrame>,Option<Res<cozy_menu::loading::LoadingScreen>>),
     mut decorative:Option<ResMut<WeatherPresentation>>,
@@ -1297,13 +1302,7 @@ fn weather_tick(
         no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"camera");return;
     }
     let seated=fleet.as_ref().is_some_and(|f|f.seated());
-    let normal_scene=play.normal_tree_tag.is_none()||(play.object_scene_frame==Some(pilot.frame)
-        &&play.object_stamp.is_some()&&play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
-        &&play.object_guest_session==play.bridge.guest_session()
-        &&(play.bridge.role()!=SessionRole::Guest||play.guest_camera_frame==Some(pilot.frame))
-        &&(seated||normal_foot_is_current(play,&pilot,&stream,decor.as_deref(),tree_bank.as_deref(),tree_collision.as_deref())));
-    let scene_ready=play.history_ready&&play.snow_ready&&stream.observers_ready()&&stream.frame()==pilot.frame
-        &&view.center==Some(pilot.dir)&&normal_scene;
+    let scene_ready=ordinary_weather_scene(play.history_ready,play.snow_ready,view.center==Some(pilot.dir));
     let confirmed=if seated {
         // Never reuse a parked foot pose to certify a real vehicle.
         fleet_gate.as_ref().filter(|g|g.is_active(play)).map(|_|(pilot.frame.local_to_body(render_camera.translation.as_dvec3()),false))
@@ -1534,6 +1533,26 @@ mod lighting_performance_tests {
             assert_eq!(selected_optical_continuity(flag(0),flag(1),flag(2),flag(3),flag(4)),bits==0b11011);
         }
     }
+    #[test]
+    fn ordinary_weather_scene_matches_historical_update_gate(){
+        for bits in 0..8_u8 {
+            let flag=|i:u8|bits&(1<<i)!=0;
+            assert_eq!(ordinary_weather_scene(flag(0),flag(1),flag(2)),bits==7);
+        }
+        // The accepted scene still requires the actual confirmed eye; a lost
+        // historical gate must not admit weather/roof/wind via the render eye.
+        let origin=DVec3::new(0.,2000.,0.);
+        let f=LocalFrame::from_axes(origin,DVec3::X,DVec3::Y,DVec3::Z).unwrap();
+        let cam=Transform::from_xyz(0.,1.7,0.);
+        let eye=f.local_to_body(cam.translation.as_dvec3());
+        for bits in 0..8_u8 {
+            let flag=|i:u8|bits&(1<<i)!=0;
+            let ready=ordinary_weather_scene(flag(0),flag(1),flag(2));
+            assert_eq!(optical_observer(f,&cam,ready,Some((eye,true))).unwrap().scene,bits==7);
+        }
+        assert!(!optical_observer(f,&cam,true,None).unwrap().scene);
+    }
+
     #[test]
     fn optical_observer_keeps_actual_render_pose_without_certifying_pending_scene(){
         let origin=DVec3::new(0.,2000.,0.);
