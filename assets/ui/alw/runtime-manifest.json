@@ -581,6 +581,21 @@
       "sha256": "837e2328f44bcd78e855aa4ce5ad2e462660c25fddcad2ec570d7844beac9f0f",
       "bytes": 14096
     },
+    "assets/ui/alw/icons/raster/plasmagewehr-192.png": {
+      "git_blob": "1da843d4e876f4c08c951e2d16f1879d33fee21e",
+      "sha256": "645bbfdb681b0848f5a0025b87569f7f3a500291e7b8c37b7d49cd9dd0cfcbf7",
+      "bytes": 36011
+    },
+    "assets/ui/alw/icons/raster/plasmagewehr-64.png": {
+      "git_blob": "c43b6053153bbe3324f52e7235697ce21117b469",
+      "sha256": "71a3c8657296cb7cdf2843fc444d29b274d99f3d71a28aae3859c334742feaae",
+      "bytes": 5565
+    },
+    "assets/ui/alw/icons/raster/plasmagewehr-96.png": {
+      "git_blob": "a4577fcdae7ae1fd288592395053636e9ae10f62",
+      "sha256": "6ae012d48d92dad5c4912abc804aef0d2a20bfd86c646f84db679735110fc035",
+      "bytes": 10979
+    },
     "assets/ui/alw/icons/raster/plasmapistole-192.png": {
       "git_blob": "bb76a5e84a97d334f3b903cf7b6e8d434721689a",
       "sha256": "a3e29936ca7753f6a2aad5da910a9e1cba65fd7de4414bacdcfa0f685c733690",

@@ -20,7 +20,7 @@ Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_econo
 | 10 | lava_gun | magentafarbene kompakte, verjüngte Form, cremefarbener Konus und korallige Leuchtkante | Einzelprüfung bestanden |
 | 11 | lavawerfer | eigene grüne breite Form, dunkler Vulkanstein-Konus mit orangenen Lava-Rissen | Einzelprüfung bestanden |
 | 12 | plasmapistole | kleine blau-creme-messingfarbene Retro-Sci-Fi-Silhouette mit cyanfarbenem Leuchteffekt | Einzelprüfung bestanden |
-| 13 | plasmagewehr | längliche bronze-goldene Retro-Silhouette, doppelte Cyan-Kreise, kupferne Zierformen | offen |
+| 13 | plasmagewehr | längliche bronze-goldene Retro-Silhouette, doppelte Cyan-Kreise, kupferne Zierformen | Einzelprüfung bestanden |
 | 14 | plasmawerfer | gelbe breite Form mit türkisfarbenen Lichtfenstern, helle Kugel zwischen geschwungenen dunklen/goldenen Streben | offen |
 | optional | jetpack | aktuelles E240-Modell gelber Pack, rote Schneeflocke, türkise Seitenpods, braune Gurte | offen; echtes natives bedingtes Angebot |
 
@@ -56,3 +56,5 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 **Einzelprüfung 11 - Lavawerfer:** Visuelle Spielmodellreferenz `art/werkzeuge/lavawerfer/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `24ac08f0f21f985ec914e3b82c42ed77fc4d3ba488eea9c6156f95f28d461de5`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `18651a19fd65029b7ecce7a831a545073247a96a8c10a7d12d17813c6c449593`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
 
 **Einzelprüfung 12 - Plasmapistole:** Visuelle Spielmodellreferenz `art/werkzeuge/plasmapistole/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `0819020c330cc9ac9b8acb536f2fc482cf7a06cc8a2fa5b19fb2d9f030e52f86`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `67537e26b472b3a2cbf55acddd1fcecdb3d370b472bcfc07c53226865fb3a5f2`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
+
+**Einzelprüfung 13 - Plasmagewehr:** Visuelle Spielmodellreferenz `art/werkzeuge/plasmagewehr/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `d9481707c6210d80750c90203f1cc18e4ab78c46df61433be7c99acc194a9d04`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `0ec9d3bb1ea3b49393d27a715bc407f4735ae0a81b01b2fb7126bc27a91e1237`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
