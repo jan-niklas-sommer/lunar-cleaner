@@ -2313,14 +2313,14 @@
     },
     {
       "task": "PERF-LIFE-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/ambient_life/",
         "docs/abnahme/performance-sprint/cpu.md"
       ],
-      "note": "Bound CPU hot paths and allocation, retain all behavior and host semantics",
-      "updated": "2026-12-31T17:44:45+00:00"
+      "note": "24/24 genuine standalone Rust regressions passed, 68->4 wildlife contact pairs and 24->17 canonical thaw queries; source awaiting combined native build",
+      "updated": "2026-12-31T17:49:53+00:00"
     },
     {
       "task": "PERF-MEMORY-CORE",
@@ -2345,6 +2345,20 @@
       ],
       "note": "Benchmark agent owns tools and doc only; core integrator owns minimal opt-in central frame probe and optional camera occlusion A/B hook, no gameplay edits",
       "updated": "2026-12-31T17:48:17+00:00"
+    },
+    {
+      "task": "PERF-AUDIO-FX-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "src/forest_planet/preview_audio_mix.rs",
+        "src/forest_planet/global_heat_lighting.rs",
+        "docs/abnahme/performance-sprint/audio.md"
+      ],
+      "note": "CPU hot path audit and safe allocation/work budget improvements, sound and lighting quality unchanged",
+      "updated": "2026-12-31T17:49:54+00:00"
     }
   ],
   "acks": [
@@ -2566,5 +2580,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:48:18+00:00"
+  "reported_at": "2026-12-31T17:49:56+00:00"
 }
