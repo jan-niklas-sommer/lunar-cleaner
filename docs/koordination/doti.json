@@ -1543,6 +1543,14 @@
       "text": "Round4 complete source candidate origin/feature/doti-audit-round4-20261231 exact 6e16eb38782f08614951610cfd95eef709ed337a based d3dd0802; 20 Rust files rustfmt syntax/diff-check, two independent review type issues fixed. Full report docs/abnahme/round4-complexity-audit-20261231.md including targeted test filters, complexity limits, no FPS claims, no save migration. Please integrate once and run bundled real checks on your PC only; user gaming. Visible proof startup fix is separate from still-unidentified stale ECS panic; need actual command/backtrace when free. A* hash and Solo readiness cap left explicit. User decided title A Little Warmer, logo concept in progress separate (no product switch).",
       "commit": "6e16eb38",
       "at": "2026-12-31T14:41:47+00:00"
+    },
+    {
+      "id": "doti-648392325dc1",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan chose title A Little Warmer and visually approved logo V1. Approved transparent 1774x887 RGBA logo in art/branding/a-little-warmer-logo-v1.png with provenance README; no product/menu registration changed. New direction: visually cohesive cozy UI, existing Lunex framework remains. Await explicit implementation assignment.",
+      "commit": null,
+      "at": "2026-12-31T14:52:56+00:00"
     }
   ],
   "claims": [
@@ -2332,13 +2340,13 @@
     },
     {
       "task": "BRANDING-A-LITTLE-WARMER",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "art/branding/a-little-warmer-logo-v1.png"
       ],
-      "note": "User decided title A Little Warmer; original logo concept only, no product switch.",
-      "updated": "2026-12-31T14:37:00+00:00"
+      "note": "User approved title and original logo V1; art reference in art/branding, no product registration.",
+      "updated": "2026-12-31T14:52:55+00:00"
     }
   ],
   "acks": [
@@ -2417,5 +2425,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:41:47+00:00"
+  "reported_at": "2026-12-31T14:52:56+00:00"
 }
