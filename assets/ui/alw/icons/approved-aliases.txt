@@ -2,3 +2,4 @@
 # Individually approved: Feuerzeug V2 (exact model-referenced master); all other draft icons remain inactive.
 feuerzeug=feuerzeug
 sturmfeuerzeug=sturmfeuerzeug
+feuerstock=feuerstock

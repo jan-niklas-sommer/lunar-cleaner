@@ -446,6 +446,21 @@
       "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
       "bytes": 791
     },
+    "assets/ui/alw/icons/raster/feuerstock-192.png": {
+      "git_blob": "e6b402389ed8e4a505b573a16e6820a721c1ea1f",
+      "sha256": "a7d5e561a77f387028d10e17f7ff93ced0a487352d86f1dfd65a1cd7dbb3456d",
+      "bytes": 45506
+    },
+    "assets/ui/alw/icons/raster/feuerstock-64.png": {
+      "git_blob": "936a84445a4da1be238904d62bef1382504aab2f",
+      "sha256": "cf19d4f8ce07f3120100ce1b71d73c72ab487df8ddd0e511320a60e87132bfd5",
+      "bytes": 7317
+    },
+    "assets/ui/alw/icons/raster/feuerstock-96.png": {
+      "git_blob": "940cfa6dc2b638f630717ed6c0db2af1d03b830d",
+      "sha256": "1e14f99e27f5e617e7701481d750d3c312528492e3ee13fac79ca589bd6239a4",
+      "bytes": 14273
+    },
     "assets/ui/alw/icons/raster/feuerzeug-192.png": {
       "git_blob": "f93a072ef02b58b8017f156c5db553858e1ca72b",
       "sha256": "df3a1ae2d2cceb78df8884d1b5d951cc5619429f3b14ef1f4d79ff4498082555",

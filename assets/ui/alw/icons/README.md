@@ -10,7 +10,7 @@ Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_econo
 |---|---|---|---|
 | 01 | feuerzeug | Rot-orange Rundkörper, cremefarbener Fuß, grauer Kopf, Kupferdüse, dunkler Griff | durch Jan persönlich freigegeben |
 | 02 | sturmfeuerzeug | Türkiser Zylinder mit dunklen Ringen und Punktgriff, orange-randiger Käfig, bronzefarbener Knopf und Zugring | Einzelprüfung bestanden |
-| 03 | feuerstock | Zwei eigenständige Gegenstände: unregelmäßig cremefarben gebänderter Stein mit Gürtel/Metallschnalle, dunkler geschwungener Stahl mit oranger Rolle | in Arbeit |
+| 03 | feuerstock | Zwei eigenständige Gegenstände: unregelmäßig cremefarben gebänderter Stein mit Gürtel/Metallschnalle, dunkler geschwungener Stahl mit oranger Rolle | Einzelprüfung bestanden |
 | 04 | atem | Kein gehaltenes Objekt, echte Winterfigur im Profil mit sichtbarer weiß-blauer Atemwolke | offen |
 | 05 | bunsenbrenner | gedrungene Creme-/Goldform, bernsteinfarbene Flasche, brauner Griff und rote Schlaufe | offen |
 | 06 | unkrautbrenner | langer schlanker Stab, flacher orange eingefasster Kopf, grüne Form und brauner Griff | offen |
@@ -36,3 +36,5 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 
 
 **Einzelprüfung 02 – Sturmfeuerzeug:** Originalmodell `art/werkzeuge/sturmfeuerzeug/vorschau.jpg`, optisch einzeln gegen den durch Jan bestätigten Feuerzeug-Stil bei 32/64/96/192 Pixeln auf hellem und dunklem Grund geprüft. Master 1254² RGBA, normierte optische Höhe 1123 px (identisch zum Stilanker), SHA-256 `3e96c65aada286e9855d91acc25f0ed5dc2de385ab43e0691f6b821903eaf62e`. Originalbild vor rein proportionaler Normalisierung separat gesichert, SHA-256 `16b5dacdaa40c5b9ca7026801c29f01a912f4df3e09ae443c8cd67ad913fe060`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master. Freigabe durch Doti-Einzelprüfung, keine pauschale Bankfreigabe.
+
+**Einzelprüfung 03 - Feuerstock:** Originalmodell `art/werkzeuge/feuerstock/vorschau.jpg`, beide eigenständigen Gegenstände einzeln visuell gegen den durch Jan bestätigten Feuerzeug-Stil bei 32/64/96/192 Pixeln geprüft. Normierter Master 1254² RGBA, SHA-256 `a6c3bf2e2ba06783fb11992ebb2a17a7c7835fea998d0611ec418e8c0225f57c`; originaler unnormalisierter Bildstand separat gesichert, SHA-256 `d60cb2519a6873fe9e2fe5bd0c1267e63703788e26c7563166d25dc2b4979347`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master. Genau zwei 8-zusammenhängende Alphakomponenten (Schwellwert 128) im Master und in allen Laufzeitrastergrößen nachgewiesen. Freigabe durch Doti-Einzelprüfung, keine pauschale Bankfreigabe.
