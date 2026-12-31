@@ -1,0 +1,249 @@
+# Curated presentation metadata for the exact selected ForestSurfaceV1 recipe.
+# VillageIds are actual ForestLayout coarse node IDs, not sequential counters.
+version = 1
+size = "medium"
+seed = 42
+radius_m = 2000.0
+village_count = 24
+title = "Taukranz"
+theme = "Ein warmer Kranz aus Birkenlicht, Tannenpfaden, Wildblumenwiesen, Schilfseen und kupferfarbenen Höhen; 24 kleine Heimaten kehren nach dem Tauwetter zurück."
+
+[[villages]]
+id = 353
+name = "Lärchenheim"
+role = "homebase"
+description = "Das verbindliche Heimatdorf im Mischwald: warme Holzfarben, sichere Wege, die vorhandene Heimatbasis mit Katze und ein erster Blick auf die feuchten Birkenwiesen. Ausgangspunkt des Auftauens."
+direction = [0.75967166161459765,-0.28024476448049840,-0.58682351565098867]
+
+[[villages]]
+id = 5918
+name = "Morgenwiese"
+role = "wild"
+description = "Offene, helle Wiesenhochlage mit Bauminseln am Rand. Eine einladende Rast zwischen weiterem Nadelwald und dem wasserreichen Gegenhorizont; Bank und hölzerner Wegweiser als mögliche Details."
+direction = [-0.76387760826779438,0.28124487443129609,0.58085481851595122]
+
+[[villages]]
+id = 12583
+name = "Tannenufer"
+role = "lakeside"
+description = "Dunkelgrüne Nadelwaldkulisse am gemessenen feuchten Umland. Holzstapel und Försteratmosphäre; das nahe Gewässer erst nach geprüftem Uferzugang als ruhiger Angelplatz akzentuieren."
+direction = [0.28026782813976009,-0.67067089680280512,0.68676815060946372]
+
+[[villages]]
+id = 8389
+name = "Flockensee"
+role = "lakeside"
+description = "Nördliches, offenes Tundradorf mit kleinen niedrigen Sträuchern und echtem Gewässer in unmittelbarer Umgebung. Warme Fensterlichter und gedämpfte Steinfarben als Gegenpol zum Schnee."
+direction = [0.50888794382187996,0.81700286091509366,0.27118146302668178]
+
+[[villages]]
+id = 3306
+name = "Blütenrain"
+role = "wild"
+description = "Blumenreiche südliche Wiese, Holz- und Kräutergartenstimmung. Großzügige Sichtachsen der bestehenden Landwege, niedriges Gras und Farbinseln statt Vegetationswand."
+direction = [-0.62224124318080742,-0.56850138235131631,-0.53816541467233447]
+
+[[villages]]
+id = 18555
+name = "Fichtenruh"
+role = "forest"
+description = "Ruhiger, feuchter Nadelwald mit üppigem Unterwuchs am Rand der Lichtung. Warmes Holzlager, Vogelhäuser und ein beschaulicher Waldweg als Orientierung."
+direction = [-0.23066598091738702,0.62267002853329756,-0.74771334133728151]
+
+[[villages]]
+id = 14536
+name = "Wiesenspitze"
+role = "wild"
+description = "Ein abgelegener Wiesenast des Straßennetzes zwischen niedrigen Wildblumen und Mischwaldflecken. Ein stiller Zielpunkt für Spaziergänge und die Rückkehr erster Bewohner."
+direction = [0.16121267533371980,0.24700263004546888,0.95551042593075131]
+
+[[villages]]
+id = 10617
+name = "Sternwacht"
+role = "wild"
+description = "Südliche Tundra mit großem Himmel und vier echten Straßenanschlüssen. Ein heller, steiniger Knotenpunkt; die vorhandene Ausguck-Ästhetik und Laternen geben Orientierung."
+direction = [0.18008507664841264,-0.95776723624129134,-0.22416798690101566]
+
+[[villages]]
+id = 11820
+name = "Schilfweide"
+role = "lakeside"
+description = "Wiesenlichtung mit tatsächlich nahe gelegenen Feucht- und Seeflächen. Niedrige Gräser auf trockenem Grund, Schilf ausschließlich am verifizierten feuchten Ufer; Fischerdetails nur mit geprüftem Zugang."
+direction = [-0.59740381320700708,-0.70271750953868262,0.38638942241407037]
+
+[[villages]]
+id = 2212
+name = "Birkenauen"
+role = "lakeside"
+description = "Heller Birken- und Mischwald, nahes Wasser und ein echter trockener Straßenpunkt am See. Hier passen Bank, Fischerdorfleben und sanfte, warme Fenster in der Dämmerung."
+direction = [0.92264439298271550,0.01016522656579652,0.38551782353922653]
+
+[[villages]]
+id = 4234
+name = "Hochkamm"
+role = "wild"
+description = "Eine der tatsächlich höher gelegenen Siedlungen (knapp 18 m Erdrelief). Alpine Polster, Stein und tiefe Waldsicht, ein markanter Ausguck an den schon verbundenen Wegen."
+direction = [-0.93633404290468958,0.21159132034296807,-0.28019220769550035]
+
+[[villages]]
+id = 8137
+name = "Eiskiesel"
+role = "lakeside"
+description = "Nördliche Tundralichtung mit gemessenem nahem See und Wetland. Niedriger Bodenbewuchs, helle Steine, schützende Holzhäuser und warme Laternen statt künstlich hoher Wälder."
+direction = [-0.34655919672453206,0.92176844689683457,0.17389552458601285]
+
+[[villages]]
+id = 166
+name = "Himmelsaue"
+role = "wild"
+description = "Weite Wiese mit Wildblumen und wechselnden Birkenrändern, feuchte Niederung in 75 m Umgebung. Ein freundlicher Zwischenstopp auf der langen Reise um Taukranz."
+direction = [0.60935306066564254,0.57103657512033434,-0.55009642548579851]
+
+[[villages]]
+id = 16940
+name = "Laubwinkel"
+role = "forest"
+description = "Nahe dem Heimatnetz, üppiger Mischwald mit gemessen vielen Laubankern. Geschwungener Weg entlang kleiner Lichtungen, Holzlager und Vogelgesang statt dichter Deko-Barrieren."
+direction = [0.00749342927855965,-0.19709167501928671,-0.98035642505965104]
+
+[[villages]]
+id = 1684
+name = "Teichwiesen"
+role = "lakeside"
+description = "Niedrige trockene Uferwiese in einem tatsächlich nahen Seebecken. Gräser und Schilf trennen Land und Wasser lesbar; Steg oder Boot ausschließlich nach echter Ufer- und Wasserprüfung."
+direction = [0.76196917969741951,-0.64444839897811768,0.06394708942385419]
+
+[[villages]]
+id = 13625
+name = "Sandglut"
+role = "wild"
+description = "Trockenes, warmes Kontrastbiom auf einem bereits vorhandenen Straßenast. Ockerfarbene Erd- und Steinformen, originale Sukkulenten und spärlicher Bewuchs; kein Schilf und kein erfundener Fluss."
+direction = [-0.34251314088024803,-0.26816814678733158,0.90042800565786252]
+
+[[villages]]
+id = 7368
+name = "Polstern"
+role = "wild"
+description = "Nördliche Endstation auf dem offenen Tundrahorizont. Niedrige alpine Polster, eine gemütliche Ausguck-Atmosphäre und der stille Kontrast zwischen Schnee und ergrünter Erde."
+direction = [0.14583511059809801,0.94942184421007925,-0.27808322900450572]
+
+[[villages]]
+id = 17368
+name = "Kieselgrat"
+role = "wild"
+description = "Feuchte Hochlandterrasse auf einem echten Straßenast; strukturierter Untergrund, Stein und niedrige Pflanzen mit Waldkante. Ein ruhiger Aussichtspunkt, kein frei erfundener Gipfel."
+direction = [-0.56991776192502908,0.06804944388467264,-0.81887912284375208]
+
+[[villages]]
+id = 4949
+name = "Bernsteinrain"
+role = "wild"
+description = "Trockener, kupferfarbener Hang mit tatsächlicher Trockenflora und einem offenen Straßenkorridor. Originale Trockenpflanzen und Steinarten statt uniforme Wiese."
+direction = [-0.96039464030567745,-0.22986681095413386,0.15749090162261731]
+
+[[villages]]
+id = 15530
+name = "Glockenhalde"
+role = "wild"
+description = "Hoch gelegene Wiesen-Endstation, gemessener Übergang von Nadelwald zu alpiner Flora. Blick über das gestufte Erdrelief und eine gemütliche, zurückkehrende Dorfatmosphäre."
+direction = [-0.24568377517423937,0.64864827505005973,0.72034359710537865]
+
+[[villages]]
+id = 1266
+name = "Tauanger"
+role = "lakeside"
+description = "Morgendliche Wiese über tatsächlichen See- und Feuchtflächen, ruhiges Ende eines Landwegs. Einladender Rastpunkt zwischen warmen Hütten und feuchten Ufern."
+direction = [0.95696355762535579,0.22850734054046223,-0.17889981748494796]
+
+[[villages]]
+id = 15831
+name = "Blumenbogen"
+role = "wild"
+description = "Erste große Wiesenetappe entlang des Heimatnetzes, gemessen reich an Blumenrollen. Helle Erdfarben, Kräutergarten-Atmosphäre und offene Blicke auf die bestehende sanfte Landschaft."
+direction = [0.28457500981676415,-0.64687244143727196,-0.70751191389033996]
+
+[[villages]]
+id = 7170
+name = "Sonnenhang"
+role = "wild"
+description = "Breite wechselhafte Blütenwiese mit Nadelwaldinseln. Warme Gelb- und Grüntöne, kleine Rastpunkte und ein freier bestehender Weg zur nördlichen Tundra."
+direction = [-0.64073614543148405,0.70929165699938113,-0.29387503679059990]
+
+[[villages]]
+id = 10768
+name = "Mondsilber"
+role = "wild"
+description = "Feuchte südliche Tundralichtung mit gemessen niedriger Flora und drei Straßenanschlüssen. Silbergrüne, lebendige Bodenformen und goldene Hüttenlichter markieren die Rückkehr des Frühlings."
+direction = [-0.38526023155294542,-0.91438223745432290,-0.12441735333866086]
+
+# Directions below are actual dry connected road midpoints, not invented props.
+# Each village_id is the nearest actual generated village; not an ownership ID.
+[[landmarks]]
+name = "Laubfenster"
+kind = "forest"
+description = "Tatsächlicher Mischwaldweg rund 684 m von Lärchenheim. Niedrige Blumen am Rand, Original-Birken und ein freies Blickfenster; optional bestehende Bank abseits des begehbaren Straßenkörpers."
+direction = [0.57633581093525021,-0.10122204180473696,-0.81091992902288923]
+village_id = 353
+
+[[landmarks]]
+name = "Wiesenlaterne"
+kind = "meadow"
+description = "Tatsächlicher Wiesenweg rund 274 m von Blumenbogen. Farbiger Blumenrand, niedriger Bewuchs, eine vorhandene Laterne oder ein Wegweiser nur neben der Fahrfläche."
+direction = [0.30780362124894800,-0.73443791994668539,-0.60486186232099326]
+village_id = 15831
+
+[[landmarks]]
+name = "Fichtengasse"
+kind = "forest"
+description = "Tatsächlicher Nadelwaldweg rund 298 m von Blütenrain; Wechsel von weiter Wiese zu dunkleren Tannen, geschützte Waldgeräusche und originales Totholz abseits des Weges."
+direction = [-0.53071900410011574,-0.68112468509261714,-0.50438725404639706]
+village_id = 3306
+
+[[landmarks]]
+name = "Kammlicht"
+kind = "highland"
+description = "Gemessener Hochlandweg auf 23,31 m über der Referenzkugel, rund 353 m von Laubwinkel. Offene Blickachse über das sanfte Relief, Stein und niedrige Pflanzen."
+direction = [-0.01884507224265106,-0.36434439895493131,-0.93107358581496602]
+village_id = 16940
+
+[[landmarks]]
+name = "Schimmerufer"
+kind = "roadshore"
+description = "Verbundenes trockenes Wegstück rund 47 m von Birkenauen; tatsächlich Lake-Sample 40 m entfernt. Ein Blick zum echten Wasser ist Ziel; Bank, Steg und Boot erst nach eigenem geprüften Bank-/Uferanker."
+direction = [0.91723223565649359,0.03007015468007415,0.39721632855423644]
+village_id = 2212
+
+[[landmarks]]
+name = "Riedspiegel"
+kind = "roadshore"
+description = "Trockener verbundener Weg rund 354 m von Tauanger mit echtem See-Sample 40 m entfernt. Wechsel von Wiese zu Uferbewuchs; Schilf nur dort, wo die echte Feucht-/Wassergrenze es zulässt."
+direction = [0.97820824455839372,0.20757663738304313,-0.00453540414236760]
+village_id = 1266
+
+[[landmarks]]
+name = "Goldpfad"
+kind = "desert"
+description = "Tatsächlicher trockener Weg im Wüstenbiom rund 618 m von Bernsteinrain. Kupferfarbene Bodentöne, originale Sukkulenten und Sandsteinformen; Weg vollständig frei halten."
+direction = [-0.99812999055055629,0.04995976546842777,0.03522135428807213]
+village_id = 4949
+
+[[landmarks]]
+name = "Sternrast"
+kind = "tundra"
+description = "Offene Tundra-Straßenmitte rund 685 m von Sonnenhang bei 22,05 m Erdrelief. Große Sichtweiten, sanfte alpine Polster und optional eine kleine Rastbank neben dem Weg."
+direction = [-0.35286147391947614,0.89121583025268769,-0.28499670898167850]
+village_id = 7170
+
+[[landmarks]]
+name = "Polsterhöhe"
+kind = "highland"
+description = "Verbundenes Hochlandwegstück rund 143 m von Glockenhalde auf 21,76 m Erdrelief. Niedrige alpine Originalpflanzen und offener Blick über die Wiesen- und Waldkante."
+direction = [-0.29196753131906333,0.67823654352243001,0.67435165283863474]
+village_id = 15530
+
+[[landmarks]]
+name = "Nadelspiegel"
+kind = "roadshore"
+description = "Trockener Weg am nördlichen Waldnetz rund 787 m von Morgenwiese mit tatsächlichem Lake-Sample 40 m abseits. Nadel- und Birkenrand, ruhiger Sichtpunkt ohne vorgetäuschten Bootsstart."
+direction = [-0.65143866487823210,0.62444344799762630,0.43092696150798271]
+village_id = 5918
