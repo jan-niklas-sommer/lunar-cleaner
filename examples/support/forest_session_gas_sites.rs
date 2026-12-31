@@ -6,7 +6,7 @@ use bevy::{gltf::GltfAssetLabel,math::Affine3A,mesh::VertexAttributeValues,camer
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_gas_sites::{GasCatalogue,GasSite,GAS_HALF_M,GAS_SITE_RADIUS_M};
 use global_supply::{GasFieldId,BuildKind,BuildingId,Building};
-use thaw::FrostTileKey;
+use thaw::{FrostFace,FrostTileKey};
 use preview_world_support::NormalHomebasePlan;
 use std::collections::BTreeMap;
 
@@ -53,19 +53,104 @@ fn authored_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->Option<(Vec3,Vec3)>{
     (count>0&&lo.cmplt(hi).all()&&lo.x>=-GAS_HALF_M as f32&&hi.x<=GAS_HALF_M as f32
         &&lo.z>=-GAS_HALF_M as f32&&hi.z<=GAS_HALF_M as f32&&lo.y>=-0.34&&hi.y<=0.9).then_some((lo,hi))
 }
-fn fully_clear(frost:&FrostSurface,site:&GasSite)->bool{
-    let Ok(frame)=LocalFrame::from_radial(site.ground,site.direction) else{return false;};
-    let mut cells=Vec::new();for x in [-GAS_HALF_M,GAS_HALF_M]{for z in [-GAS_HALF_M,GAS_HALF_M]{
-        let Some(c)=frost.cell_at(frame.local_to_body(DVec3::new(x,0.,z)).normalize()) else{return false;};cells.push(c);
-    }}
-    let face=cells[0].face;if cells.iter().any(|c|c.face!=face){return false;}
+/// Conservative inclusive tile bounds for the same actual authored square
+/// on each chart. Preserve the historical one-cell padding and whole-tile
+/// clearance policy; do not reinterpret any seeded site or paid field.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct GasTileRect{face:FrostFace,x0:u32,x1:u32,y0:u32,y1:u32}
+impl GasTileRect{
+    fn count(self)->u32{(self.x1-self.x0+1).saturating_mul(self.y1-self.y0+1)}
+    fn contains(self,k:FrostTileKey)->bool{self.face==k.face&&k.x>=self.x0&&k.x<=self.x1&&k.y>=self.y0&&k.y<=self.y1}
+}
+fn padded_tile_rect(face:FrostFace,x0:u32,x1:u32,y0:u32,y1:u32,frost:&FrostSurface)->GasTileRect{
     let edge=frost.tile_edge();let max=frost.face_resolution()-1;
-    let x0=cells.iter().map(|c|c.x).min().unwrap().saturating_sub(1)/edge;
-    let x1=cells.iter().map(|c|c.x).max().unwrap().saturating_add(1).min(max)/edge;
-    let y0=cells.iter().map(|c|c.y).min().unwrap().saturating_sub(1)/edge;
-    let y1=cells.iter().map(|c|c.y).max().unwrap().saturating_add(1).min(max)/edge;
-    if (x1-x0+1).saturating_mul(y1-y0+1)>MAX_TILE_RECT{return false;}
-    (x0..=x1).all(|x|(y0..=y1).all(|y|frost.tile_is_clear(FrostTileKey{face,x,y})==Some(true)))
+    GasTileRect{face,x0:x0.saturating_sub(1)/edge,x1:x1.saturating_add(1).min(max)/edge,
+        y0:y0.saturating_sub(1)/edge,y1:y1.saturating_add(1).min(max)/edge}
+}
+/// Axes of the actual canonical gnomonic charts (`FrostFace::direction` /
+/// `FrostSurface::cell_at`). On a face, u=p.u/p.n and v=p.v/p.n.
+fn gas_chart_axes(face:FrostFace)->(DVec3,DVec3,DVec3){match face{
+    FrostFace::PosX=>(DVec3::X,-DVec3::Z,DVec3::Y),FrostFace::NegX=>(-DVec3::X,DVec3::Z,DVec3::Y),
+    FrostFace::PosY=>(DVec3::Y,DVec3::X,-DVec3::Z),FrostFace::NegY=>(-DVec3::Y,DVec3::X,DVec3::Z),
+    FrostFace::PosZ=>(DVec3::Z,DVec3::X,DVec3::Y),FrostFace::NegZ=>(-DVec3::Z,-DVec3::X,DVec3::Y),
+}}
+/// The square's UNNORMALIZED body positions form a convex planar polygon.
+/// Intersect it with the four linear halfspaces of each cube-face cone.
+/// Radial projection preserves those boundaries. Expand clipping planes by
+/// an f64 roundoff guard, then clamp ratios to the face and pad one real cell;
+/// both sides of a true seam are included rather than relying on tie direction.
+fn clip_gas_face(poly:Vec<DVec3>,plane:DVec3,guard:f64)->Option<Vec<DVec3>>{
+    let Some(&last)=poly.last()else{return Some(poly);};
+    let mut previous=last;let mut pd=previous.dot(plane)+guard;
+    let mut out=Vec::with_capacity(poly.len()+1);
+    for current in poly{
+        let cd=current.dot(plane)+guard;
+        if !pd.is_finite()||!cd.is_finite(){return None;}
+        if (pd>=0.)!=(cd>=0.){
+            let t=pd/(pd-cd);
+            if !t.is_finite()||!(0.0..=1.0).contains(&t){return None;}
+            let hit=previous.lerp(current,t);if !hit.is_finite(){return None;}out.push(hit);
+        }
+        if cd>=0.{out.push(current);}
+        previous=current;pd=cd;
+    }
+    Some(out)
+}
+fn gas_footprint_rects(frost:&FrostSurface,site:&GasSite)->Option<Vec<GasTileRect>>{
+    let frame=LocalFrame::from_radial(site.ground,site.direction).ok()?;
+    // Cyclic order is essential for halfspace clipping; the old corner
+    // extrema are independent of order and remain bit-identical otherwise.
+    let square=[(-GAS_HALF_M,-GAS_HALF_M),(GAS_HALF_M,-GAS_HALF_M),
+        (GAS_HALF_M,GAS_HALF_M),(-GAS_HALF_M,GAS_HALF_M)]
+        .map(|(x,z)|frame.local_to_body(DVec3::new(x,0.,z)));
+    if square.iter().any(|p|!p.is_finite()){return None;}
+    let mut cells=Vec::with_capacity(4);
+    for p in square{cells.push(frost.cell_at(p.normalize())?);}
+    let face=cells[0].face;
+    if cells.iter().all(|c|c.face==face){
+        // A cone is convex: four corners in one face imply the entire
+        // square belongs there. Keep exact historical padding for old saves.
+        let rect=padded_tile_rect(face,cells.iter().map(|c|c.x).min()?,cells.iter().map(|c|c.x).max()?,
+            cells.iter().map(|c|c.y).min()?,cells.iter().map(|c|c.y).max()?,frost);
+        return (rect.count()<=MAX_TILE_RECT).then(||vec![rect]);
+    }
+    let extent=square.iter().map(|p|p.abs().max_element()).fold(0.,f64::max);
+    let guard=extent*64.*f64::EPSILON;
+    if !guard.is_finite()||guard<=0.{return None;}
+    let max=frost.face_resolution()-1;let resolution=f64::from(frost.face_resolution());
+    let to_cell=|s:f64|(((s.clamp(-1.,1.)+1.)*0.5*resolution).floor() as u32).min(max);
+    let mut rects=Vec::with_capacity(3);let mut total=0u32;
+    for chart in FrostFace::ALL{
+        let (n,u,v)=gas_chart_axes(chart);
+        let mut poly=square.to_vec();
+        for plane in [n-u,n+u,n-v,n+v]{
+            poly=clip_gas_face(poly,plane,guard)?;
+            if poly.is_empty(){break;}
+        }
+        if poly.is_empty(){continue;}
+        let (mut x0,mut x1,mut y0,mut y1)=(max,0,max,0);
+        for p in poly{
+            let d=p.dot(n);let uu=p.dot(u)/d;let vv=p.dot(v)/d;
+            if !d.is_finite()||d<=0.||!uu.is_finite()||!vv.is_finite(){return None;}
+            // Linear-fractional chart coordinates achieve extrema at a
+            // clipped vertex (positive denominator throughout the polygon).
+            let x=to_cell(uu);let y=to_cell(vv);
+            x0=x0.min(x);x1=x1.max(x);y0=y0.min(y);y1=y1.max(y);
+        }
+        let rect=padded_tile_rect(chart,x0,x1,y0,y1,frost);
+        total=total.checked_add(rect.count())?;
+        if total>MAX_TILE_RECT{return None;}
+        rects.push(rect);
+    }
+    // Every actual corner must be covered by the same canonical bounds.
+    // This also catches any future divergence from the chart orientation.
+    let edge=frost.tile_edge();
+    if rects.is_empty()||cells.iter().any(|c|!rects.iter().any(|r|r.contains(FrostTileKey{face:c.face,x:c.x/edge,y:c.y/edge}))){return None;}
+    Some(rects)
+}
+fn fully_clear(frost:&FrostSurface,site:&GasSite)->bool{
+    gas_footprint_rects(frost,site).is_some_and(|rects|rects.into_iter().all(|r|
+        (r.x0..=r.x1).all(|x|(r.y0..=r.y1).all(|y|frost.tile_is_clear(FrostTileKey{face:r.face,x,y})==Some(true)))))
 }
 #[derive(Component)]
 struct GasFieldRoot(GasFieldId);
@@ -281,5 +366,56 @@ impl NativeGasSites{
                 world.entity_mut(r.root).insert(Visibility::Inherited);r.prepared=true;
             }
         }Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod gas_seam_regressions{
+    use super::*;
+    use crate::{layout::NodeId,thaw::{FrostSnapshot,FrostTileSnapshot,FrostTileState,FROST_VERSION,LARGE_FACE_RESOLUTION}};
+    fn site(direction:DVec3,radius:f64)->GasSite{
+        let direction=direction.normalize();GasSite{id:GasFieldId(1),village:NodeId(0),direction,ground:direction*radius}
+    }
+    fn actual_rect_rows(rects:&[GasTileRect])->Vec<FrostTileSnapshot>{
+        let mut rows=Vec::new();for r in rects{for x in r.x0..=r.x1{for y in r.y0..=r.y1{
+            rows.push(FrostTileSnapshot{key:FrostTileKey{face:r.face,x,y},state:FrostTileState::Clear});
+        }}}
+        rows.sort_by_key(|r|r.key);rows
+    }
+    #[test]
+    fn real_cross_face_clearance_accepts_all_clear_and_rejects_any_missing_or_mixed_side(){
+        let radius=1000.;let resolution=512;
+        for dir in [DVec3::new(1.,1.,0.),DVec3::new(-1.,1.,0.),DVec3::new(0.,-1.,-1.),DVec3::new(1.,1.,1.)]{
+            let site=site(dir,radius);let frozen=FrostSurface::new(radius,resolution).unwrap();
+            let rects=gas_footprint_rects(&frozen,&site).unwrap();assert!(rects.len()>=2);
+            assert!(!fully_clear(&frozen,&site));
+            let rows=actual_rect_rows(&rects);
+            let snapshot=|tiles|FrostSurface::from_snapshot(FrostSnapshot{version:FROST_VERSION,radius_m:radius,face_resolution:resolution,tiles}).unwrap();
+            assert!(fully_clear(&snapshot(rows.clone()),&site));
+            for r in &rects{
+                let missing=rows.iter().position(|row|row.key.face==r.face).unwrap();
+                let mut cut=rows.clone();cut.remove(missing);assert!(!fully_clear(&snapshot(cut),&site));
+                let mut mixed=rows.clone();let mut values=vec![0;256];values[0]=255;
+                mixed[missing].state=FrostTileState::Mixed(values);assert!(!fully_clear(&snapshot(mixed),&site));
+            }
+        }
+    }
+    #[test]
+    fn actual_mapper_samples_all_face_edges_and_corners_fit_their_rectangles(){
+        let radius=6250.;let frost=FrostSurface::new_compact(radius,LARGE_FACE_RESOLUTION).unwrap();
+        // Actual mapper checked independently from clipping: all edge/corner
+        // sign patterns plus an ordinary single-face site at large raster.
+        for x in [-1.,0.,1.]{for y in [-1.,0.,1.]{for z in [-1.,0.,1.]{
+            let dir=DVec3::new(x,y,z);if dir.length_squared()<1.{continue;}
+            let site=site(dir,radius);let rects=gas_footprint_rects(&frost,&site).unwrap();
+            let n=dir.length_squared() as usize;assert_eq!(rects.len(),n);
+            let frame=LocalFrame::from_radial(site.ground,site.direction).unwrap();let edge=frost.tile_edge();
+            for i in 0..=24{for j in 0..=24{
+                let p=frame.local_to_body(DVec3::new(-GAS_HALF_M+2.*GAS_HALF_M*f64::from(i)/24.,0.,
+                    -GAS_HALF_M+2.*GAS_HALF_M*f64::from(j)/24.)).normalize();
+                let c=frost.cell_at(p).unwrap();assert!(rects.iter().any(|r|r.contains(FrostTileKey{face:c.face,x:c.x/edge,y:c.y/edge})),"{dir:?} {c:?}");
+            }}
+        }}}
     }
 }

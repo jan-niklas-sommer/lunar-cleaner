@@ -1019,6 +1019,111 @@ fn validate_object_successor(
     }
     Ok(())
 }
+/// A stable OS lock belongs to the physical checkpoint directory and slot
+/// name, never to the replaceable checkpoint inode. Cooperating app owners
+/// must not unlink these tiny sidecars (even after a crash).
+fn plain_checkpoint_entry(meta:&fs::Metadata)->bool {
+    if meta.file_type().is_symlink(){return false;}
+    #[cfg(windows)] {use std::os::windows::fs::MetadataExt;if meta.file_attributes()&0x400!=0{return false;}}
+    true
+}
+fn checkpoint_slot_present(path:&Path)->Result<bool,String>{
+    match fs::symlink_metadata(path){
+        Ok(m) if plain_checkpoint_entry(&m)&&m.is_file()&&m.len()>0=>Ok(true),
+        Ok(_)=>Err("checkpoint slot is empty, redirected or not a regular file".into()),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(false),
+        Err(e)=>Err(format!("checkpoint slot metadata unavailable: {e}")),
+    }
+}
+fn canonical_checkpoint_slot(path:&Path)->Result<PathBuf,String>{
+    let name=path.file_name().ok_or("checkpoint filename missing")?;
+    #[cfg(windows)] if name.to_string_lossy().contains(':')||(name.to_string_lossy().ends_with('.')||name.to_string_lossy().ends_with(' ')){
+        return Err("ambiguous Windows checkpoint filename".into());
+    }
+    let parent=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or_else(||Path::new("."));
+    let parent=parent.canonicalize().map_err(|e|format!("checkpoint parent unavailable: {e}"))?;
+    let meta=fs::symlink_metadata(&parent).map_err(|e|e.to_string())?;
+    if !plain_checkpoint_entry(&meta)||!meta.is_dir(){return Err("checkpoint parent is not a plain directory".into());}
+    let slot=parent.join(name);
+    if checkpoint_slot_present(&slot)?{
+        let resolved=slot.canonicalize().map_err(|e|e.to_string())?;
+        if resolved.parent()!=Some(parent.as_path()){return Err("checkpoint slot escaped its canonical directory".into());}
+        Ok(resolved)
+    }else{Ok(slot)}
+}
+fn lock_entry_matches(a:&fs::Metadata,b:&fs::Metadata)->bool{
+    if !plain_checkpoint_entry(a)||!plain_checkpoint_entry(b)||!a.is_file()||!b.is_file()||a.len()!=0||b.len()!=0{return false;}
+    #[cfg(unix)] {use std::os::unix::fs::MetadataExt;if a.dev()!=b.dev()||a.ino()!=b.ino(){return false;}}
+    #[cfg(windows)] {use std::os::windows::fs::MetadataExt;if a.creation_time()!=b.creation_time()||a.file_attributes()!=b.file_attributes(){return false;}}
+    true
+}
+struct CheckpointSlotLock{slot:PathBuf,sidecar:PathBuf,file:File}
+impl CheckpointSlotLock{
+    fn acquire(path:&Path,purpose:&str)->Result<Self,String>{
+        let slot=canonical_checkpoint_slot(path)?;
+        let mut name=std::ffi::OsString::from(".");name.push(slot.file_name().ok_or("checkpoint filename missing")?);
+        name.push(purpose);
+        let sidecar=slot.parent().ok_or("checkpoint lock parent missing")?.join(name);
+        // Do not open an existing symlink/reparse point or truncate a lock.
+        match fs::symlink_metadata(&sidecar){
+            Ok(m) if !plain_checkpoint_entry(&m)||!m.is_file()||m.len()!=0=>return Err("checkpoint lock path is not a plain empty file".into()),
+            Ok(_)=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.to_string()),
+        }
+        let mut options=OpenOptions::new();options.read(true).write(true).create(true).truncate(false);
+        #[cfg(windows)] {use std::os::windows::fs::OpenOptionsExt;
+            // No delete-sharing: the stable sidecar cannot be removed or
+            // renamed while held. OPEN_REPARSE_POINT rejects redirected reads.
+            options.share_mode(0x00000003).custom_flags(0x00200000);
+        }
+        #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+        let file=options.open(&sidecar).map_err(|e|format!("checkpoint lock unavailable: {e}"))?;
+        file.try_lock().map_err(|_|"checkpoint slot is already held by another game/save writer")?;
+        let guard=Self{slot,sidecar,file};guard.check()?;Ok(guard)
+    }
+    fn check(&self)->Result<(),String>{
+        let opened=self.file.metadata().map_err(|e|e.to_string())?;
+        let current=fs::symlink_metadata(&self.sidecar).map_err(|e|e.to_string())?;
+        if !lock_entry_matches(&opened,&current)||self.sidecar.canonicalize().ok().and_then(|p|p.parent().map(Path::to_owned))!=self.slot.parent().map(Path::to_owned){
+            return Err("checkpoint lock path changed while held".into());
+        }
+        Ok(())
+    }
+}
+/// Real single-owner native slot lifetime. Separate from the brief writer
+/// lock so saving an owned slot never attempts to re-lock its own handle.
+/// Dropping the owner releases the OS lock without removing the sidecar.
+pub(crate) struct CheckpointSlotLease(CheckpointSlotLock);
+impl CheckpointSlotLease{
+    pub(crate) fn acquire(path:&Path,already_owned:bool)->Result<Self,String>{
+        let lease=Self(CheckpointSlotLock::acquire(path,".forest-owner.lock")?);
+        lease.check(path,already_owned)?;Ok(lease)
+    }
+    pub(crate) fn check(&self,path:&Path,already_owned:bool)->Result<(),String>{
+        self.0.check()?;
+        // The first save changes an absent slot to a real canonical file.
+        // Rechecking the same parent/name prevents cross-role lease reuse.
+        let current=canonical_checkpoint_slot(path)?;
+        // A newly created Windows slot may acquire a canonical spelling
+        // different from the absent filename. Compare the resolved original
+        // spelling against the exact actual file, not blanket case folding (a
+        // Windows directory can itself be case-sensitive).
+        let same=current==self.0.slot||already_owned&&checkpoint_slot_present(&self.0.slot)?
+            &&self.0.slot.canonicalize().ok().as_deref()==Some(current.as_path());
+        if !same||checkpoint_slot_present(&current)?!=already_owned{
+            return Err("checkpoint slot path or presence changed while reserved".into());
+        }
+        Ok(())
+    }
+}
+/// Low-level callers without the native lifetime lease still serialize
+/// publication; they do not thereby acquire a session, and this lock cannot
+/// merge independent stale histories. A real native owner holds its separate
+/// SlotLease from load through teardown. Neither lock covers outside writers
+/// that deliberately ignore this cooperative protocol.
+fn acquire_checkpoint_writer(path:&Path)->Result<CheckpointSlotLock,String>{
+    CheckpointSlotLock::acquire(path,".forest-publish.lock")
+}
+
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
 struct OwnedTemp(PathBuf);
 impl Drop for OwnedTemp {
@@ -1105,6 +1210,8 @@ pub(crate) fn publish_validated_checkpoint_bytes_for_extension(
 )->Result<(),String>{
     explicit_path_for_extension(path,extension)?;
     if bytes.is_empty()||bytes.len()>max_bytes {return Err("invalid checkpoint publication bound".into());}
+    let publication=acquire_checkpoint_writer(path)?;
+    let path=publication.slot.as_path();
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1128,6 +1235,7 @@ pub(crate) fn publish_validated_checkpoint_bytes_for_extension(
         .and_then(|_| file.sync_all())
         .map_err(|e| format!("write/sync checkpoint temp: {e}"))?;
     drop(file);
+    publication.check()?;
     if let Some(old) = existing {
         if read_checkpoint_bytes_for_extension(path,max_bytes,extension)? != old {
             return Err("checkpoint destination changed during atomic write".into());
@@ -1181,6 +1289,8 @@ pub(crate) fn publish_validated_checkpoint_stream_for_extension(
     verify:impl FnOnce(&mut dyn Read)->Result<(),String>,
 )->Result<(),String>{
     explicit_path_for_extension(path,extension)?;
+    let publication=acquire_checkpoint_writer(path)?;
+    let path=publication.slot.as_path();
     let parent=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or_else(||Path::new("."));
     let old=match fs::symlink_metadata(path){
         Ok(_)if !allow_existing=>return Err("new paged checkpoint slot already exists".into()),
@@ -1201,6 +1311,7 @@ pub(crate) fn publish_validated_checkpoint_stream_for_extension(
         verify(&mut readback)?;
         if readback.read(&mut[0;1]).map_err(|e|e.to_string())?!=0{return Err("trailing candidate paged checkpoint".into());}
     }
+    publication.check()?;
     if let Some(old)=old{
         let mut current=StreamDigest::new(open_checkpoint_stream_for_extension(path,extension)?);
         io::copy(&mut current,&mut io::sink()).map_err(|e|e.to_string())?;
@@ -1384,6 +1495,12 @@ mod tests {
                 "foreign.forest-globe-checkpoint",
                 "corrupt.forest-globe-checkpoint",
                 "actual.paged-ground-regression",
+                ".world.forest-globe-checkpoint.forest-publish.lock",
+                ".world.forest-globe-checkpoint.forest-owner.lock",
+                ".foreign.forest-globe-checkpoint.forest-publish.lock",
+                ".corrupt.forest-globe-checkpoint.forest-publish.lock",
+                ".actual.paged-ground-regression.forest-publish.lock",
+                ".actual.paged-ground-regression.forest-owner.lock",
             ] {
                 let _ = fs::remove_file(self.0.join(name));
             }
@@ -1391,6 +1508,58 @@ mod tests {
         }
     }
 
+    #[test]
+    fn real_slot_lifetime_excludes_second_owner_and_can_save_then_reopen(){
+        let root=TempRoot::new();let path=root.slot();
+        let lease=CheckpointSlotLease::acquire(&path,false).unwrap();
+        assert!(CheckpointSlotLease::acquire(&path,false).is_err());
+        assert!(CheckpointSlotLease::acquire(&path,true).is_err());
+        assert!(lease.check(&root.0.join("foreign.forest-globe-checkpoint"),false).is_err());
+        lease.check(&path,false).unwrap();
+        // Hold the real lifetime lock while the actual separate publisher
+        // creates the first slot; a reentrant same-lock design deadlocks.
+        publish_validated_checkpoint_bytes(&path,b"first",64,false,|_|Ok(())).unwrap();
+        lease.check(&path,true).unwrap();
+        assert!(lease.check(&path,false).is_err());
+        assert!(CheckpointSlotLease::acquire(&path,true).is_err());
+        let sidecar=lease.0.sidecar.clone();drop(lease);
+        assert!(sidecar.is_file()); // never unlink stable runtime lock
+        let reopened=CheckpointSlotLease::acquire(&path,true).unwrap();
+        reopened.check(&path,true).unwrap();
+        drop(reopened);
+    }
+    #[test]
+    fn stream_publication_lock_excludes_competitor_before_reading_old_file(){
+        use std::{sync::mpsc,thread};
+        let root=TempRoot::new();let path=root.0.join("actual.paged-ground-regression");
+        fs::write(&path,b"old").unwrap();
+        let (entered_tx,entered_rx)=mpsc::channel();let (release_tx,release_rx)=mpsc::channel();
+        let first=path.clone();
+        let t=thread::spawn(move||publish_validated_checkpoint_stream_for_extension(&first,true,"paged-ground-regression",|r|{
+            let mut old=Vec::new();r.read_to_end(&mut old).map_err(|e|e.to_string())?;
+            if old!=b"old"{return Err("unexpected original".into());}
+            entered_tx.send(()).map_err(|e|e.to_string())?;
+            release_rx.recv().map_err(|e|e.to_string())
+        },|w|w.write_all(b"first").map_err(|e|e.to_string()),|r|{
+            let mut v=Vec::new();r.read_to_end(&mut v).map_err(|e|e.to_string())?;
+            if v==b"first"{Ok(())}else{Err("candidate mismatch".into())}
+        }));
+        // Fail quickly rather than hang this test if the owner can't start.
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let competitor=publish_validated_checkpoint_stream_for_extension(&path,true,"paged-ground-regression",|_|panic!("competing verifier ran before acquiring lock"),|_|Ok(()),|_|Ok(()));
+        assert!(competitor.is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"old");
+        release_tx.send(()).unwrap();t.join().unwrap().unwrap();
+        assert_eq!(fs::read(&path).unwrap(),b"first");
+        // A second old-based write cannot act as if it still read the old
+        // file after the first commit. This callback mimics exact successor
+        // validation, not a bypass of the real game's typed codec.
+        assert!(publish_validated_checkpoint_stream_for_extension(&path,true,"paged-ground-regression",|r|{
+            let mut v=Vec::new();r.read_to_end(&mut v).map_err(|e|e.to_string())?;
+            if v==b"old"{Ok(())}else{Err("stale source".into())}
+        },|_|Ok(()),|_|Ok(())).is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"first");
+    }
     #[test]
     fn new_paged_stream_publication_no_clobber_failed_seal_keeps_old(){
         let root=TempRoot::new();

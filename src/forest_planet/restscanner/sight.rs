@@ -5,13 +5,15 @@
 use super::survey::{Source, Target, arc_m};
 use crate::{
     global_heat::standing_ground_reach,
-    global_object_heat::{BodyHeatAim, HeatTarget, resolve_heat_target},
+    global_object_heat::{BodyHeatAim, HeatTarget, resolve_heat_target_with_radius},
     preview_economy::{ForestTool, HeatPulse},
     preview_scene_contact::SceneContactQuery,
     terrain::ForestTerrain,
     thaw::{FULL_FROST, FrostCell, FrostSurface},
 };
 use bevy::{math::DVec3, prelude::World};
+#[cfg(test)]
+use crate::global_object_heat::resolve_heat_target;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Advice {
@@ -121,7 +123,7 @@ impl Sight {
         let r = q.surface.radius_m();
         let base = q
             .terrain
-            .ground_radius_m(dir)
+            .frost_support_radius_m(dir)
             .ok_or("invalid terrain under pin")?;
         let low = base + q.depth_m * f64::from(scalar) / f64::from(FULL_FROST);
         let high = base + q.depth_m;
@@ -164,7 +166,7 @@ impl Sight {
             let d = [front, -front, across, -across][(candidate - 5) % 4];
             let angle = brush * 0.4 / r;
             let at = dir * angle.cos() + d * angle.sin();
-            let floor = q.terrain.ground_radius_m(at).ok_or("invalid rim terrain")?;
+            let floor = q.terrain.frost_support_radius_m(at).ok_or("invalid rim terrain")?;
             at * (floor + q.depth_m * if candidate < 9 { 1. } else { 0.5 })
         };
         let ray = (look - key.origin)
@@ -176,8 +178,8 @@ impl Sight {
                 forward: ray,
                 ..q.aim
             };
-            let hit = resolve_heat_target(
-                q.world, q.scene, q.terrain, q.surface, q.tool, aim, q.depth_m,
+            let hit=resolve_heat_target_with_radius(
+                q.world, q.scene, q.terrain, q.surface, q.tool, aim, q.depth_m,q.pulse.radius_m,
             )
             .map_err(|e| format!("ground approach: {e:?}"))?;
             if let HeatTarget::Ground(g) = hit {
@@ -205,6 +207,45 @@ impl Sight {
     }
 }
 
+#[cfg(test)]
+mod selected_lake_tests{
+    use super::*;
+    use bevy::ecs::system::SystemState;
+    use bevy::prelude::{Assets,Mesh};
+    use crate::{restscanner::survey::Spot,preview_economy::ForestEconomy,
+        preview_streaming_mesh::LocalFrame,terrain::{ForestTerrainSettings,SelectedPlanetRecipe},
+        thaw::FINE_FACE_RESOLUTION};
+    #[test]
+    fn exact_pin_and_approach_follow_selected_visible_lake_ice_not_hidden_bed(){
+        let settings=ForestTerrainSettings{mean_elevation_m:-2.,broad_amplitude_m:0.,
+            hill_amplitude_m:0.,detail_amplitude_m:0.,lake_level_m:0.,..Default::default()};
+        let recipe=SelectedPlanetRecipe{size_id:1,version:1,face_resolution:FINE_FACE_RESOLUTION,
+            graph_face_side:16,village_count:24,additional_links:12,vegetation_subdivisions:4,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let terrain=ForestTerrain::with_selected_recipe(42,2000.,settings,recipe).unwrap();
+        let mask=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
+        let cell=mask.cell_at(DVec3::Y).unwrap();let dir=mask.cell_direction(cell).unwrap();
+        let target=Target{source:Source::Soil(Spot{sector:crate::thaw::FrostTileKey{
+            face:cell.face,x:cell.x/16,y:cell.y/16},cell,cells:1,
+            area_m2:mask.cell_area_m2(cell).unwrap(),sector_m2:None,detail:true,exact:Some(255),worked:false}),
+            dir,distance_m:0.};
+        let body=target.body(&mask,&terrain,0.15).unwrap();
+        assert!((body.length()-2000.15).abs()<1e-8);
+        assert!(terrain.ground_radius_m(dir).unwrap()<1999.);
+        let frame=LocalFrame::from_radial(dir*2000.,dir).unwrap();
+        let origin=dir*2000.63;
+        let aim=BodyHeatAim{frame,origin,forward:-dir,eye_height_m:0.43};
+        let root=std::env::var_os("FOREST_ASSET_ROOT").map(std::path::PathBuf::from)
+            .unwrap_or_else(||std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+        let eco=ForestEconomy::load(&root,false).unwrap();
+        let (pulse,_)=eco.server_pulse_profile(0).unwrap();
+        let mut world=World::new();world.insert_resource(Assets::<Mesh>::default());
+        let mut state=SystemState::<SceneContactQuery>::new(&mut world);let scene=state.get(&world).unwrap();
+        let query=Query{world:&world,scene:&scene,terrain:&terrain,surface:&mask,tool:eco.selected(),
+            pulse,aim,depth_m:0.15,max_pitch_rad:std::f64::consts::FRAC_PI_2};
+        assert!(matches!(Sight::default().step(query,target,true).unwrap(),Advice::Contact{..}));
+    }
+}
 #[cfg(test)]
 #[path = "sight_tests.rs"]
 mod tests;

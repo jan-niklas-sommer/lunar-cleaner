@@ -3,6 +3,8 @@
 use super::{ActionHint,ActionRay,ActionContact,ActionDenial};
 use bevy::math::DVec3;
 use serde::{Deserialize,Serialize};
+#[path="configured_heat_reach.rs"]
+mod reach_contract;
 
 pub(crate) const EQUIPMENT_WIRE_VERSION:u32=9;
 pub(crate) const CONFIGURED_EQUIPMENT_WIRE_VERSION:u32=10;
@@ -22,6 +24,11 @@ pub(crate) const DIRECT_COUNT:usize=10;
 pub(crate) const EQUIPMENT_IDS:[&str;EQUIPMENT_COUNT]=["atem","feuerstock","feuerzeug","sturmfeuerzeug","bunsenbrenner",
     "unkrautbrenner","doppel_unkrautbrenner","flammenwerfer","grosser_flammenwerfer","lava_gun",
     "lavawerfer","plasmapistole","plasmagewehr","plasmawerfer"];
+fn wire_reach_cap(mode:EquipmentWireMode,index:usize)->Option<f32>{
+    if !mode.allows(index){return None}
+    if index<DIRECT_COUNT{return Some(reach_contract::DIRECT_REACH_M)}
+    reach_contract::configured_reach_cap(EQUIPMENT_IDS.get(index)?)
+}
 const ALL_MASK:u16=(1<<EQUIPMENT_COUNT)-1;
 const DIRECT_MASK:u16=(1<<DIRECT_COUNT)-1;
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
@@ -57,9 +64,9 @@ impl EquipmentOrderResult{fn validate_for(self,mode:EquipmentWireMode)->bool{
 }}
 #[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]
 pub(crate) struct EquipmentOffer{pub price:f64,pub budget_m2:f64,pub reach_m:f32,pub radius_m:f32,pub step_s:f64}
-impl EquipmentOffer{fn validate(self)->bool{
+impl EquipmentOffer{fn validate_for(self,mode:EquipmentWireMode,index:usize)->bool{
     self.price.is_finite()&&self.price>=0.&&self.budget_m2.is_finite()&&self.budget_m2>0.
-        &&self.reach_m.is_finite()&&self.reach_m>0.&&self.reach_m<=60.
+        &&self.reach_m.is_finite()&&self.reach_m>0.&&wire_reach_cap(mode,index).is_some_and(|cap|self.reach_m<=cap)
         &&self.radius_m.is_finite()&&self.radius_m>0.&&self.step_s.is_finite()&&self.step_s>0.
         &&(self.budget_m2/self.step_s).is_finite()
 }}
@@ -81,7 +88,7 @@ impl EquipmentSnapshot{
             ||self.offer(usize::from(self.equipped.index)).is_none(){return Err("invalid V9 equipment snapshot");}
         for (i,offer) in self.offers.into_iter().enumerate(){
             if offer.is_some()!=(if i<DIRECT_COUNT{self.direct_mask&(1<<i)!=0}else{mode.configured()})
-                ||offer.is_some_and(|o|!o.validate()){
+                ||offer.is_some_and(|o|!o.validate_for(mode,i)){
                 return Err("invalid V9 direct catalogue terms");
             }
         }
@@ -180,7 +187,10 @@ impl ConfiguredLifecycle{
             ConfiguredLifecyclePhase::ActivationOnly|ConfiguredLifecyclePhase::NoContact|ConfiguredLifecyclePhase::Cancelled=>true,
             ConfiguredLifecyclePhase::Started{origin_body,end_body,due_owner_s}=>{
                 let distance=DVec3::from_array(origin_body).distance(DVec3::from_array(end_body));
-                body(origin_body)&&body(end_body)&&distance>0.&&distance<=60.&&due_owner_s.is_finite()&&due_owner_s>self.owner_now_s
+                body(origin_body)&&body(end_body)&&distance>0.
+                    &&wire_reach_cap(EquipmentWireMode::ConfiguredV10,usize::from(self.launch.equipped.index))
+                        .is_some_and(|max|distance<=f64::from(max))
+                    &&due_owner_s.is_finite()&&due_owner_s>self.owner_now_s
             }
             ConfiguredLifecyclePhase::Ground{source_sequence,receipt_session,receipt_command,point_body,normal_body,..}=>
                 source_sequence>self.launch.source_sequence&&receipt_session>0&&receipt_command>0&&receipt_command<=source_sequence&&point_ok(point_body,normal_body),
@@ -188,6 +198,18 @@ impl ConfiguredLifecycle{
                 source_sequence>=self.launch.source_sequence&&(!changed||object_revision>0)&&point_ok(point_body,normal_body),
         };
         if !valid{return Err("invalid V10 lifecycle phase");}Ok(())
+    }
+    /// Structural wire limits alone are not the actual frozen offer. Check
+    /// the authenticated complete catalogue's slot, not the current widget.
+    pub(crate) fn matches_catalogue(self,catalogue:&EquipmentSnapshot)->bool{
+        configured_phase_matches_offer(self.phase,catalogue.offer(usize::from(self.launch.equipped.index)))
+    }
+}
+pub(crate) fn configured_phase_matches_offer(phase:ConfiguredLifecyclePhase,offer:Option<EquipmentOffer>)->bool{
+    match phase{
+        ConfiguredLifecyclePhase::Started{origin_body,end_body,..}=>offer.is_some_and(|o|
+            DVec3::from_array(origin_body).distance(DVec3::from_array(end_body))<=f64::from(o.reach_m)),
+        _=>true,
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]

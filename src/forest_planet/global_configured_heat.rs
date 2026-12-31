@@ -291,6 +291,29 @@ mod tests {
         assert!(matches!(queue.take_due(1,2.),Err(QueueError::StaleEpoch)));
     }
     #[test]
+    fn reviewed_100m_profile_runs_one_actual_accepted_configured_queue_deadline(){
+        let root=std::env::var_os("FOREST_ASSET_ROOT").map(std::path::PathBuf::from)
+            .unwrap_or_else(||std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+        let mut eco=ForestEconomy::load_for_extended(&root,true).unwrap();
+        let index=13;
+        assert_eq!(eco.tools()[index].id,"plasmawerfer");
+        let cost=eco.tools()[0].price+eco.tools()[index].price;
+        eco.restore_persisted_state(100_000.,cost,&[0,index],index).unwrap();
+        let (pulse,_)=eco.server_configured_profile(index).unwrap();assert_eq!(pulse.reach_m,100.);
+        let offered=eco.tick_routed_heat(0.01,true,true);assert_eq!(offered,vec![pulse]);
+        let owner=ConfiguredHeatOwner{actor:2,mount_generation:1};
+        let mut queue=ConfiguredHeatQueue::default();queue.begin_epoch(1,1.).unwrap();
+        let aim=RuntimeHeatAim{camera:CameraPose{origin_body:DVec3::Y*2001.7,forward:DVec3::X,
+            up:DVec3::Y,right:DVec3::Z},standing_eye_m:None,snow_depth_m:0.15};
+        queue.enqueue_accepted(1,1.,owner,1,index,&eco,offered[0],100.,aim.camera.origin_body+DVec3::X*100.).unwrap();
+        // The real configured plasmaball rate is 40m/s; no second payment
+        // until its unique accepted event is returned to the actual dispatcher.
+        assert!(queue.take_due(1,3.499).unwrap().is_empty());
+        let due=queue.take_due(1,3.5).unwrap();
+        assert_eq!(due.len(),1);assert_eq!(due[0].observed_path_m(),100.);
+        assert_eq!(due[0].pulse(),pulse);assert!(queue.take_due(1,3.5).unwrap().is_empty());
+    }
+    #[test]
     fn overflow_and_cancel_consume_action_serial() {
         let mut queue=ConfiguredHeatQueue::default();
         queue.begin_epoch(1,0.).unwrap();

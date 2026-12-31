@@ -89,7 +89,7 @@ impl Target {
             Source::Coating(o) => Some(o.live_body_point),
             Source::Soil(p) => {
                 let amount = surface.frost_cell(p.cell).filter(|v| *v != 0)?;
-                let ground = terrain.ground_radius_m(self.dir)?;
+                let ground=terrain.frost_support_radius_m(self.dir)?;
                 Some(self.dir * (ground + depth_m * f64::from(amount) / f64::from(FULL_FROST)))
             }
         }

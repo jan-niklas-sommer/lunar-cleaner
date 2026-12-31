@@ -134,10 +134,14 @@ pub(super) enum FlightAttempt {
     // Level off from the rejected sinking step; never lift without airflow.
     GoAround,
 }
-fn go_around_supported(c:&CessnaFlightProfile,p:&VehicleProfile,gear:f64,dt:f64,grounded:bool,input:Controls)->bool{
+fn go_around_supported(c:&CessnaFlightProfile,p:&VehicleProfile,gear:f64,dt:f64,grounded:bool,input:Controls,throttle:f64,speed:f64)->bool{
     !grounded && gear.is_finite() && gear>=-GEAR_TOLERANCE
         && gear<=0.025+p.climb_m_s*dt+GEAR_TOLERANCE
-        && input.drive>0. && input.climb>0.08 && c.takeoff_speed_m_s>0.
+        // Neutral W/S holds the actual existing throttle. Shift alone is
+        // a real climb request if already powered or carrying flight speed.
+        // An explicitly braking pilot must not be put into go-around.
+        && input.drive>=0. && (input.drive>0. || throttle>0. || speed>=c.takeoff_speed_m_s)
+        && input.climb>0.08 && c.takeoff_speed_m_s>0.
 }
 /// Same existing flight response, except a contact-aborted sink cannot
 /// accumulate/reoffer blocked downward velocity. A low stalled aircraft may
@@ -167,7 +171,7 @@ impl Fleet {
         // Landing abort is allowed only at a real currently proved imminent
         // gear contact, with an explicit positive throttle/pitch command.
         if (impact&&!old.grounded)||(recover&&!go_around_supported(
-            c,p,min_gear_gap(world,frost,from).ok_or(FieldService::Blocked)?,dt,old.grounded,input
+            c,p,min_gear_gap(world,frost,from).ok_or(FieldService::Blocked)?,dt,old.grounded,input,old.throttle,self.speed
         )){return Err(FieldService::Blocked);}
         let (throttle,speed)=if impact{(0.,0.)}else{throttle_and_speed(c,p,old.throttle,self.speed.max(0.),input.drive,dt)};
         old.throttle=throttle;
@@ -337,6 +341,19 @@ mod tests{
         let stall=vertical_target(&c,p,0.,c.pitch_limit_rad,0.);
         assert_eq!(airborne_vertical(&c,p,-2.,stall,dt,true),0.);
         assert!(airborne_vertical(&c,p,-2.,stall,dt,false)<0.);
+    }
+
+    #[test]
+    fn neutral_throttle_pitch_up_can_abort_with_existing_power_but_brake_cannot() {
+        let f=profiles();let c=f.cessna_flight().unwrap();let p=&f.tiers[PLANE];
+        let dt=1./120.;
+        let climb=Controls{climb:1.,..Default::default()};
+        assert!(go_around_supported(c,p,0.02,dt,false,climb,0.7,c.takeoff_speed_m_s));
+        assert!(go_around_supported(c,p,0.02,dt,false,climb,0.,c.takeoff_speed_m_s));
+        assert!(!go_around_supported(c,p,0.02,dt,false,climb,0.,0.));
+        assert!(!go_around_supported(c,p,0.02,dt,false,
+            Controls{drive:-1.,..climb},0.7,c.takeoff_speed_m_s));
+        assert!(!go_around_supported(c,p,0.02,dt,true,climb,0.7,c.takeoff_speed_m_s));
     }
 
     #[test]

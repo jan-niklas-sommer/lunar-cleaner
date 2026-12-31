@@ -5,7 +5,7 @@ use crate::layout::{
     ForestLayout, ForestLayoutSettings, RoadId, RoadSegment, VegetationAnchor, VegetationId,
     VillageId,
 };
-use crate::preview_global_layout::{PatchBasis, PatchBounds, project_patch};
+use crate::preview_global_layout::{PatchBasis, PatchBounds, project_residency_vegetation};
 use crate::preview_world_placements::{
     PlacementId, VillageBuildings, WorldBuilding, place_village,
 };
@@ -407,11 +407,11 @@ impl GlobalDecorStream {
         // Both actual sparse query disks, never their broad bounding rectangle
         // and never a second renderer. Equal immutable IDs must agree.
         for center in std::iter::once(dir).chain(peer.filter(|q|q.distance_squared(dir)>1e-20)) {
-            let local=project_patch(layout,terrain,
+            let anchors=project_residency_vegetation(layout,terrain,
                 PatchBasis::new(center,r).ok_or("invalid observer basis")?,
                 PatchBounds::symmetric(w).ok_or("invalid decor patch")?)?;
-            for v in local.vegetation {
-                if plants.insert(v.anchor.id,v.anchor).is_some_and(|old|old!=v.anchor){
+            for anchor in anchors {
+                if plants.insert(anchor.id,anchor).is_some_and(|old|old!=anchor){
                     return Err("shared decor observer anchor differs".into());
                 }
             }

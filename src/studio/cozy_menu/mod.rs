@@ -311,6 +311,7 @@ pub enum ForestBookIntent {
     Pause,
     Save,
     Leave,
+    DiscardUnsaved{token:u64},
     JoinPrivateFile { path: String },
     ProductHost{scope:ForestProductNetworkScope,bind_ipv4:String,port:u16,resume_choice:Option<u64>},
     ProductJoinPrivateFile{scope:ForestProductNetworkScope,path:String},
@@ -413,6 +414,8 @@ pub struct FieldState {
     catalog_index: usize,
     industry_index: usize,
     pub notice: String,
+    discard_serial:u64,
+    discard_confirmation:Option<u64>,
     settings_notice:Option<String>,
     hidden: bool,
 }
@@ -446,6 +449,7 @@ pub enum Action {
     ContinueHost,
     Save,
     Leave,
+    DiscardUnsaved(u64),
     Graphics,
     Setting(SettingsAction),
     MasterVolume,
@@ -988,6 +992,7 @@ fn forest_gamepad_navigation(
     }
 }
 fn visit(s: &mut FieldState, next: Page, via: Action) {
+    s.discard_confirmation=None;
     if matches!(next,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();
         s.split_primary=ForestSplitPrimary::KeyboardMouse;s.split_partner=None;}
     s.trail.push((s.page, via));
@@ -996,6 +1001,7 @@ fn visit(s: &mut FieldState, next: Page, via: Action) {
     s.notice.clear();
 }
 fn go_back(s: &mut FieldState) {
+    s.discard_confirmation=None;
     if matches!(s.page,Page::Host|Page::Invite|Page::SplitReassign){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();
         s.split_primary=ForestSplitPrimary::KeyboardMouse;s.split_partner=None;}
     if let Some((page, key)) = s.trail.pop() {
@@ -1158,6 +1164,12 @@ fn activated(
         Action::Leave if access.as_ref().is_some_and(|a| a.can_leave) => {
             forest.write(ForestBookIntent::Leave);
         }
+        // The freshly drawn, distinct discard control carries the exact
+        // live warning token. An old Leave button can never become consent.
+        Action::DiscardUnsaved(token) if access.as_ref().is_some_and(|a|a.can_leave)
+            &&state.discard_confirmation()==Some(token)=>{
+            forest.write(ForestBookIntent::DiscardUnsaved{token});
+        }
         Action::Join if state.page==Page::Invite&&network.as_ref().is_some_and(|n|n.can_choose)
             &&access.as_ref().is_some_and(|a|a.can_join_file)=>{
             // Read the exact current text widget at the physical activation.
@@ -1252,6 +1264,7 @@ impl FieldState {
     }
     /// Explicit handoff for accepted/failed commands. The renderer never starts rounds, pays, or saves.
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
+        self.discard_confirmation=None;
         self.page = page;
         self.product_scope=ForestProductNetworkScope::LocalOnly;
         self.product_ipv4.clear();self.split_primary=ForestSplitPrimary::KeyboardMouse;self.split_partner=None;
@@ -1260,6 +1273,22 @@ impl FieldState {
         self.restore = None;
         self.notice = notice.into();
         self.trail.clear();
+    }
+    /// The actual save owner can offer explicit discard only after a real
+    /// failed checkpoint. The token is presentation-bound, never derived
+    /// from notice text or an old ordinary Leave activation.
+    pub fn present_discard_warning(&mut self,notice:impl Into<String>)->Option<u64>{
+        self.present(Page::Pause,notice);
+        self.discard_serial=self.discard_serial.checked_add(1)?;
+        self.discard_confirmation=Some(self.discard_serial);
+        Some(self.discard_serial)
+    }
+    pub fn discard_confirmation(&self)->Option<u64>{
+        (!self.hidden&&self.page==Page::Pause&&self.drawn==Some(Page::Pause))
+            .then_some(self.discard_confirmation).flatten()
+    }
+    pub fn revoke_discard_confirmation(&mut self){
+        if self.discard_confirmation.take().is_some(){self.notice.clear();self.drawn=None;}
     }
     /// Actual native workbench shortcut retains the normal Back path to Pause.
     /// Caller is responsible for accepted live local session/economy access.
@@ -1291,6 +1320,7 @@ impl FieldState {
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.
     pub fn hide_for_gameplay(&mut self) {
+        self.discard_confirmation=None;
         self.hidden = true;
         self.drawn = None;
         self.restore = None;
@@ -1941,7 +1971,11 @@ fn rebuild(
                     (Action::Notes,lang.text("Feldnotizen","Field notes"),"icon-solo",true),
                     (Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",true),
                     (Action::Save,lang.text("Speichern","Save"),"icon-solo",access.can_save),
-                    (Action::Leave,lang.text("Runde verlassen","Leave world"),"icon-back",access.can_leave),
+                    (if let Some(token)=s.discard_confirmation{
+                        Action::DiscardUnsaved(token)
+                    }else{Action::Leave},
+                    if s.discard_confirmation.is_some(){lang.text("Ungesichert verlassen","Discard unsaved progress")}
+                    else{lang.text("Runde verlassen","Leave world")},"icon-back",access.can_leave),
                 ];
                 if actual_network.as_ref().is_some_and(|r|r.invitation_path.is_some()){
                     rows.insert(3,(Action::ProductInvitation,lang.text("Private Einladung","Private invitation"),"icon-duo",true));
@@ -2464,6 +2498,30 @@ fn animate(t: Res<Time>, s: Res<FieldState>, mut q: Query<&mut UiTransform, With
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn discard_warning_token_is_drawn_once_and_revoked_by_navigation(){
+        let mut state=FieldState::default();
+        let token=state.present_discard_warning("save failed").unwrap();
+        assert_eq!(state.discard_confirmation(),None); // not yet drawn
+        state.drawn=Some(Page::Pause);
+        assert_eq!(state.discard_confirmation(),Some(token));
+        visit(&mut state,Page::Settings,Action::Settings);
+        go_back(&mut state);
+        state.drawn=Some(Page::Pause);
+        assert_eq!(state.discard_confirmation(),None);
+        let fresh=state.present_discard_warning("save failed again").unwrap();
+        assert_ne!(fresh,token);
+        state.drawn=Some(Page::Pause);
+        assert_eq!(state.discard_confirmation(),Some(fresh));
+        state.hide_for_gameplay();
+        assert_eq!(state.discard_confirmation(),None);
+        let after=state.present_discard_warning("save failed").unwrap();
+        assert_ne!(after,fresh);
+        state.revoke_discard_confirmation();
+        state.drawn=Some(Page::Pause);
+        assert_eq!(state.discard_confirmation(),None);
+    }
+
     use super::*;
     #[test]
     fn product_network_draft_only_admits_explicit_private_ipv4_and_current_continue(){

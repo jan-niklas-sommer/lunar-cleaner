@@ -846,14 +846,11 @@ impl GlobalPeerMovement {
                     && terrain
                         .sample(state.movement.direction())
                         .is_some_and(|s| s.water == WaterKind::Dry)
-                    // Retained checkpoints do not encode stance. A valid
-                    // crouched aim under a low arch must not replace the last
-                    // checkpoint whose actual body can stand on restore.
-                    && (!state.movement.crouched() || {
-                        let foot = state.movement.foot_body();
-                        !support.movement_blocked(foot, foot, self.settings.stand_body_m, 0.)
-                            && !obstacle(binding, foot, foot, self.settings.stand_body_m)
-                    })
+                    // Retained checkpoints do not encode stance. Only an
+                    // already proved standing pose may replace the previous
+                    // standable checkpoint. An optional extra standing query
+                    // must never fault/roll back valid crouched simulation.
+                    && !state.movement.crouched()
                 {
                     slot.checkpoint = Checkpoint::from_grounded(state.movement);
                 }

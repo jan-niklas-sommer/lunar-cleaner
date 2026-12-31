@@ -12,13 +12,15 @@ use crate::{
         ObjectFrostError, ObjectMarkResult, resolve_object_contact,
     },
     preview_aim::AimRay,
-    preview_economy::{ForestEconomy, ForestTool, HeatPulse},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool, HeatPulse},
     preview_scene_contact::SceneContactQuery,
     preview_streaming_mesh::LocalFrame,
     terrain::ForestTerrain,
     thaw::FrostSurface,
 };
 use bevy::{math::DVec3, prelude::*};
+#[path="configured_heat_reach.rs"]
+mod reach_contract;
 
 #[derive(Clone, Copy, Debug)]
 pub struct BodyHeatAim {
@@ -86,7 +88,7 @@ fn unit(v: DVec3) -> Option<DVec3> {
     v.try_normalize()
 }
 pub(crate) fn ray_for(aim: BodyHeatAim, reach: f64) -> Result<AimRay, ObjectHeatError> {
-    if !reach.is_finite() || reach <= 0. || reach > 60. {
+    if !reach.is_finite() || reach <= 0. || reach > f64::from(reach_contract::MAX_CONFIGURED_REACH_M) {
         return Err(ObjectHeatError::InvalidAim);
     }
     let body = unit(aim.forward).ok_or(ObjectHeatError::InvalidAim)?;
@@ -121,7 +123,7 @@ fn canonical_ground(
         || !aim.origin.is_finite()
         || !reach.is_finite()
         || reach <= 0.
-        || reach > 60.
+        || reach > f64::from(reach_contract::MAX_CONFIGURED_REACH_M)
     {
         return Err(ObjectHeatError::InvalidGround);
     }
@@ -166,7 +168,11 @@ fn resolve(
     footprint_m:f64,
 ) -> Result<Resolved, ObjectHeatError> {
     let base = f64::from(tool.reach_m);
-    if !tool.supported || !base.is_finite() || base <= 0. {
+    let limit=match &tool.effect{
+        ForestHeatEffect::Direct=>Some(reach_contract::DIRECT_REACH_M),
+        ForestHeatEffect::Configured(_)=>reach_contract::configured_reach_cap(&tool.id),
+    }.ok_or(ObjectHeatError::InvalidPulse)?;
+    if !tool.supported||!base.is_finite()||base<=0.||base>f64::from(limit){
         return Err(ObjectHeatError::InvalidPulse);
     }
     let reach = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);

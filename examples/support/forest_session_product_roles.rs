@@ -68,6 +68,10 @@ pub(super) fn report_paged_candidate_cohort(world:&World,play:&NativeSessionPlay
     Ok(())
 }
 pub(super) fn role(value:SessionRole)->ProductRole{match value{SessionRole::Solo=>ProductRole::Solo,SessionRole::Host=>ProductRole::Host,SessionRole::Guest=>ProductRole::Guest}}
+/// Native fieldbook keeps this real OS lease from before checkpoint load
+/// through staged source/owner installation and the actual owner lifetime.
+pub(super) use crate::global_checkpoint::CheckpointSlotLease as SlotLease;
+
 /// Exact one-use native request for the already installed fieldbook owner;
 /// slot presence is rechecked and actual checkpoint decode remains in the
 /// same existing normal route. Guest never receives a local owner slot.

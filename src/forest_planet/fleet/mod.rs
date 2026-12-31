@@ -421,7 +421,9 @@ impl Fleet {
     /// and preserves its airspeed; it does not invent a stationary flying
     /// body or simulate motion without the existing authoritative frame.
     pub(super) fn stop_for_barrier(&mut self){
-        if !self.airborne_aircraft(){
+        // A paused road jump follows the same rule as actual airborne
+        // Cessna physics: keep the last accepted inertial speed and pose.
+        if !self.airborne_aircraft()&&!self.road.is_some_and(|s|s.contact==0){
             self.speed=0.;
             if let Some(plane)=self.aircraft.as_mut(){plane.throttle=0.;}
         }
@@ -518,6 +520,19 @@ impl Fleet {
     fn station(&self, pos: DVec3, play: &dyn FleetAuthority) -> bool {
         play.economy().sandbox() || self.near(pos)
     }
+    fn seat_switch_blocked(&self)->bool{
+        self.unified&&self.driven&&(
+            self.airborne_aircraft()||self.road.is_some_and(|s|s.contact==0)
+            ||!self.altitude.is_finite()||self.altitude>0.01
+            ||!self.speed.is_finite()||self.speed.abs()>0.05)
+    }
+    /// Re-enter the actual already checked parked suspension transform.
+    /// The caller proved its present hull, not a freshly rebuilt ride pose.
+    fn reset_for_reboard(&mut self){
+        let parked_road=self.road;
+        self.reset();
+        self.road=parked_road;
+    }
     fn board(
         &mut self,
         i: usize,
@@ -525,6 +540,14 @@ impl Fleet {
         play: &mut dyn FleetAuthority,
         world: &WorldView,
     ) -> Result<(), String> {
+        if self.profiles.tiers.get(i).is_none(){return Err("Fahrzeug unbekannt".into());}
+        // Actual admission guard, not just the menu's visibility. A garage
+        // action must never discard airborne inertia, altitude or contact.
+        if self.seat_switch_blocked(){return Err("Erst landen und anhalten".into());}
+        if self.unified&&self.driven&&self.index==Some(i)&&self.garage.owned[i]{
+            self.menu=false;self.choice=i;
+            return Ok(());
+        }
         let pad=if self.unified {
             if !self.driven&&!play.foot_grounded(){return Err(FieldService::Airborne.label().into());}
             Some(self.board_pad(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode()),pilot.dir,i).map_err(|why|why.label().to_owned())?)
@@ -535,7 +558,6 @@ impl Fleet {
         // A genuine local order is admitted only after the station and tier
         // identity checks, and closed even when its prerequisites/balance
         // reject it. Existing owned-seat boarding is not another purchase.
-        if self.profiles.tiers.get(i).is_none() { return Err("Fahrzeug unbekannt".into()); }
         let admitted = !self.garage.owned[i] && !play.economy().sandbox();
         if admitted { play.begin_vehicle_purchase(i)?; }
         let purchase = self.garage.buy_via(&self.profiles, play, i);
@@ -782,17 +804,16 @@ impl Fleet {
             && stream.observers_ready()
             && play.snow_ready()
             && !play.fatal_visual();
-        let aircraft_moving=self.index.is_some_and(|i|self.arcade_aircraft(i))&&self.driven
-            &&(self.airborne_aircraft()||self.speed.abs()>0.05);
+        let seat_switch_blocked=self.seat_switch_blocked();
         if hit(A::FleetGarage,KeyG,B::Start) {
-            if aircraft_moving&&!self.menu{self.msg="Erst landen und anhalten".into();}
+            if seat_switch_blocked&&!self.menu{self.msg="Erst landen und anhalten".into();}
             else{
                 self.menu = !self.menu;
                 self.msg.clear();self.work.stop();self.stop_for_barrier();
                 self.choice = self.index.unwrap_or(0);
             }
         }
-        if let Some(i) = digit.filter(|_|!aircraft_moving) {
+        if let Some(i) = digit.filter(|_|!seat_switch_blocked) {
             self.choice = i;
             if play.economy().sandbox() && !self.menu {
                 if let Err(e) = self.board(i, pilot, play, world) {
@@ -835,12 +856,12 @@ impl Fleet {
                 let proof=if !self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03){Err(FieldService::Blocked)}
                     else{service::wood_service(self.wood_pose_status(world,play.frost(),wood,i,(self.dir,self.heading,self.altitude)))};
                 match proof{
-                    Ok(())=>{self.reset();self.driven=true;},
+                    Ok(())=>{self.reset_for_reboard();self.driven=true;},
                     Err(why)=>{self.msg=why.label().into();return true;},
                 }
             } else if self.hd_wood_world.is_none()&&self.index.is_some_and(|i|self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03))
                 && (!self.unified||play.foot_grounded())&&self.near_parked(world,pilot.dir) {
-                self.reset();
+                self.reset_for_reboard();
                 self.driven = true;
             } else {
                 self.menu = true;

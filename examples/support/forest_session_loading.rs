@@ -270,13 +270,18 @@ pub(super) fn back_pressed(world: &mut World) -> bool {
     }
     let split = world.get_resource::<native_split_input::NativeSplitInput>().filter(|s| s.assigned());
     let action = control_settings::ControlAction::MenuBack;
-    let key = split.map_or_else(
-        || settings.allows_keyboard(),
-        |s| s.primary_keyboard_mouse_enabled(),
-    ) && world
+    // The local non-split fieldbook always has keyboard recovery, even
+    // when gameplay uses only a pad. Failed cover/scene receipt may not
+    // have a drawable Back button at all: physical Escape then remains a
+    // local abort, never a game/control or remote membership command.
+    let failed=world.get_resource::<LoadingScreen>().is_some_and(|s|s.blocks_input()&&!s.pending());
+    let key = world
         .get_resource::<ButtonInput<KeyCode>>()
         .zip(world.get_resource::<ButtonInput<MouseButton>>())
-        .is_some_and(|(k, m)| settings.just_pressed(action, k, m));
+        .is_some_and(|(k, m)| {
+            (failed&&k.just_pressed(KeyCode::Escape))
+                || split.is_none_or(|s|s.primary_keyboard_mouse_enabled())&&settings.just_pressed(action,k,m)
+        });
     let pad_allowed = split.map_or_else(
         || settings.allows_pad(),
         |s| !s.primary_keyboard_mouse_enabled(),

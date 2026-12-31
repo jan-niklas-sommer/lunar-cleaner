@@ -69,6 +69,17 @@ pub(crate) enum RemoteHostToolEvent{
 }
 impl RemoteHostToolEvent{
     pub(crate) fn equipment(self)->RemoteHostToolEquipment{match self{Self::Direct{equipment,..}|Self::Configured{equipment,..}=>equipment}}
+    pub(crate) fn matches_catalogue(self,actual:Option<&super::EquipmentSnapshot>)->bool{
+        match self{
+            Self::Configured{equipment,launch,owner_now_s,phase:phase@ConfiguredLifecyclePhase::Started{..}}=>
+                actual.is_some_and(|c|ConfiguredLifecycle{
+                    launch:ConfiguredLaunchId{equipped:equipment.shape_equipment(),command_sequence:launch.command_sequence,
+                        source_sequence:launch.source_sequence,serial:launch.serial,mount_generation:launch.mount_generation},
+                    owner_now_s,phase,
+                }.matches_catalogue(c)),
+            _=>true,
+        }
+    }
     pub(crate) fn validate(self,stamp:RemoteHostToolStamp)->Result<(),&'static str>{
         stamp.validate()?;
         let equipment=self.equipment();
@@ -170,6 +181,18 @@ mod tests{
         assert!(direct(1).validate(stamp(Some(2))).is_err());
         assert!(RemoteHostToolsFrame{stamp:stamp(Some(1)),events:[Some(direct(1)),None,Some(direct(1)),None]}.validate().is_err());
         assert!(RemoteHostToolsFrame{stamp:stamp(Some(1)),events:[Some(direct(1)),Some(direct(1)),None,None]}.validate().is_err());
+    }
+    #[test]
+    fn actual_index13_remote_start_has_configured_bound_not_direct_cap(){
+        let launch=RemoteHostConfiguredLaunch{command_sequence:1,source_sequence:2,serial:1,mount_generation:2};
+        let event=|index,d|RemoteHostToolEvent::Configured{
+            equipment:RemoteHostToolEquipment{index,generation:3},launch,owner_now_s:1.,
+            phase:ConfiguredLifecyclePhase::Started{origin_body:[2001.7,0.,0.],end_body:[2001.7,d,0.],due_owner_s:4.}};
+        assert!(event(13,100.).validate(stamp(Some(13))).is_ok());
+        assert!(event(13,100.001).validate(stamp(Some(13))).is_err());
+        assert!(event(12,61.).validate(stamp(Some(12))).is_err());
+        assert!(event(10,40.001).validate(stamp(Some(10))).is_err());
+        assert!(!event(13,99.).matches_catalogue(None));
     }
     #[test]
     fn configured_terminal_requires_same_host_receipt_and_source_bound(){
