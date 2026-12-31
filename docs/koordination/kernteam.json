@@ -2548,14 +2548,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "56058c12 actual 786-anchor targeted native trace, 37/37, measured road patch 194-198ms main Update; real whole post-first-play incl late load 714 intervals10.004s; source fix slot3, matched rerun pending",
-      "updated": "2026-12-31T21:11:07+00:00"
+      "note": "Prepare explicitly reviewed matched bounded diagnostic same-binary road async A/B via new --road-async 0/1 route into exact FOREST_ROAD_ASYNC, preserve all other env/trace/source/asset/anchor verification and no GPU or native run. User visual final build first. Report comparison harness only.",
+      "updated": "2026-12-31T21:27:34+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2721,16 +2721,16 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "Measured road mesh ~240-279ms; additive exact water_kind helper only for triangle center (no unnecessary 4 normal elevation probes), same original normalization/moisture/elevation/water math. Preserve existing sample bytes, exact new V1 guard projection + previous pins, no V2 alias. Test actual classification all sizes/seeds/thresholds and invalids, coordinate road-local usage slot5. No shared GPU/Cargo.",
-      "updated": "2026-12-31T21:19:06+00:00"
+      "note": "f61701b5 exact water-only classification 55647/13+2 Rust checks, V1 exact projection retained, V2 actual full digest no alias; root integrated, road consumer separate slot5",
+      "updated": "2026-12-31T21:27:31+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
@@ -2905,8 +2905,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
@@ -2914,19 +2914,19 @@
         "examples/support/forest_session_loading.rs",
         "examples/support/forest_road_async.rs"
       ],
-      "note": "Exact targeted CPU road mesh actual legacy239-245ms,V2 274-279ms; move pure exact road mesh creation off main in bounded single worker with current layout/terrain/selection key and exact atomic publish+ack. Keep current valid patch during job, fail closed for foreign/stale/failure, no authority bypass, split original until separate proof. Root frozen current afb98bd3 normal gate build; new isolated branch based on that exact source and only own files.",
-      "updated": "2026-12-31T21:17:55+00:00"
+      "note": "196dc451 async exact one-worker road mesh, 4/4 state tests and Bevy API metadata; root integrated, true native benchmark pending. Actual visible gate earlier afb98bd3 passed all3, docs Main2ce01c6b",
+      "updated": "2026-12-31T21:27:40+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "User explicitly 22:19 gave dbcee9e4 final artwork and requested clockwise radial progress ring 12-to-12 blue-red-orange. Exact new child file only (not Doti loading.rs/mod.rs), existing real gate state and artwork rotation/fade/quiet behavior retained, no fake progress/timer. Native proof after current FAA gate run; no Cargo/GPU during root runner.",
-      "updated": "2026-12-31T21:20:33+00:00"
+      "note": "8e05b38e exact dbcee globe unchanged, 3/3 pure ring tests and actual child cached Bevy metadata Exit0; parent untouched, actual native visual pending",
+      "updated": "2026-12-31T21:27:37+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
@@ -3162,5 +3162,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:21:29+00:00"
+  "reported_at": "2026-12-31T21:27:42+00:00"
 }
