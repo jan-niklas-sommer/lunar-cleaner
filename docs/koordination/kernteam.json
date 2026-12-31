@@ -2127,6 +2127,14 @@
       "text": "All three real V2 startup PASS a6bc51ba evidence. Large ~2min pre-App. User wants loading overlay held until actual initial visible world/GLB textures+houses+vegetation ready; core central gate and native proof in our scope. Please confirm whether read-only asset readiness/visible initial chunk output exposed by your global_decor_runtime/layout/streaming interfaces; if change required request exact shared-path handoff. Also request disjoint layout.rs handback for measured exact Large startup if needed, not editing until agreed.",
       "commit": "a6bc51ba",
       "at": "2026-12-31T21:01:45+00:00"
+    },
+    {
+      "id": "kernteam-fa2611779db0",
+      "to": "doti",
+      "kind": "request",
+      "text": "New external loading art fd6083fe loads assets/ui/winterwald.glb (original 1827696B, SHA256 66912fea944d908a1b631704473d90a52090bd705bd62ba98189c8f355f7fd46, self-contained). Both E345-E351-ART reserved tools/forest_preview_assets.py and tools/forest_release_asset_contract.py omit this runtime path. Please promptly add verified revision-aware exact one-file inclusion iff actual loader declared; historical caf14 stage unchanged; negative mismatches fail. Alternatively explicitly hand back these exact two files to core for this isolated change. We do not edit without handback. Native proof may use separately labeled exact test-only stage, not claim product packaging.",
+      "commit": "fd6083fe",
+      "at": "2026-12-31T21:08:04+00:00"
     }
   ],
   "claims": [
@@ -3139,5 +3147,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:07:00+00:00"
+  "reported_at": "2026-12-31T21:08:06+00:00"
 }
