@@ -2850,6 +2850,17 @@
       ],
       "note": "Narrow direct Compact local same-world resident presentation only; keep actual contact/receipts/Guest/HD/Koop/fault and menu gates strict. No Doti interface edit",
       "updated": "2026-12-31T19:28:12+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-QA-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/station_native/",
+        "docs/world-design/native-station-acceptance.md"
+      ],
+      "note": "Read-only existing native proof and log/real input test harness for actual paid station, Fleet entry/exit, save; no launch or fake receipt until reviewed root binary",
+      "updated": "2026-12-31T19:29:12+00:00"
     }
   ],
   "acks": [
@@ -3071,5 +3082,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:28:53+00:00"
+  "reported_at": "2026-12-31T19:29:13+00:00"
 }
