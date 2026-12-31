@@ -937,13 +937,7 @@ fn validate_successor_catalog(old:&GlobalCheckpoint,new:&GlobalCheckpoint,extend
     if a.config != b.config
         || a.planet_thawed.0 > b.planet_thawed.0
         || (old.source_sequence == new.source_sequence && old.story != new.story)
-        || a.villages.iter().any(|v| {
-            b.villages
-                .iter()
-                .find(|w| w.id == v.id)
-                .is_none_or(|w| w.thawed_area.0 < v.thawed_area.0)
-        })
-        || a.earned.iter().any(|r| !b.earned.contains(r))
+        || !keeps_progression_rows(&a.villages, &a.earned, &b.villages, &b.earned)
     {
         return Err("refusing checkpoint story/milestone rollback".into());
     }
@@ -967,6 +961,43 @@ fn validate_successor_catalog(old:&GlobalCheckpoint,new:&GlobalCheckpoint,extend
     }
     Ok(())
 }
+/// Same validated config fixes the complete, sorted village domain. Earned
+/// rewards are strictly key-sorted, but new grants may precede older grants.
+/// Compare both ledgers in linear time without a temporary map. Reject a
+/// noncanonical ordering even if a future caller has not restored the rows.
+fn keeps_progression_rows(
+    old_villages: &[crate::progression::VillageProgress],
+    old_rewards: &[crate::progression::EarnedReward],
+    new_villages: &[crate::progression::VillageProgress],
+    new_rewards: &[crate::progression::EarnedReward],
+) -> bool {
+    if old_villages.len() != new_villages.len() {
+        return false;
+    }
+    let mut previous_id = None;
+    for (old, new) in old_villages.iter().zip(new_villages) {
+        if old.id != new.id || old.thawed_area > new.thawed_area
+            || previous_id.is_some_and(|id| id >= new.id)
+        {
+            return false;
+        }
+        previous_id = Some(new.id);
+    }
+    let mut previous_key = None;
+    let mut remaining = old_rewards.iter();
+    let mut expected = remaining.next();
+    for new in new_rewards {
+        if previous_key.is_some_and(|key| key >= new.key) {
+            return false;
+        }
+        previous_key = Some(new.key);
+        if expected == Some(new) {
+            expected = remaining.next();
+        }
+    }
+    expected.is_none()
+}
+
 fn validate_object_successor(
     old: Option<&ObjectMarkSnapshot>,
     new: Option<&ObjectMarkSnapshot>,
@@ -1341,6 +1372,40 @@ mod tests {
     use bevy::math::DVec3;
     use std::sync::OnceLock;
     const R: f64 = 2000.;
+    #[test]
+    fn successor_ledgers_match_membership_oracle_without_prefix_assumptions() {
+        use crate::progression::{AreaUnits, EarnedReward, RewardKey, VillageProgress};
+        let village = |i, a| VillageProgress { id: i, thawed_area: AreaUnits(a) };
+        let row = |id| EarnedReward {
+            key: RewardKey::VillageMilestone { village: id, milestone: 1 },
+            amount: 10 + u64::from(id),
+        };
+        let old = [village(0, 3), village(1, 0), village(2, 4)];
+        let new = [village(0, 3), village(1, 1), village(2, 6)];
+        // All canonical subsets, including grants inserted before/between old rows.
+        let subset = |mask: u32| (0..5).filter(|i| mask & (1u32 << *i) != 0).map(row).collect::<Vec<_>>();
+        for before in 0..32 {
+            let from = subset(before);
+            for after in 0..32 {
+                let to = subset(after);
+                assert_eq!(keeps_progression_rows(&old, &from, &new, &to),
+                    from.iter().all(|earned| to.contains(earned)));
+            }
+        }
+        let mut changed = row(2);
+        changed.amount += 1;
+        assert!(!keeps_progression_rows(&old, &[row(2)], &new, &[changed]));
+        assert!(!keeps_progression_rows(&old, &[], &new[..2], &[]));
+        assert!(!keeps_progression_rows(&old, &[], &[new[0], new[1], village(2, 3)], &[]));
+        assert!(!keeps_progression_rows(&old, &[], &[new[0], new[1], village(3, 6)], &[]));
+        assert!(!keeps_progression_rows(&[old[0], old[0]], &[], &[new[0], new[0]], &[]));
+        assert!(!keeps_progression_rows(&[old[2], old[0]], &[], &[new[2], new[0]], &[]));
+        assert!(!keeps_progression_rows(&old, &[row(1), row(1)], &new, &[row(1)]));
+        assert!(!keeps_progression_rows(&old, &[row(2), row(1)], &new, &[row(1), row(2)]));
+        assert!(!keeps_progression_rows(&old, &[], &new, &[row(2), row(1)]));
+        assert!(!keeps_progression_rows(&old, &[], &new, &[row(1), row(1)]));
+    }
+
     fn world() -> &'static (ForestLayout, GlobalSaveProfile, StorySettings) {
         static WORLD: OnceLock<(ForestLayout, GlobalSaveProfile, StorySettings)> = OnceLock::new();
         WORLD.get_or_init(|| {

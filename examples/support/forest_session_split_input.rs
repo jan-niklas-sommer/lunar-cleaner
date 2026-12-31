@@ -179,13 +179,13 @@ fn shop_action(input:&mut NativeSplitInput,play:&NativeSessionPlay,binding:Sessi
 pub(super) fn sample(world:&mut World){
     world.resource_scope(|world,mut input:Mut<NativeSplitInput>|{
         input.pending=None;input.membership=None;
-        let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
-        let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
-        let mut pads=world.query::<(Entity,&Gamepad,Option<&Name>)>();
-        let mut devices:Vec<_>=pads.iter(world).map(|(e,_,name)|(e,name.map_or("Controller",Name::as_str).chars()
-            .filter(|c|!c.is_control()).take(28).collect::<String>())).collect();
-        devices.sort_by_key(|(e,_)|e.to_bits());
         if let Some((can_choose,resume_choice))=input.offer{
+            // Names and stable sorted choices are needed only by the actual
+            // visible device chooser, not every ordinary solo/split frame.
+            let mut pads=world.query::<(Entity,&Gamepad,Option<&Name>)>();
+            let mut devices:Vec<_>=pads.iter(world).map(|(e,_,name)|(e,name.map_or("Controller",Name::as_str).chars()
+                .filter(|c|!c.is_control()).take(28).collect::<String>())).collect();
+            devices.sort_by_key(|(e,_)|e.to_bits());
             let can_reassign_partner=input.assignment.is_some_and(|a|a.primary_entity.is_none_or(|e|world.get::<Gamepad>(e).is_some()))
                 &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|active_role(p)&&p.bridge.local_partner_binding().is_none());
             let read=ForestLocalSplitRead{can_choose,resume_choice,can_reassign_partner,active_primary:input.assignment.map(|a|a.primary),pads:devices.iter().enumerate().take(16).map(|(i,(e,name))|
@@ -194,6 +194,8 @@ pub(super) fn sample(world:&mut World){
             else{world.insert_resource(read);}
         }else{world.remove_resource::<ForestLocalSplitRead>();}
         let Some(assignment)=input.assignment else{return;};
+        let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
+        let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
         let now_connected=world.get::<Gamepad>(assignment.partner).is_some();
         if !now_connected&&input.partner_connected{
             input.partner_paused=true;input.partner_gate.reset();input.close_shop();input.disconnect_leave_pending=true;
@@ -228,8 +230,7 @@ pub(super) fn sample(world:&mut World){
         let shared_modal=capture_block||world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
         if !focused||shared_modal||!current_ready{input.close_shop();}
         let dt=world.resource::<Time>().delta_secs_f64();
-        let connected=pads.get(world,assignment.partner).ok();
-        let pad=connected.map(|(e,p,_)|(e,p));
+        let pad=world.get::<Gamepad>(assignment.partner).map(|p|(assignment.partner,p));
         let own_shop=input.partner_shop_open;
         // Explicit P2 assignment is independent of the global P1 preference;
         // shared capture/revision and real device/focus still require neutral.
@@ -286,4 +287,20 @@ pub(super) fn take_membership(world:&mut World,play:&NativeSessionPlay)->Option<
         if read.kind==SplitPartnerMembership::Leave{input.disconnect_leave_pending=false;}
         Some(read.kind)
     }else{None}
+}
+
+#[cfg(test)]
+mod inactive_split_tests {
+    use super::*;
+    #[test]
+    fn no_split_offer_removes_stale_device_choices_without_active_session_resources() {
+        let mut world=World::new();
+        world.insert_resource(NativeSplitInput::default());
+        world.insert_resource(ForestLocalSplitRead::default());
+        sample(&mut world);
+        assert!(world.get_resource::<ForestLocalSplitRead>().is_none());
+        let input=world.resource::<NativeSplitInput>();
+        assert!(input.pending.is_none()&&input.membership.is_none());
+        assert!(world.get_resource::<ControlSettings>().is_none());
+    }
 }

@@ -160,6 +160,12 @@ pub(crate) struct SurfaceHit {
     pub triangle: Option<TriangleWitness>,
 }
 
+type ContactRow<'a> = (
+    Entity, &'a Mesh3d, &'a GlobalTransform, Option<&'a InheritedVisibility>,
+    Option<&'a Aabb>, &'a SceneContactTag, Option<&'a TreeSurface>,
+    Option<&'a PublishedContactBounds>, Option<&'a ContactGeometryEpoch>,
+);
+
 impl SceneContactQuery<'_, '_> {
     /// Returns actual triangle hits within configured reach. On Err, suppress
     /// thaw for this frame; missing/unsupported visible geometry must not
@@ -176,12 +182,19 @@ impl SceneContactQuery<'_, '_> {
         &self,
         aim: AimRay,
     ) -> Result<Vec<SurfaceHit>, SceneContactError> {
-        self.collect_with_surfaces_filtered(aim, |_| true)
+        self.collect_from_rows(aim, self.tagged.iter())
     }
     /// Cosmetic callers may restrict the existing exact contact query to a
     /// bounded, currently verified authored scene hierarchy. No change to
     /// canonical thaw queries, ray math, surface coverage, or heat authority.
-    pub(crate) fn collect_with_surfaces_filtered(&self,aim:AimRay,mut include:impl FnMut(Entity)->bool)
+    /// Callers supply distinct members of the current hierarchy. Missing or
+    /// untagged IDs did not participate in the whole-world query either.
+    pub(crate) fn collect_from_entities(&self, aim:AimRay, ids:impl IntoIterator<Item=Entity>)
+        -> Result<Vec<SurfaceHit>,SceneContactError> {
+        self.collect_from_rows(aim, ids.into_iter().filter_map(|id|self.tagged.get(id).ok()))
+    }
+
+    fn collect_from_rows<'a>(&'a self, aim:AimRay, rows:impl IntoIterator<Item=ContactRow<'a>>)
         ->Result<Vec<SurfaceHit>,SceneContactError> {
         let ray = Ray3d::new(
             aim.origin(),
@@ -193,8 +206,7 @@ impl SceneContactQuery<'_, '_> {
         // still reuse the exact scan for this immutable Assets borrow only.
         // Never carry this memo across ray calls or mesh mutation.
         let mut current_bounds=std::collections::HashMap::<AssetId<Mesh>,Option<Aabb>>::new();
-        for (entity, mesh3d, global, visibility, aabb, tag, tree, proof, epoch) in &self.tagged {
-            if !include(entity) {continue;}
+        for (entity, mesh3d, global, visibility, aabb, tag, tree, proof, epoch) in rows {
             let Some(kind) = tag.kind() else {
                 continue;
             };
@@ -480,6 +492,29 @@ mod tests {
             e.insert(tag);
         }
         e.id()
+    }
+
+    #[test]
+    fn bounded_shelter_ray_is_exact_and_does_not_visit_unrelated_meshes() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(panel(true));
+        world.insert_resource(assets);
+        let selected = spawn(&mut world, mesh.clone(), Vec3::Z * 0.4, Some(SceneContactTag::SolidBlocker), true);
+        let stale = spawn(&mut world, mesh.clone(), Vec3::Z * 0.1, Some(SceneContactTag::SolidBlocker), true);
+        world.despawn(stale);
+        let ignored = spawn(&mut world, mesh.clone(), Vec3::Z * 0.2, None, true);
+        let invalid = spawn(&mut world, mesh, Vec3::splat(f32::NAN), Some(SceneContactTag::SolidBlocker), true);
+        let mut state = SystemState::<SceneContactQuery>::new(&mut world);
+        let q = state.get(&world).unwrap();
+        let ray = aim(Vec3::new(0.1,0.1,0.0),1.0);
+        let hits = q.collect_from_entities(ray, [stale, ignored, selected]).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].entity, selected);
+        assert!((hits[0].hit.distance_m - 0.4).abs() < 0.00001);
+        assert!(hits[0].triangle.is_some());
+        assert!(matches!(q.collect_from_entities(ray,[invalid]), Err(SceneContactError::InvalidTransform(e)) if e==invalid));
+        assert!(matches!(q.collect(ray), Err(SceneContactError::InvalidTransform(e)) if e==invalid));
     }
 
     #[test]

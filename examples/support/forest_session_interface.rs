@@ -6,8 +6,9 @@ use global_map_adapter::MapPlayerPose;
 use global_map_controller::{GlobalMapController, MapCaptureAction, MapConfirmedRead, MapControlDecision, MapInputFrame};
 use global_map_ui::{GlobalMapUi,MapUiLanguage};
 use crate::locale::Language;
+use bevy::input::gamepad::GamepadButton;
 use global_pad_input::{NativePadFrame,NativePadInput};
-use control_settings::{ControlSettings,ControlAction as A,BindingDevice};
+use control_settings::{ControlSettings,ControlAction as A,BindingDevice,KeyboardBinding};
 use native_split_input::NativeSplitInput;
 use std::{hash::{Hash,Hasher},time::{Duration,Instant}};
 
@@ -34,8 +35,7 @@ pub(super) struct NativeMapFrame {
     // Exact text this adapter itself last published. It may clear only its
     // own obsolete notice, even after language change; no raw-text guessing.
     owned_notice:Option<String>,
-    applied_language:Option<Language>, // display cache, not a second language owner
-    applied_control_hint:Option<String>,
+    applied_map_hint:Option<(Entity,MapHintKey)>, // presentation cache, including UI lifetime
 }
 impl NativeMapFrame {
     pub(super) fn blocks_input(&self)->bool {self.decision.block_local_input}
@@ -63,10 +63,29 @@ pub(super) fn install(app:&mut App) {
 }
 /// Show exactly the actions available to the actual selected input method.
 /// Auto lists both mapped routes rather than falsely guessing the last device.
-fn action_hint(lang:Language,settings:&ControlSettings,split:Option<&NativeSplitInput>,a:A)->String{
-    let (keys,pad)=if let Some(s)=split.filter(|s|s.assigned()){
+fn hint_devices(settings:&ControlSettings,split:Option<&NativeSplitInput>)->(bool,bool){
+    if let Some(s)=split.filter(|s|s.assigned()){
         (s.primary_keyboard_mouse_enabled(),!s.primary_keyboard_mouse_enabled())
-    }else{(settings.allows_keyboard(),settings.allows_pad())};
+    }else{(settings.allows_keyboard(),settings.allows_pad())}
+}
+/// Exact inputs of the map-close hint, not a revision number that can be
+/// reused when a settings resource is loaded or replaced. Validated bindings
+/// hold at most two keyboard/mouse keys per action (and one pad button).
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct MapHintKey{
+    lang:Language,devices:(bool,bool),
+    open_keys:[Option<KeyboardBinding>;2],menu_back_keys:[Option<KeyboardBinding>;2],
+    open_pad:Option<GamepadButton>,menu_back_pad:Option<GamepadButton>,foot_back_pad:Option<GamepadButton>,
+}
+impl MapHintKey{
+    fn current(lang:Language,settings:&ControlSettings,split:Option<&NativeSplitInput>)->Self{
+        let keys=|a|{let row=settings.keys(a);[row.first().copied(),row.get(1).copied()]};
+        Self{lang,devices:hint_devices(settings,split),open_keys:keys(A::OpenMap),menu_back_keys:keys(A::MenuBack),
+            open_pad:settings.pad_button(A::OpenMap),menu_back_pad:settings.pad_button(A::MenuBack),foot_back_pad:settings.pad_button(A::Back)}
+    }
+}
+fn action_hint(lang:Language,settings:&ControlSettings,split:Option<&NativeSplitInput>,a:A)->String{
+    let (keys,pad)=hint_devices(settings,split);
     let mut labels=Vec::new();
     let label=|device|if lang==Language::En{settings.label_en(a,device)}else{settings.label(a,device)};
     if keys{labels.push(label(BindingDevice::KeyboardMouse));}
@@ -284,12 +303,12 @@ pub(super) fn map_tick(world:&mut World) {
     let mapped=world.contains_resource::<ControlSettings>();
     let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
     let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
-    let hint=map_close_hint(lang,&settings,world.get_resource::<NativeSplitInput>());
-    let already=world.resource::<NativeMapFrame>().applied_language==Some(lang)
-        &&world.resource::<NativeMapFrame>().applied_control_hint.as_ref()==Some(&hint);
-    let applied_language=if let Some(mut ui)=world.get_resource_mut::<GlobalMapUi>(){
-        if !already{configure_map_language(&mut ui,lang,&hint);}Some(lang)
-    }else{None};
+    let applied_map_hint=world.get_resource::<GlobalMapUi>().map(|ui|(ui.map_image_entity(),
+        MapHintKey::current(lang,&settings,world.get_resource::<NativeSplitInput>())));
+    if applied_map_hint.is_some()&&world.resource::<NativeMapFrame>().applied_map_hint!=applied_map_hint{
+        let hint=map_close_hint(lang,&settings,world.get_resource::<NativeSplitInput>());
+        if let Some(mut ui)=world.get_resource_mut::<GlobalMapUi>(){configure_map_language(&mut ui,lang,&hint);}
+    }
     world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=capture_block;
     let mut windows=world.query_filtered::<(Entity,&Window),With<PrimaryWindow>>();
     let (focused,viewport,pointer)=windows.single(world).ok().map_or((false,Vec2::ZERO,None),|(entity,w)|
@@ -511,7 +530,7 @@ pub(super) fn map_tick(world:&mut World) {
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
     let displayed_guest_frontier=if decision.open{world.get_resource::<NativeSessionPlay>().and_then(guest_map_frontier)}else{None};
     *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage,menu_context:menu,
-        guest_pending:pending,displayed_guest_frontier,owned_notice,applied_language,applied_control_hint:Some(hint)};
+        guest_pending:pending,displayed_guest_frontier,owned_notice,applied_map_hint};
 }
 /// One persistent existing Cozy notice; use only the actual E264 field
 /// classification. The partial-roof label must not persist on the smoothed
@@ -550,7 +569,8 @@ fn hud_snapshot(
     (extended,tutorial):(Option<Res<global_extended_owner::ExtendedSessionOwner>>,Option<Res<native_book::tutorial::StarterTutorial>>),
 ) {
     let lang=language.as_deref().map_or(Language::De,|v|v.0);
-    let fallback=ControlSettings::default();let controls=control.as_deref().unwrap_or(&fallback);
+    let fallback;
+    let controls=if let Some(controls)=control.as_deref(){controls}else{fallback=ControlSettings::default();&fallback};
     let hint=|a|action_hint(lang,controls,split.as_deref(),a);
     let split_assigned=split.as_deref().is_some_and(NativeSplitInput::assigned);
     let normal_hint=|guest:bool| if split_assigned{
@@ -663,6 +683,28 @@ fn hud_snapshot(
 #[cfg(test)]
 mod guest_map_pending_tests{
     use super::*;
+    #[test]
+    fn map_hint_inputs_detect_language_and_same_revision_replaced_controls(){
+        let initial=ControlSettings::default();
+        let en=MapHintKey::current(Language::En,&initial,None);
+        assert_ne!(en,MapHintKey::current(Language::De,&initial,None));
+        let mut changed=initial.clone();
+        changed.apply(control_settings::ControlCommand::SetInputMethod(control_settings::InputMethod::Gamepad)).unwrap();
+        let reloaded=ControlSettings::from_toml(&changed.to_toml().unwrap()).unwrap();
+        assert_eq!(initial.revision(),reloaded.revision());
+        assert_ne!(en,MapHintKey::current(Language::En,&reloaded,None));
+        let mut rebound=initial.clone();let mut keys=ButtonInput::<KeyCode>::default();let mouse=ButtonInput::<MouseButton>::default();
+        rebound.apply(control_settings::ControlCommand::BeginCapture{action:A::OpenMap,device:BindingDevice::KeyboardMouse}).unwrap();
+        rebound.observe_capture(&keys,&mouse,None,true);keys.press(KeyCode::KeyU);
+        assert_eq!(rebound.observe_capture(&keys,&mouse,None,true),control_settings::CaptureOutcome::Applied);
+        let reloaded=ControlSettings::from_toml(&rebound.to_toml().unwrap()).unwrap();
+        assert_eq!(reloaded.revision(),initial.revision());
+        assert_ne!(en,MapHintKey::current(Language::En,&reloaded,None));
+        assert_ne!(map_close_hint(Language::En,&initial,None),map_close_hint(Language::En,&reloaded,None));
+        let mut changed=initial.clone();
+        changed.apply(control_settings::ControlCommand::SetMouseSensitivity(2.)).unwrap();
+        assert_eq!(en,MapHintKey::current(Language::En,&changed,None));
+    }
     #[test]
     fn pending_intent_never_carries_over_another_world_or_binding(){
         let world=replica::WorldIdentity{epoch:3,profile:7};

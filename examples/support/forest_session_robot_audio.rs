@@ -4,7 +4,21 @@
 use super::*;
 use bevy::ecs::system::SystemParam;
 use global_automation::{RobotActivity,RobotId,RobotKind};
-use std::collections::{BTreeMap,BTreeSet};
+use std::collections::BTreeMap;
+
+/// Keep the same stable distance/ID order as sort-then-truncate, but hold
+/// only the audible prefix. K is 3 (robots) or 12 (supply witnesses).
+/// Callers prefilter non-finite/out-of-range candidates. No allocation if silent.
+pub(super) fn retain_nearest<I: Ord,P>(out:&mut Vec<(I,P,f64)>, limit:usize, item:(I,P,f64)) {
+    if limit==0 {return;}
+    let order=|old:&(I,P,f64)|old.2.total_cmp(&item.2).then_with(||old.0.cmp(&item.0));
+    if out.len()==limit {
+        if !order(out.last().expect("nonzero prefix")).is_gt(){return;}
+        out.pop();
+    } else if out.is_empty() {out.reserve_exact(limit);}
+    let at=out.partition_point(|old|!order(old).is_gt());
+    out.insert(at,item);
+}
 
 const MAX_VOICES:usize=3;
 const ROBOT_BUS:f32=0.22;
@@ -82,20 +96,17 @@ impl RobotAudioContext<'_,'_>{
             if !distance.is_finite()||distance>=RANGE_M{continue;}
             let proximity=(1.-distance/RANGE_M).clamp(0.,1.);
             let gain=(level*proximity*proximity) as f32;
-            if gain>0.0001{desired.push((id,robot.kind,distance,gain));}
+            if gain>0.0001{retain_nearest(&mut desired,MAX_VOICES,(id,(robot.kind,gain),distance));}
         }
-        desired.sort_by(|a,b|a.2.total_cmp(&b.2).then_with(||a.0.cmp(&b.0)));
-        desired.truncate(MAX_VOICES);
-        let keep:BTreeSet<_>=desired.iter().map(|(id,_,_,_)|*id).collect();
         self.mix.voices.retain(|id,v|{
-            let retain=keep.contains(id);
+            let retain=desired.iter().any(|(wanted,_,_)|wanted==id);
             if !retain{commands.entity(v.entity).try_despawn();}
             retain
         });
-        let total:f32=desired.iter().map(|(_,_,_,gain)|gain).sum();
+        let total:f32=desired.iter().map(|(_,(_,gain),_)|gain).sum();
         let scale=if total>ROBOT_BUS{ROBOT_BUS/total}else{1.};
         let alpha=1.-(-read.dt_s.min(0.25)/0.10).exp();
-        for (id,kind,_,gain) in desired{
+        for (id,(kind,gain),_) in desired{
             // The one existing real robot-bus budget is scaled once by
             // World × Machines, never by the master a second time at spawn.
             let goal=gain*scale*group;
@@ -116,6 +127,23 @@ impl RobotAudioContext<'_,'_>{
                     PlaybackSettings::LOOP.with_volume(Volume::Linear(local_gain)))).id();
                 self.mix.voices.insert(id,Voice{entity,kind,local_gain});
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod bounded_selection_tests {
+    use super::retain_nearest;
+    #[test]
+    fn bounded_selection_matches_stable_sort_for_audio_and_supply_caps() {
+        let all:Vec<_>=(0u32..513).rev().map(|i|(i%31, i, f64::from(i%7))).collect();
+        for limit in [0,1,3,12,513] {
+            let mut reference=all.clone();
+            reference.sort_by(|a,b|a.2.total_cmp(&b.2).then_with(||a.0.cmp(&b.0)));
+            reference.truncate(limit);
+            let mut actual=Vec::new();
+            for &x in &all {retain_nearest(&mut actual,limit,x);assert!(actual.len()<=limit);}
+            assert_eq!(actual,reference);
         }
     }
 }

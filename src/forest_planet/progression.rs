@@ -265,6 +265,10 @@ impl std::error::Error for ProgressionError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Progression {
+    // Derived only from validated partition and confirmed receipts; neither
+    // value is serialized. Restore derives both from the canonical old rows.
+    outside_total: AreaUnits,
+    outside_thawed: AreaUnits,
     config: ProgressionConfig,
     planet_thawed: AreaUnits,
     villages: BTreeMap<VillageId, AreaUnits>,
@@ -289,6 +293,8 @@ impl Progression {
             .map(|v| (v.id, AreaUnits::ZERO))
             .collect();
         Ok(Self {
+            outside_total: config.outside_total(),
+            outside_thawed: AreaUnits::ZERO,
             config,
             planet_thawed: AreaUnits::ZERO,
             villages,
@@ -384,13 +390,10 @@ impl Progression {
             ));
         }
         let outside = receipt.newly_thawed.0 - sum as u64;
-        if outside > self.config.outside_total().0 {
+        if outside > self.outside_total.0 {
             return Err(ProgressionError::OutsideOvercount);
         }
         Ok((receipt, sum as u64))
-    }
-    fn village_sum(&self) -> u64 {
-        self.villages.values().map(|area| area.0).sum()
     }
     fn expected_earned(&self) -> BTreeMap<RewardKey, RewardAmount> {
         let mut ledger = BTreeMap::new();
@@ -475,15 +478,15 @@ impl Progression {
         }
         // Check the complement partition too: a dishonest/incorrect receipt
         // cannot repeatedly credit unassigned terrain until the planet wins.
-        let outside = self.planet_thawed.0 - self.village_sum();
-        let new_outside = outside
+        let new_outside = self.outside_thawed.0
             .checked_add(receipt.newly_thawed.0 - regional_delta)
             .ok_or(ProgressionError::OutsideOvercount)?;
-        if new_outside > self.config.outside_total().0 {
+        if new_outside > self.outside_total.0 {
             return Err(ProgressionError::OutsideOvercount);
         }
         // Commit only after every conservation and boundary check passed.
         let was_restored = self.planet_restored();
+        self.outside_thawed = AreaUnits(new_outside);
         self.planet_thawed = AreaUnits(world);
         let mut new_rewards = Vec::new();
         for (id, new) in updated {
@@ -580,9 +583,10 @@ impl Progression {
             ));
         }
         let outside = snapshot.planet_thawed.0 - sum as u64;
-        if outside > state.config.outside_total().0 {
+        if outside > state.outside_total.0 {
             return Err(ProgressionError::OutsideOvercount);
         }
+        state.outside_thawed = AreaUnits(outside);
         state.planet_thawed = snapshot.planet_thawed;
         match snapshot.last_receipt {
             None if state.planet_thawed != AreaUnits::ZERO => {
@@ -819,6 +823,30 @@ mod tests {
         assert!(replay.new_rewards.is_empty() && !replay.planet_restored_now);
         let over = receipt(&state, 4, 1, &[]);
         fails_unchanged(&mut state, over, ProgressionError::PlanetOvercount);
+    }
+
+    #[test]
+    fn outside_cache_matches_canonical_full_scan_on_restore_replay_and_failure() {
+        let mut state = Progression::new(config()).unwrap();
+        let check = |state: &Progression| {
+            let consumed: u64 = state.villages.values().map(|v| v.0).sum();
+            assert_eq!(state.outside_thawed.0, state.planet_thawed.0 - consumed);
+            assert_eq!(state.outside_total, state.config.outside_total());
+            assert_eq!(Progression::from_snapshot(state.snapshot()).unwrap(), *state);
+        };
+        check(&state);
+        for (i, (area, rows)) in [(40, vec![(3, 10), (8, 15)]), (50, vec![]), (100, vec![(8, 50)])]
+            .into_iter().enumerate()
+        {
+            let r = receipt(&state, i as u64 + 1, area, &rows);
+            state.apply(r.clone()).unwrap();
+            check(&state);
+            assert_eq!(state.apply(r).unwrap().disposition, ReceiptDisposition::Replay);
+            check(&state);
+        }
+        let r = receipt(&state, 4, 700, &[]);
+        assert_eq!(state.apply(r), Err(ProgressionError::OutsideOvercount));
+        check(&state);
     }
 
     #[test]
