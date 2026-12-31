@@ -49,7 +49,7 @@ fn workbench_available(play:&NativeSessionPlay)->bool{
 /// Optical consumers may use its current stamp without repeating collision.
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(super) struct NativeBookVisibilityReady;
-struct OwnedSlot { path: PathBuf, already_owned: bool }
+struct OwnedSlot { path: PathBuf, already_owned: bool, lease:Option<native_product_roles::SlotLease> }
 /// One private queued start, then exactly one actual quarantined owner.
 /// Neither stage is a save slot or a second playable world.
 const STATION_LOAD_LIMIT:Duration=Duration::from_secs(180);
@@ -113,7 +113,7 @@ pub(super) struct NativeBookController {
     issued_host_ticket: bool,
     active_slot: Option<OwnedSlot>,
     waiting_guest: bool,
-    discard_confirm: bool,
+    discard_confirm: Option<u64>,
     suppress_input: bool,
     purchase: Option<ShopAction>,
     purchase_in_flight: bool,
@@ -581,7 +581,7 @@ impl NativeBookController {
         let generator_terms=(gas_generator||hd_combined_generator).then(||global_extended_checkpoint::load_verified_generator_terms(root)).transpose()?;
         let mut owner=Self {root:root.to_owned(),product:None,pending_product_launch:None,loading_epoch:None,deferred_entry:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
-            discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
+            discard_confirm:None,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
@@ -606,7 +606,7 @@ impl NativeBookController {
             hd_sandbox:false,hd_network:true,hd_combined_v17:true,hd_combined_generator:true,local_split:false,hd_remote_movement:false,paged_ground:true,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,
             continue_preference:None,continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,
             fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip:Ipv4Addr::LOCALHOST,host_port:0,scope:TransportScope::LocalOnly,
-            ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:false,suppress_input:true,purchase:None,
+            ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:None,suppress_input:true,purchase:None,
             purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();Ok(owner)
     }
@@ -732,7 +732,7 @@ impl NativeBookController {
         if role==SessionRole::Host&&!self.local_split&&self.ticket_out.is_none(){return (R::InvitationMissing,None);}
         let Ok(path)=unambiguous_private_path(selected)else{return (R::Unavailable,None);};
         if !same_private_path(selected,&path){return (R::Unavailable,None);}
-        let slot=OwnedSlot{path,already_owned:false};
+        let slot=OwnedSlot{path,already_owned:false,lease:None};
         if self.compact_enabled()&&!self.selected_compact_slot(&slot,role)
             ||self.compact_extended_network&&!self.selected_compact_extended_network_slot(&slot,role)
             ||self.normal_station&&!self.selected_station_slot(&slot)
@@ -942,7 +942,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     release_capture(world);
     Ok(())
 }
-fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
+fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,mut slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
     let lang=native_language::selected(world);
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()
         ||world.contains_resource::<global_extended_owner::GuestIndustryTopologyRead>()||owner.station_wait.is_some()||owner.hd_wait.is_some(){
@@ -1016,6 +1016,11 @@ fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:Na
     }
     if owner.storage_power&&(!owner.extended||!owner.industry||!matches!(&request,NativeSessionRequest::Solo{..})){
         return Err("Speicherstrom braucht ein explizites erweitertes Solo-Profil mit echter Industrie und Fleet.".into());
+    }
+    // Hold the canonical private slot lease before any actual checkpoint load.
+    if let Some(slot)=slot.as_mut(){
+        if slot.lease.is_some(){return Err("selected slot already reserved".into());}
+        slot.lease=Some(native_product_roles::SlotLease::acquire(&slot.path,slot.already_owned)?);
     }
     let Some(art)=world.get_resource::<cozy_menu::Art>() else {return Err("Feldbuch laedt noch.".into())};
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
@@ -1192,7 +1197,7 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
-    owner.discard_confirm=false;
+    owner.discard_confirm=None;
     owner.suppress_input=true;
     if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {wet.clear();}
     if guest {let lang=native_language::selected(world);present(world,Page::Invite,if owner.industry_topology_v15{
@@ -1269,6 +1274,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
         return Err("Erweiterter Speicherbesitzer hat ein anderes exaktes Format oder Profil.".into());}
     let compact_extended=owner.compact_extended_enabled();
     let slot=owner.active_slot.as_mut().ok_or("Kein expliziter Speicherplatz fuer diese Runde.")?;
+    slot.lease.as_ref().ok_or("actual checkpoint slot lease missing")?.check(&slot.path,slot.already_owned)?;
     let layout=&world.resource::<WorldView>().layout;
     if owner.extended {
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("Kein echter erweiterter Speicherbesitzer.")?;
@@ -1310,7 +1316,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     if let Some(mut guide)=world.get_resource_mut::<tutorial::StarterTutorial>(){guide.begin(false);}
-    owner.station_wait=None;owner.hd_wait=None;
+    let station_wait=owner.station_wait.take();let hd_wait=owner.hd_wait.take();
     native_split::clear(world);
     native_split_input::clear(world);
     native_hd_combined_activation::clear(world);
@@ -1340,6 +1346,9 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
         if play.bridge.role()==SessionRole::Guest {let _=play.controls.disconnect_guest(&mut play.bridge);}
         // Drop the sole bridge; old transport workers stop with its link.
     }
+    // Release waiting checkpoint leases only after the actual source/bridge
+    // teardown (active_slot is kept until the owner is removed below).
+    drop(station_wait);drop(hd_wait);
     if owner.hd_combined_v17{if let Err(e)=native_fleet::restore_dormant_catalog(world){warn!("V17 dormant catalogue restoration: {e}");}}
     owner.reset_product_home();
     owner.active_slot=None;
@@ -1348,7 +1357,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     owner.purchase_in_flight=false;
     owner.jetpack_queued=None;owner.jetpack_in_flight=None;
     owner.guest_queued=None;owner.guest_pending=None;owner.guest_queue_rejected=false;
-    owner.discard_confirm=false;
+    owner.discard_confirm=None;
     owner.suppress_input=true;
     if world.contains_resource::<NativeObjectVisuals>() {
         world.resource_scope(|world,mut v:Mut<NativeObjectVisuals>| {
@@ -1410,7 +1419,7 @@ fn resume_selected_slot(world:&mut World,owner:&mut NativeBookController,role:Se
         SessionRole::Host=>owner.host_request(owner.host_port,Some((path.clone(),0)))?,
         SessionRole::Guest=>return Err("Gast kann keinen lokalen Speicherplatz fortsetzen.".into()),
     };
-    start(world,owner,request,Some(OwnedSlot{path,already_owned:true}),false)
+    start(world,owner,request,Some(OwnedSlot{path,already_owned:true,lease:None}),false)
 }
 /// Keep the same Audio page, stable focus and truthful old/new numeric state.
 /// A preference I/O rejection is local, not a session failure or a world edit.
@@ -1474,7 +1483,10 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     let page=world.resource::<FieldState>().page;
     let active=world.contains_resource::<NativeSessionPlay>();
     let book_busy=world.get_resource::<ForestBookAccess>().is_some_and(|access|access.busy);
-    if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
+    if !matches!(&intent,Intent::Forest(ForestBookIntent::DiscardUnsaved{..})) {
+        owner.discard_confirm=None;
+        world.resource_mut::<FieldState>().revoke_discard_confirmation();
+    }
     let guest_only=world.get_resource::<NativePlanetSelection>().is_some_and(|p|p.guest_bootstrap_only);
     if guest_only&&matches!(&intent,Intent::Field(FieldIntent::StartSolo|FieldIntent::Host{..})|Intent::Forest(ForestBookIntent::Continue|ForestBookIntent::ContinueRole{..}|ForestBookIntent::ProductHost{..}|ForestBookIntent::StartLocalSplit{..})){
         return Err("supervised Guest bootstrap carries no local career slot".into());
@@ -1513,7 +1525,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             };
             native_split_input::assign(world,primary,partner_pad)?;
             let resume=already_owned.then(||(path.clone(),0));
-            let result=start(world,owner,NativeSessionRequest::LocalSplit{resume},Some(OwnedSlot{path,already_owned}),false);
+            let result=start(world,owner,NativeSessionRequest::LocalSplit{resume},Some(OwnedSlot{path,already_owned,lease:None}),false);
             if result.is_err(){native_split_input::clear(world);native_split::clear(world);}
             result
         }
@@ -1526,7 +1538,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
             let path=owner.solo_slot.clone().ok_or(if owner.robot_power{"FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT: private robot-power Solo slot required."}else if owner.generator_terms.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT: private original generator Compact V7 Tracks Solo slot required."}else if owner.robot_track_profile.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT: private original tracks Compact V7 Solo slot required."}else if owner.jetpack&&owner.compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT: private V7 Compact Solo slot required."}else if owner.jetpack{"FOREST_BOOK_JETPACK_SOLO_SLOT: private V7 Solo slot required."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
-            start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
+            start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false,lease:None}),false)
         }
         Intent::Forest(ForestBookIntent::ProductHost{scope,bind_ipv4,port,resume_choice}) if !active&&!hidden&&!book_busy&&page==Page::Host&&owner.product.is_some()=>{
             let read=world.get_resource::<ForestProductNetworkRead>().ok_or("actual product network choice unavailable")?;
@@ -1547,7 +1559,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             owner.scope=scope;owner.host_ip=*address.ip();owner.host_port=port;
             let resume=already_owned.then(||(path.clone(),0));
             let request=owner.host_request(port,resume)?;
-            start(world,owner,request,Some(OwnedSlot{path,already_owned}),false)
+            start(world,owner,request,Some(OwnedSlot{path,already_owned,lease:None}),false)
         }
         Intent::Field(FieldIntent::Host{port}) if !owner.local_split&&!active&&!hidden&&page==Page::Host&&owner.product.is_none()=>{
             let fresh=owner.read_role_slot(SessionRole::Host).0;
@@ -1560,7 +1572,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             absent_slot(&path)?;
             let request=owner.host_request(port,None)?;
             owner.host_port=port;
-            start(world,owner,request,Some(OwnedSlot {path,already_owned:false}),false)
+            start(world,owner,request,Some(OwnedSlot {path,already_owned:false,lease:None}),false)
         }
         Intent::Forest(ForestBookIntent::Continue) if !owner.local_split&&!active&&!hidden&&page==Page::Home=>{
             if owner.hd_sandbox{return Err("Die HD Sandbox ist ausschliesslich frisch startbar.".into());}
@@ -1624,6 +1636,10 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Field(FieldIntent::Resume) if active&&!hidden&&page==Page::Pause&&!owner.waiting_guest=>{
+            if world.get_resource::<NativeControlGate>().is_some_and(|g|g.blocked()){
+                present(world,Page::Pause,lang.text("Eingabegerät neutralisieren oder in Einstellungen wechseln.","Release inputs or change device in Settings."));
+                native_audio::menu_cue(world,MenuCue::Reject);return Ok(());
+            }
             hide_book(world,owner);native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Forest(ForestBookIntent::Save) if active&&!hidden&&page==Page::Pause=>{
@@ -1635,15 +1651,34 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             let play=world.resource::<NativeSessionPlay>();
             let guest=play.bridge.role()==SessionRole::Guest;let sandbox=play.bridge.hd_sandbox_world().is_some();
             if owner.hd_sandbox!=sandbox{return Err("Tatsaechliche isolierte Sandbox-Auswahl stimmt nicht ueberein.".into());}
-            if !guest&&!sandbox&&!owner.discard_confirm {
+            // Ordinary Leave always attempts a real save. Even two queued
+            // old Leave intents cannot be interpreted as discard consent.
+            if !guest&&!sandbox {
                 if let Err(e)=save_active(world,owner) {
-                    owner.discard_confirm=true;
-                    present(world,Page::Pause,format!("{}: {e}. {}",lang.text("Speichern fehlgeschlagen","Save failed"),lang.text("Erneut Verlassen = ungesicherten Stand verwerfen.","Leave again to discard unsaved progress.")));
+                    release_capture(world);
+                    owner.discard_confirm=world.resource_mut::<FieldState>().present_discard_warning(format!("{}: {e}. {}",
+                        lang.text("Speichern fehlgeschlagen","Save failed"),
+                        lang.text("Ungesichert verlassen nur ausdrücklich bestätigen.","Explicitly confirm discard to leave without saving.")));
                     native_audio::menu_cue(world,MenuCue::Reject);return Ok(());
                 }
             }
             clear_owner(world,owner);
             present(world,Page::Home,if sandbox{lang.text("HD Sandbox beendet; kein Spielstand gelesen oder geschrieben.","HD sandbox ended; no save read or written.")}else{lang.text("Runde beendet.","Session ended.")});native_audio::menu_cue(world,MenuCue::Back);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::DiscardUnsaved{token}) if active&&!hidden&&page==Page::Pause=>{
+            let actual=world.resource::<FieldState>().discard_confirmation();
+            let owns=world.get_resource::<NativeSessionPlay>().is_some_and(|p|
+                p.bridge.role()!=SessionRole::Guest&&p.bridge.hd_sandbox_world().is_none())&&!owner.hd_sandbox;
+            // Deliberate activation of the visible discard control in this
+            // same warning presentation. Leaving/reopening the page revokes
+            // the consent independently of localization or warning text.
+            if !owns||owner.discard_confirm!=Some(token)||actual!=Some(token){
+                owner.discard_confirm=None;world.resource_mut::<FieldState>().revoke_discard_confirmation();
+                return Err(lang.text("Verwerfen nicht mehr bestätigt; bitte erneut speichern.","Discard no longer confirmed; please try saving again.").into());
+            }
+            owner.discard_confirm=None;
+            clear_owner(world,owner);present(world,Page::Home,lang.text("Ungesicherte Runde verworfen.","Unsaved session discarded."));
+            native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
             if owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(){return Err("Kauf bereits in Arbeit.".into());}
@@ -2137,7 +2172,7 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
             // begin only after successful native geometry/model/HD proof.
             native_audio::begin_session(world);native_visuals::begin_session(world);native_configured_fx::begin_session(world);native_story::begin_session(world);
             if let Some(mut wet)=world.get_resource_mut::<MeltWetness>(){wet.clear();}
-            owner.active_slot=Some(slot);owner.suppress_input=true;owner.discard_confirm=false;
+            owner.active_slot=Some(slot);owner.suppress_input=true;owner.discard_confirm=None;
             hide_book(world,owner);native_audio::menu_cue(world,MenuCue::Activate);
         },
     }Ok(())
@@ -2254,7 +2289,7 @@ pub(super) fn book_sync(world:&mut World) {
                         NativeSessionRequest::Guest{ticket}=>owner.scope=ticket.scope(),
                         _=>{},
                     }
-                    let slot=selected.slot.map(|path|OwnedSlot{path,already_owned:selected.already_owned});
+                    let slot=selected.slot.map(|path|OwnedSlot{path,already_owned:selected.already_owned,lease:None});
                     start(world,&mut owner,selected.request,slot,selected.guest)
                 })();
                 if let Err(e)=result {clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}

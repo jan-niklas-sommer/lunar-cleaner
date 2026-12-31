@@ -4189,8 +4189,9 @@ impl PreviewCoopGuest {
     }
     fn incoming_configured_lifecycle(&mut self,binding:SessionBinding,event:ConfiguredLifecycle)->Option<GuestEvent>{
         let l=event.launch;
-        if !self.configured_equipment_opted()||self.binding!=Some(binding)||self.equipment_snapshot()?.equipped!=l.equipped
-            ||l.command_sequence>=self.next_sequence||l.source_sequence>self.sequence()?{return None;}
+        let catalogue=self.equipment_snapshot()?;
+        if !self.configured_equipment_opted()||self.binding!=Some(binding)||catalogue.equipped!=l.equipped
+            ||!event.matches_catalogue(catalogue)||l.command_sequence>=self.next_sequence||l.source_sequence>self.sequence()?{return None;}
         let source=self.sequence()?;
         match event.phase{
             ConfiguredLifecyclePhase::ActivationOnly|ConfiguredLifecyclePhase::Started{..}=>{
@@ -4698,8 +4699,19 @@ impl PreviewCoopGuest {
         match transport::decode_remote_host_tools_reply(binding,bytes).ok()?{
             RemoteHostToolsReply::Ready if !self.remote_tools.unsupported=>{self.remote_tools.ready=true;None}
             RemoteHostToolsReply::Unsupported if !self.remote_tools.ready=>{self.remote_tools.unsupported=true;None}
-            RemoteHostToolsReply::Frame(frame) if self.remote_host_tools_ready()=>{
+            RemoteHostToolsReply::Frame(mut frame) if self.remote_host_tools_ready()=>{
                 let source=self.sequence()?;let revision=self.object_received.map(|(_,r)|r);
+                // V13 remains independently negotiated. If V10 is selected,
+                // wait for its authenticated full read catalogue, then check
+                // the observed HOST slot (not the Guest's selected slot).
+                if self.configured_equipment_opted(){
+                    let actual=self.equipment_snapshot();
+                    let mut events=[None;REMOTE_TOOLS_EVENT_SLOTS];let mut len=0;
+                    for event in frame.events.into_iter().flatten(){
+                        if event.matches_catalogue(actual){events[len]=Some(event);len+=1;}
+                    }
+                    frame.events=events;
+                }
                 let frame=self.remote_tools.accept(frame,source,revision)?;
                 Some(GuestEvent::RemoteHostTools{binding,frame})
             },_=>None,
@@ -5178,6 +5190,39 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn actual_unowned_plasmaball_catalogue_admits_v10_before_first_tool_purchase(){
+        use super::*;
+        let assets=std::env::var_os("FOREST_ASSET_ROOT").map(std::path::PathBuf::from)
+            .unwrap_or_else(||std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+        let economy=ForestEconomy::load_for_extended(&assets,true).unwrap();
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},GUEST_PEER,2).unwrap();
+        let v10=EquipmentWireMode::ConfiguredV10;
+        let v9=EquipmentWireMode::DirectV9;
+        let lane=HostEquipmentState::new(b,v10);
+        let snap=lane.snapshot(&economy,0).unwrap();
+        assert_eq!(snap.offers.iter().flatten().count(),EQUIPMENT_COUNT);
+        assert!(!snap.owned(13));assert_eq!(snap.offer(13).unwrap().reach_m,100.);
+        let bytes=transport::encode_equipment_reply_for(b,v10,HostEquipmentReply::Snapshot(snap)).unwrap();
+        assert_eq!(transport::decode_equipment_reply_for(b,v10,&bytes).unwrap(),HostEquipmentReply::Snapshot(snap));
+        assert!(transport::decode_equipment_reply_for(b,v9,&bytes).is_err());
+        let old=HostEquipmentState::new(b,v9).snapshot(&economy,0).unwrap();
+        assert_eq!(old.offers.iter().flatten().count(),DIRECT_COUNT);
+        assert!(old.validate_for(v9).is_ok());assert!(old.offer(13).is_none());
+        let mut too_far=snap;too_far.offers[13].as_mut().unwrap().reach_m=100.001;
+        assert!(too_far.validate_for(v10).is_err());
+        let mut foreign=snap;foreign.offers[10].as_mut().unwrap().reach_m=100.;
+        assert!(foreign.validate_for(v10).is_err());
+        let mut direct=snap;direct.offers[0].as_mut().unwrap().reach_m=60.001;
+        assert!(direct.validate_for(v10).is_err());
+        let launch=ConfiguredLaunchId{equipped:GuestEquipment{index:13,generation:2},
+            command_sequence:1,source_sequence:1,serial:1,mount_generation:1};
+        let started=ConfiguredLifecycle{launch,owner_now_s:1.,phase:ConfiguredLifecyclePhase::Started{
+            origin_body:[2001.7,0.,0.],end_body:[2001.7,100.,0.],due_owner_s:4.}};
+        assert!(started.validate().is_ok());assert!(started.matches_catalogue(&snap));
+        let narrower=EquipmentSnapshot{offers:{let mut a=snap.offers;a[13].as_mut().unwrap().reach_m=80.;a},..snap};
+        assert!(!started.matches_catalogue(&narrower));
+    }
     #[test]
     fn selected_paid_topology_quiesce_retires_exact_lease_and_rejects_replayed_ack(){
         use super::*;

@@ -447,8 +447,9 @@ impl GlobalMovement {
             (self.pitch + input.pitch_rad).clamp(-settings.max_pitch_rad, settings.max_pitch_rad);
         // Standing up into extra native geometry is not allowed.
         let standing_foot = self.foot_body();
-        if crouch || !support.station_blocks_body(standing_foot, settings.stand_body_m)
-            && !obstacle(standing_foot, standing_foot, settings.stand_body_m)
+        if crouch || !support.movement_blocked(
+            standing_foot, standing_foot, settings.stand_body_m, 0.,
+        ) && !obstacle(standing_foot, standing_foot, settings.stand_body_m)
         {
             self.crouched = crouch;
         }
@@ -616,7 +617,10 @@ impl GlobalMovement {
                     let next_v = (v + lift * h) / (1. + s.damping_s * h);
                     if over < settings.step_height_m && !self.swimming {
                         self.swimming = true;
-                        self.crouched = false;
+                        // This step's actual collision capsule still uses
+                        // the current stance. Never expand it merely because
+                        // buoyancy started: the next movement step requests
+                        // standing and proves real clearance before doing so.
                         result.entered_water = true;
                     }
                     if over.abs() < 1e-4 && next_v.abs() < 1e-3 {
@@ -1113,6 +1117,33 @@ mod tests {
             }
         }
         panic!("no actual lake shore found");
+    }
+
+    #[test]
+    fn actual_water_entry_never_expands_a_crouched_capsule_through_overhead() {
+        let t=ForestTerrain::new(42,2000.).unwrap();
+        let support=WorldSupport::default();
+        let cfg=swim_settings();
+        let (start,heading)=shore(&t);
+        let mut p=GlobalMovement::new(&t,&support,start,heading,0.,&cfg).unwrap();
+        // Actual deep water from the same shore fixture, at the ring height.
+        // Seed the accepted crouched/sinking pose just before buoyancy.
+        let (water_dir,water_heading)=advance(start,heading,heading,14./t.radius_m());
+        let sample=t.sample(water_dir).unwrap();
+        let level=sample.water_surface_radius_m.unwrap();
+        assert!(level-sample.ground_radius_m>2.);
+        p.direction=water_dir;p.heading=water_heading;
+        p.foot_radius_m=level-cfg.swim.unwrap().float_depth_m;
+        p.grounded=false;p.swimming=false;p.crouched=true;
+        let mut standing_checks=0;
+        let tick=p.step_with_sweep(&t,&support,&cfg,MovementInput::default(),0.05,|_,_,height|{
+            if height>cfg.crouch_body_m{standing_checks+=1;true}else{false}
+        }).unwrap();
+        assert!(tick.entered_water&&p.swimming());
+        assert!(standing_checks>0 && p.crouched(),
+            "a rejected standing capsule must remain crouched after water entry");
+        p.step_with_sweep(&t,&support,&cfg,MovementInput::default(),0.05,|_,_,_|false).unwrap();
+        assert!(p.swimming()&&!p.crouched(),"standing resumes only after actual clearance");
     }
 
     #[test]

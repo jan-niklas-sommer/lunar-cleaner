@@ -1288,6 +1288,21 @@ fn native_control_capture(world:&mut World){
     if blocked_frame{
         // Clear only the real collected physical edges after capture observed
         // them, not held state, and never inject a synthetic remapped key.
+        // A neutral-only block must never strand a local player in a hidden
+        // book or hide the loading cancellation edge. No gameplay is granted.
+        if !was_blocked&&!blocked&&native_loading::back_pressed(world){
+            if let Some(mut loading)=world.get_resource_mut::<cozy_menu::loading::LoadingScreen>(){loading.request_back();}
+        }
+        let rescue_pause=focused&&!was_blocked&&!blocked&&!native_loading::input_blocked(world)
+            &&world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|s.is_hidden())
+            &&!world.get_resource::<native_split_input::NativeSplitInput>().is_some_and(|s|s.assigned())
+            &&{let s=world.resource::<ControlSettings>();s.just_pressed(control_settings::ControlAction::Pause,
+                world.resource::<ButtonInput<KeyCode>>(),world.resource::<ButtonInput<MouseButton>>())};
+        if rescue_pause{
+            let _=native_book::pad_modal(world,true,false);
+            world.resource_mut::<ButtonInput<KeyCode>>().clear();
+            world.resource_mut::<ButtonInput<MouseButton>>().clear();
+        }
         let recovery_menu=focused&&!was_blocked&&!blocked
             &&world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden())
             &&!world.get_resource::<native_split_input::NativeSplitInput>().is_some_and(|s|s.assigned())

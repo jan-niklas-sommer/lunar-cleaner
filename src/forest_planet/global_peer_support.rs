@@ -721,7 +721,8 @@ impl GlobalPeerSupport {
                 }
                 if let Some(local)=local_support{
                     let same_floor=[from,to].into_iter().all(|foot|foot.try_normalize().is_some_and(|d|
-                        match(self.support.support_radius(terrain,d),local.support_radius(terrain,d)){
+                        match(self.support.support_radius_for_foot(terrain,d,foot.length(),CENTER_EPS_M),
+                            local.support_radius_for_foot(terrain,d,foot.length(),CENTER_EPS_M)){
                             (Some(a),Some(b))=>(a-b).abs()<=CENTER_EPS_M,
                             _=>false,
                         }));

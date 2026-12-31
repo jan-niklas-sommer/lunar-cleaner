@@ -146,6 +146,8 @@ pub(super) fn clear(world: &mut World) {
     life.wild_from.clear();
     life.places.clear();
     life.thawed.clear();
+    // BVHs and in-flight CPU tasks belong to the retired world lifetime.
+    life.bank = SolidBank::default();
     life.lifetime = None;
     life.drawn_frame = None;
     for (_, scene) in scenes {
@@ -306,6 +308,9 @@ impl SolidBank {
             }
         }
         let meshes = world.resource::<Assets<Mesh>>();
+        // Generated approach-step meshes are removed when their residents
+        // leave. Never retain their BVHs/tasks for the whole journey.
+        self.0.retain(|(id, _), _| meshes.contains(*id));
         let mut started = 0;
         found.into_iter().filter_map(|(id, two_sided, affine, center, radius)| {
             let row = self.0.entry((id, two_sided)).or_insert_with(|| Triangles::Unusable);

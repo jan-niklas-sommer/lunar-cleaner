@@ -226,12 +226,9 @@ impl LocalLayout {
 
 /// Project stable world anchors for a local native patch. Must use the same
 /// saved terrain profile supplied to ForestLayout. No renderer/asset IO.
-pub fn project_patch(
-    layout: &ForestLayout,
-    terrain: &ForestTerrain,
-    basis: PatchBasis,
-    bounds: PatchBounds,
-) -> Result<LocalLayout, String> {
+fn validated_patch_corners(
+    layout:&ForestLayout,terrain:&ForestTerrain,basis:PatchBasis,bounds:PatchBounds,
+)->Result<[DVec3;4],String>{
     if !bounds.valid()
         || PatchBasis::new(basis.up, basis.radius_m).is_none_or(|expected| {
             expected.up.distance(basis.up) > 1e-10
@@ -253,13 +250,23 @@ pub fn project_patch(
         return Err("forest layout terrain profile mismatch".into());
     }
     let [a, b, c, d] = bounds.corners().map(|p| basis.direction(p));
-    let corners = [
+    Ok([
         a.ok_or("invalid patch corner")?,
         b.ok_or("invalid patch corner")?,
         c.ok_or("invalid patch corner")?,
         d.ok_or("invalid patch corner")?,
-    ];
+    ])
+}
 
+/// Project stable world anchors for a local native patch using the same
+/// saved terrain profile supplied to ForestLayout. No renderer/asset IO.
+pub fn project_patch(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    basis: PatchBasis,
+    bounds: PatchBounds,
+) -> Result<LocalLayout, String> {
+    let corners=validated_patch_corners(layout,terrain,basis,bounds)?;
     let mut villages = Vec::new();
     for &anchor in layout.villages() {
         let Some(position) = basis.ground_position(anchor.ground_position) else {
@@ -282,16 +289,7 @@ pub fn project_patch(
 
     let mut roads = Vec::new();
     for road in layout.roads() {
-        let padding = road.half_width_m * bounds.scale_bound(basis.radius_m, road.half_width_m);
-        let Some((a, b)) = clip_road(road, basis, bounds.padded(padding)) else {
-            continue;
-        };
-        let distance = a.distance(b);
-        let steps = ((distance / layout.settings().route_sample_step_m).ceil() as usize).max(1);
-        // Prevent accidental unbounded near-horizon chart rendering.
-        if steps > 100_000 {
-            return Err("local road sampling exceeds patch work bound".into());
-        }
+        let Some((a,b,steps))=projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m)? else{continue;};
         let mut points = Vec::with_capacity(steps + 1);
         for i in 0..=steps {
             let p = a.lerp(b, i as f64 / steps as f64);
@@ -318,27 +316,14 @@ pub fn project_patch(
     roads.sort_by_key(|r| r.id);
 
     let source_cells = candidate_cells(layout, basis, bounds);
-    let mut vegetation = Vec::new();
-    for &cell in &source_cells {
-        for anchor in layout.vegetation_for_cell(terrain, cell) {
-            let Some(position) = basis.ground_position(anchor.ground_position) else {
-                continue;
-            };
-            if !bounds.contains(DVec2::new(position.x, position.z)) {
-                continue;
-            }
-            let tangent_basis = PatchBasis::new(anchor.direction, basis.radius_m).unwrap();
-            let tangent = tangent_basis.east * anchor.yaw_radians.cos()
-                + tangent_basis.south * anchor.yaw_radians.sin();
-            let heading = basis.heading(anchor.direction, tangent).unwrap_or(DVec2::X);
-            vegetation.push(LocalVegetation {
-                anchor,
-                position,
-                heading,
-            });
-        }
-    }
-    vegetation.sort_by_key(|a| a.anchor.id);
+    let vegetation = collect_projected_vegetation(layout,terrain,basis,bounds,&source_cells,None,
+        |anchor,position|{
+            let tangent_basis=PatchBasis::new(anchor.direction,basis.radius_m).unwrap();
+            let tangent=tangent_basis.east*anchor.yaw_radians.cos()
+                +tangent_basis.south*anchor.yaw_radians.sin();
+            let heading=basis.heading(anchor.direction,tangent).unwrap_or(DVec2::X);
+            LocalVegetation{anchor,position,heading}
+        },|v|v.anchor.id)?;
     Ok(LocalLayout {
         seed: layout.seed(),
         settings: layout.settings(),
@@ -350,6 +335,83 @@ pub fn project_patch(
         vegetation,
         source_cells,
     })
+}
+
+/// Shared canonical vegetation placement and exact existing chart
+/// inclusion. Bounds are only imposed by the requesting policy; ordinary
+/// historical streaming must not inherit the remote optical cap.
+fn collect_projected_vegetation<T>(layout:&ForestLayout,terrain:&ForestTerrain,basis:PatchBasis,
+    bounds:PatchBounds,cells:&[NodeId],max_anchors:Option<usize>,
+    mut project:impl FnMut(VegetationAnchor,DVec3)->T,
+    key:impl FnMut(&T)->VegetationId,
+)->Result<Vec<T>,String>{
+    let mut found=Vec::new();
+    for &cell in cells {
+        for anchor in layout.vegetation_for_cell(terrain,cell){
+            let Some(position)=basis.ground_position(anchor.ground_position)else{continue;};
+            if !bounds.contains(DVec2::new(position.x,position.z)){continue;}
+            if max_anchors.is_some_and(|max|found.len()>=max){
+                return Err("canonical vegetation patch exceeds anchor bound".into());
+            }
+            found.push(project(anchor,position));
+        }
+    }
+    found.sort_by_key(key);
+    Ok(found)
+}
+
+fn projected_road_request(road:&RoadSegment,basis:PatchBasis,bounds:PatchBounds,step:f64)
+    ->Result<Option<(DVec2,DVec2,usize)>,String>{
+    let padding=road.half_width_m*bounds.scale_bound(basis.radius_m,road.half_width_m);
+    let Some((a,b))=clip_road(road,basis,bounds.padded(padding))else{return Ok(None);};
+    let distance=a.distance(b);
+    let steps=((distance/step).ceil() as usize).max(1);
+    // Same exact clipped road and historical error.
+    if steps>100_000{return Err("local road sampling exceeds patch work bound".into());}
+    Ok(Some((a,b,steps)))
+}
+
+/// A real resident road anchor is selected separately from its mesh. The
+/// vegetation caller never uses the sampled points. Skip only their
+/// materialization in the bounded near-chart domain of the actual normal
+/// game: validated terrain has a positive bounded radial support and an
+/// interpolated point between two finite near-chart endpoints always has
+/// a finite nonzero direction strictly in the near hemisphere. Thus the
+/// old point-projection checks cannot fail there. Any exceptional numerical
+/// domain uses the actual old full projection, not a shortened candidate.
+fn residency_road_samples_redundant(layout:&ForestLayout,terrain:&ForestTerrain,
+    basis:PatchBasis,bounds:PatchBounds)->Result<bool,String>{
+    let r=basis.radius_m;
+    let (lo,hi)=terrain.settings().elevation_bounds_m();
+    if !(1.0..=1_000_000.0).contains(&r)
+        ||!(r*0.1..=r*10.0).contains(&(r+lo))
+        ||!(r*0.1..=r*10.0).contains(&(r+hi)){
+        return Ok(false);
+    }
+    for road in layout.roads(){
+        let Some((a,b,_))=projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m)? else{continue;};
+        if [a,b].iter().any(|p|!p.is_finite()||p.abs().max_element()>r*2.){
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Original decor residency, not a second selection policy. Exact original
+/// chart/terrain/village binding, road-work admission and anchor order;
+/// skip the unused village/road/heading outputs. Preserve historic uncapped
+/// vegetation discovery: the existing remote optical helper has stricter
+/// per-query caps which would incorrectly reject some large valid patches.
+pub(crate) fn project_residency_vegetation(layout:&ForestLayout,terrain:&ForestTerrain,basis:PatchBasis,
+    bounds:PatchBounds)->Result<Vec<VegetationAnchor>,String>{
+    validated_patch_corners(layout,terrain,basis,bounds)?;
+    if !residency_road_samples_redundant(layout,terrain,basis,bounds)?{
+        return project_patch(layout,terrain,basis,bounds)
+            .map(|p|p.vegetation.into_iter().map(|v|v.anchor).collect());
+    }
+    let cells=candidate_cells(layout,basis,bounds);
+    collect_projected_vegetation(layout,terrain,basis,bounds,&cells,None,
+        |anchor,_|anchor,|a|a.id)
 }
 
 /// All minor great-circle arcs become straight lines in the tangent chart.
@@ -464,16 +526,8 @@ pub(crate) fn project_vegetation_only(layout:&ForestLayout,terrain:&ForestTerrai
     if cells.len()>max_source_cells||cells.len().checked_mul(sub).and_then(|v|v.checked_mul(sub)).is_none_or(|v|v>MAX_EXAMINED_SLOTS){
         return Err("canonical vegetation patch exceeds cell/slot work bound".into());
     }
-    let mut anchors=Vec::new();
-    for cell in cells{
-        for anchor in layout.vegetation_for_cell(terrain,cell){
-            let Some(position)=basis.ground_position(anchor.ground_position)else{continue;};
-            if !bounds.contains(DVec2::new(position.x,position.z)){continue;}
-            if anchors.len()>=max_anchors{return Err("canonical vegetation patch exceeds anchor bound".into());}
-            anchors.push(anchor);
-        }
-    }
-    anchors.sort_by_key(|v|v.id);
+    let anchors=collect_projected_vegetation(layout,terrain,basis,bounds,&cells,Some(max_anchors),
+        |anchor,_|anchor,|a|a.id)?;
     if anchors.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate canonical vegetation identity".into());}
     Ok(anchors)
 }
@@ -575,6 +629,32 @@ mod tests {
         assert!(project_vegetation_only(&layout,&terrain,basis,PatchBounds::symmetric(140.).unwrap(),1,1024).is_err());
         let foreign=ForestTerrain::new(96,2000.).unwrap();
         assert!(project_vegetation_only(&layout,&foreign,basis,PatchBounds::symmetric(36.).unwrap(),64,1024).is_err());
+    }
+
+    #[test]
+    fn native_decor_residency_projection_preserves_full_exit_patch_and_order(){
+        let terrain=ForestTerrain::new(95,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let half=terrain.radius_m()*(160.0_f64/terrain.radius_m()).tan()+0.001;
+        let bounds=PatchBounds::symmetric(half).unwrap();
+        for observer in [layout.villages().iter().find(|v|v.is_homebase).unwrap().direction,
+            DVec3::Y,DVec3::new(1.,1.,1.)]{
+            let basis=PatchBasis::new(observer,terrain.radius_m()).unwrap();
+            assert!(residency_road_samples_redundant(&layout,&terrain,basis,bounds).unwrap());
+            let expected:Vec<_>=project_patch(&layout,&terrain,basis,bounds).unwrap().vegetation
+                .into_iter().map(|v|v.anchor).collect();
+            let actual=project_residency_vegetation(&layout,&terrain,basis,bounds).unwrap();
+            assert_eq!(actual,expected);
+            if actual.len()>1{
+                // The independent remote work cap does not become a decor
+                // capacity limit even though both use the same recipe.
+                assert!(project_vegetation_only(&layout,&terrain,basis,bounds,128,1).is_err());
+            }
+        }
+        let basis=PatchBasis::new(DVec3::Y,2000.).unwrap();
+        let foreign=ForestTerrain::new(96,2000.).unwrap();
+        assert_eq!(project_residency_vegetation(&layout,&foreign,basis,bounds).unwrap_err(),
+            project_patch(&layout,&foreign,basis,bounds).unwrap_err());
     }
 
     fn check_seed(seed: u64, seam: DVec3) {

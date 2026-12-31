@@ -107,6 +107,40 @@ mod cap_tests {
         assert!(!frost.cap_has_thawable(d,f64::from(pulse.radius_m)).unwrap());
         assert!(paid>1.);
     }
+    #[test]
+    fn actual_plasmaball_profile_consumed_and_due_at_99m(){
+        let terrain=ForestTerrain::with_settings(42,2000.,terrain::ForestTerrainSettings{
+            mean_elevation_m:8.,broad_amplitude_m:0.,hill_amplitude_m:0.,detail_amplitude_m:0.,..Default::default()
+        }).unwrap();
+        // Smaller valid static raster for the real 800m² receipt regression;
+        // selected fine-raster GPU/performance acceptance remains separate.
+        let mut mask=FrostSurface::new(2000.,8192).unwrap();
+        let mut economy=ForestEconomy::load_for_extended(&assets(),true).unwrap();
+        let index=economy.tools().iter().position(|t|t.id=="plasmawerfer").unwrap();
+        assert_eq!(index,13);
+        // Detached approved synthetic wallet fixture ONLY for equipping the
+        // expensive actual tool, not a credited heat result.
+        let cost=economy.tools()[0].price+economy.tools()[index].price;
+        economy.restore_persisted_state(100_000.,cost,&[0,index],index).unwrap();
+        let (pulse,_)=economy.server_configured_profile(index).unwrap();
+        assert_eq!(pulse.reach_m,100.);
+        let ground=terrain.ground_position(DVec3::Y).unwrap();
+        let frame=LocalFrame::from_radial(ground,DVec3::Y).unwrap();
+        let aim=BodyHeatAim{frame,origin:ground+DVec3::Y*99.5,forward:-DVec3::Y,eye_height_m:0.};
+        let mut world=World::new();world.insert_resource(Assets::<Mesh>::default());
+        let mut state=SystemState::<SceneContactQuery>::new(&mut world);let q=state.get(&world).unwrap();
+        let HeatTarget::Ground(hit)=resolve_heat_target_with_radius(&world,&q,&terrain,&mask,economy.selected(),aim,0.15,pulse.radius_m).unwrap()
+            else{panic!("actual configured near-100m hit unavailable")};
+        assert!(hit.distance_m>98.&&hit.distance_m<100.);
+        let offers=economy.tick_routed_heat(0.01,true,true);assert_eq!(offers,vec![pulse]);
+        let before=economy.area();let mut marks=GlobalObjectMarks::default();
+        let paid=dispatch_due_configured_heat(&world,&q,&terrain,&mut mask,&mut economy,&mut marks,
+            aim,0.15,offers[0],hit.distance_m).unwrap();
+        assert!(paid.newly_thawed_m2()>0.&&paid.newly_thawed_m2()<=pulse.budget_m2);
+        assert!((economy.area()-before-paid.newly_thawed_m2()).abs()<1e-8);
+        let outside=BodyHeatAim{origin:ground+DVec3::Y*101.,..aim};
+        assert!(!resolve_heat_target_with_radius(&world,&q,&terrain,&mask,economy.selected(),outside,0.15,pulse.radius_m).unwrap().eligible());
+    }
     fn root_global(world: &mut World, root: Entity, frame: LocalFrame) -> GlobalTransform {
         let pose = *world.get::<DecorBodyPose>(root).unwrap();
         let g = GlobalTransform::from(pose.transform(frame));
