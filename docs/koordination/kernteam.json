@@ -2520,26 +2520,26 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "95a220d2 analyzer; subsequent frame and pulse correlation API 22/22 Python and actual cached marker typecheck; precise native callsites pending",
-      "updated": "2026-12-31T19:10:53+00:00"
+      "note": "Prepare exact non-traced versus opt-in E353 native capture wrapper with private test slots, genuine clean close, raw frame intervals and strict artifact verifier; no launch or second cargo/GPU",
+      "updated": "2026-12-31T19:31:08+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "4abd22f7 pushed: real causal trace input receipt worker publication; 2/2 focused Rust and 22/22 analyzer, native profiling still open",
-      "updated": "2026-12-31T19:20:13+00:00"
+      "note": "Same agent central opt-in exact capacity overflow fallback using 4d4f9072 adapter, scoped existing central+async only. Preserve existing default/strict pair/old visible state, no foreign Doti stream/workplan/interface changes. Root current 8b9432e7 build pinned.",
+      "updated": "2026-12-31T19:35:02+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2821,14 +2821,14 @@
     },
     {
       "task": "PERF-SNOW-PAGES-NATIVE-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_pages.rs",
         "docs/abnahme/performance-sprint/snow-pages-native.md"
       ],
-      "note": "Isolated bounded native page staging/publish transaction adapter with strict current canonical and neighbor seam proof, no central callsite edits or GPU",
-      "updated": "2026-12-31T19:23:21+00:00"
+      "note": "4d4f9072 pushed actual 2/2 cached Bevy ECS/CPU, 8 resident handles retained, atomic pair hidden parents, explicit budget/neighbor proof; no native integration",
+      "updated": "2026-12-31T19:35:00+00:00"
     },
     {
       "task": "E353-HUD-AUDIT-CORE",
@@ -2842,25 +2842,36 @@
     },
     {
       "task": "PERF-LOCAL-TOOL-CONTINUITY-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_audio.rs",
         "docs/abnahme/performance-sprint/local-tool-continuity.md"
       ],
-      "note": "Narrow direct Compact local same-world resident presentation only; keep actual contact/receipts/Guest/HD/Koop/fault and menu gates strict. No Doti interface edit",
-      "updated": "2026-12-31T19:28:12+00:00"
+      "note": "02706b0e pushed, 3/3 focused predicates, direct Solo resident presentation only; native build now running integrated 8b9432e7",
+      "updated": "2026-12-31T19:31:06+00:00"
     },
     {
       "task": "WORLD-STATION-NATIVE-QA-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/station_native/",
         "docs/world-design/native-station-acceptance.md"
       ],
-      "note": "Read-only existing native proof and log/real input test harness for actual paid station, Fleet entry/exit, save; no launch or fake receipt until reviewed root binary",
-      "updated": "2026-12-31T19:29:12+00:00"
+      "note": "66f658d7 pushed actual 11/11 synthetic verifier tests, strict operator path and exact proposed native hooks; no native proof yet",
+      "updated": "2026-12-31T19:34:19+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-HOOKS-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_runtime.rs",
+        "examples/support/forest_session_station_qa.rs"
+      ],
+      "note": "Opt-in actual native receipt/root/support/body/save transition evidence. Same agent narrow uses its prior ready WORLD-FLEET-PRODUCT, WORLD-V2-BOOTSTRAP, WORLD-STATION-NATIVE scopes station.rs/fleet.rs/fieldbook_session.rs only. No Doti, no shipping/default behavior, no central main callsite, no build.",
+      "updated": "2026-12-31T19:34:22+00:00"
     }
   ],
   "acks": [
@@ -3082,5 +3093,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:29:13+00:00"
+  "reported_at": "2026-12-31T19:35:04+00:00"
 }
