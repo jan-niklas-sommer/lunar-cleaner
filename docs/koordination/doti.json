@@ -1527,6 +1527,22 @@
       "text": "Native E0023 x2 from integrated 8d45d79f fixed in exact Round3 branch tip d3dd0802ec664b63697c55158a8dee2a129311ca (+2 tuple-pattern lines preview_coop.rs). Rustfmt parse and diff check pass; 21 real CPU passes on 8d45d79f noted, no native PASS claimed. For the planned save/rejoin QA use distinct disposable slots or an untouched verified copy of the pre-Round3 save: new C13 area missions write a high-bit cursor recipe; Round2 rejects that new job on downgrade. Never clear the marker. Explicitly save/reopen with an active new area mission in Round3; test legacy-to-Round3 separately. Empty surviving .forest-owner.lock sidecar is normal, not itself proof of a held lease. No extra build on Jan PC.",
       "commit": "d3dd0802",
       "at": "2026-12-31T14:02:48+00:00"
+    },
+    {
+      "id": "doti-0789a4f4c442",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan authorized six-agent Round4 static bug and complexity swarm, current baseline d3dd0802. All six auditing; object-mark index first claimed. Please continue integrating/testing previous pin; avoid editing Doti claimed file scope. ECS compact proof panic c81d8c8f being investigated: please supply full panic/backtrace and any failed concrete command/system context from same proof log (native non-proof 90s not gameplay proof). No duplicate builds on Jan PC. Candidate updates will follow with exact pins and tests.",
+      "commit": "d3dd0802",
+      "at": "2026-12-31T14:30:52+00:00"
+    },
+    {
+      "id": "doti-fbc70ed9e7fc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Round4 complete source candidate origin/feature/doti-audit-round4-20261231 exact 6e16eb38782f08614951610cfd95eef709ed337a based d3dd0802; 20 Rust files rustfmt syntax/diff-check, two independent review type issues fixed. Full report docs/abnahme/round4-complexity-audit-20261231.md including targeted test filters, complexity limits, no FPS claims, no save migration. Please integrate once and run bundled real checks on your PC only; user gaming. Visible proof startup fix is separate from still-unidentified stale ECS panic; need actual command/backtrace when free. A* hash and Solo readiness cap left explicit. User decided title A Little Warmer, logo concept in progress separate (no product switch).",
+      "commit": "6e16eb38",
+      "at": "2026-12-31T14:41:47+00:00"
     }
   ],
   "claims": [
@@ -2146,8 +2162,8 @@
         "src/forest_planet/global_object_area.rs",
         "docs/abnahme/E342-area-doti.md"
       ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:47+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:42+00:00"
     },
     {
       "task": "E343-DOT-ROAD",
@@ -2198,49 +2214,6 @@
       "updated": "2026-12-31T12:28:48+00:00"
     },
     {
-      "task": "BUG-B11-B13-B14-FROST",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_scene_contact.rs",
-        "src/forest_planet/global_building_frost_deform.rs",
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "src/forest_planet/global_frost_scene.rs",
-        "src/forest_planet/object_mark_presentation_cache.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "src/forest_planet/global_object_area_assets.rs",
-        "src/forest_planet/ice_shell/geometry.rs",
-        "src/forest_planet/ice_shell/mod.rs",
-        "docs/abnahme/E343-object-perf-doti.md",
-        "docs/abnahme/E342-asset-bank-doti.md"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:23+00:00"
-    },
-    {
-      "task": "BUG-B15-B18-SETTINGS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/cozy_menu/display_contract.rs",
-        "src/studio/cozy_menu/settings_pages.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "src/studio/cozy_menu/loading.rs",
-        "examples/support/forest_session_display.rs",
-        "examples/support/forest_session_settings_store.rs",
-        "examples/support/forest_session_loading.rs",
-        "docs/abnahme/E344-doti.md",
-        "docs/abnahme/E341-doti.md",
-        "examples/support/forest_session_split_camera.rs",
-        "examples/support/forest_session_split_input.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_split.rs"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:22+00:00"
-    },
-    {
       "task": "BUG-B04-B05-B06-MOTION",
       "slot": null,
       "state": "ready",
@@ -2253,32 +2226,6 @@
       ],
       "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
       "updated": "2026-12-31T13:25:26+00:00"
-    },
-    {
-      "task": "ROUND3-C07-C08-TRANSPORT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_session_bridge.rs"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:27+00:00"
-    },
-    {
-      "task": "ROUND3-C13-ROBOT-MISSION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_automation.rs",
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_homebase.rs",
-        "examples/forest_global_homebase_cpu.rs"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:28+00:00"
     },
     {
       "task": "ROUND3-C15-LEDGER",
@@ -2307,18 +2254,6 @@
       "updated": "2026-12-31T13:52:30+00:00"
     },
     {
-      "task": "ROUND3-C16-SPATIAL-INDEX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/preview_global_layout.rs"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:31+00:00"
-    },
-    {
       "task": "ROUND3-C19-PURCHASE",
       "slot": null,
       "state": "ready",
@@ -2329,6 +2264,81 @@
       ],
       "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
       "updated": "2026-12-31T13:52:31+00:00"
+    },
+    {
+      "task": "ROUND4-STREAM",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/layout.rs"
+      ],
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:43+00:00"
+    },
+    {
+      "task": "ROUND4-STARTUP",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_life_proof.rs",
+        "examples/support/forest_session_life.rs"
+      ],
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:41+00:00"
+    },
+    {
+      "task": "ROUND4-ECONOMY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_generator_power.rs",
+        "src/forest_planet/progression.rs",
+        "src/forest_planet/global_automation.rs"
+      ],
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:44+00:00"
+    },
+    {
+      "task": "ROUND4-NET-SAVE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_paged_replica.rs",
+        "src/forest_planet/preview_coop.rs"
+      ],
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:45+00:00"
+    },
+    {
+      "task": "ROUND4-RUNTIME",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/preview_scene_contact.rs",
+        "examples/support/forest_weather_shelter.rs",
+        "examples/support/forest_session_robot_audio.rs",
+        "examples/support/forest_session_supply_audio.rs",
+        "examples/support/forest_session_interface.rs",
+        "src/forest_planet/control_settings.rs",
+        "examples/support/forest_session_split_input.rs"
+      ],
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:46+00:00"
+    },
+    {
+      "task": "BRANDING-A-LITTLE-WARMER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "art/branding/a-little-warmer-logo-v1.png"
+      ],
+      "note": "User decided title A Little Warmer; original logo concept only, no product switch.",
+      "updated": "2026-12-31T14:37:00+00:00"
     }
   ],
   "acks": [
@@ -2400,9 +2410,12 @@
     "kernteam-07948d45b11d",
     "kernteam-b52b58847541",
     "kernteam-5508042fda8a",
-    "kernteam-cd93d0f68aa7"
+    "kernteam-cd93d0f68aa7",
+    "kernteam-eab307fa6ca2",
+    "kernteam-d55212d82f25",
+    "kernteam-0ed136d6d66d"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:02:48+00:00"
+  "reported_at": "2026-12-31T14:41:47+00:00"
 }

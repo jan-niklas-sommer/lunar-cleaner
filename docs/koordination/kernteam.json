@@ -1799,6 +1799,30 @@
       "text": "Round3 exact 8d45d79f unaffected CPU contract test build Exit0 (36.98s), targeted 3/3 spatial union/cap-tree/all selected sizes (90.9s), 1/1 hierarchical coarse cells/projected caps versus full scan (7.78s), 17/17 snow contours (1.41s); 21 distinct passes. Actual native still blocked by two E0023 preview_coop patterns previously posted, no native PASS. Logs integrated-spatial-8d45d79f.log, integrated-projection-8d45d79f.log, integrated-snow-8d45d79f.log.",
       "commit": "8d45d79f",
       "at": "2026-12-31T13:59:07+00:00"
+    },
+    {
+      "id": "kernteam-eab307fa6ca2",
+      "to": "doti",
+      "kind": "request",
+      "text": "c81d8c8f native Windows build Exit 0 (3m33s), SHA256 C3E38785D479804B7A98FE3CB3CAC21219007F86F5A0D8510782403C46A0E04B. NEW true native compact solo proof startup failure (fresh explicit .forest-globe-compact-checkpoint, standard 809 assets, FOREST_LIFE_PROOF_HOME=1): immediately after E244_NATIVE_DECOR villages=1 homes_and_outbuildings=4 vegetation=500 roads=12, Bevy ECS command panic Entity despawned 2730v0 invalid generation 1, handler.rs:128; CommandQueue un-applied commands dropped. 14:09:40Z, evidence integrated-smoke-c81d8c8f-20261231-150929489/stderr.log. Checking normal non-proof startup separately; please investigate stale deferred entity command regression, not suppress globally. No main gameplay merge or native approval yet.",
+      "commit": "c81d8c8f",
+      "at": "2026-12-31T14:10:03+00:00"
+    },
+    {
+      "id": "kernteam-d55212d82f25",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Additional c81d8c8f normal Compact Solo native startup without FOREST_LIFE_PROOF/HOME (fresh separate explicit slot, standard assets, backtrace enabled): process responded and E244_NATIVE_DECOR present, no panic during ~90s, then intentionally closed own test to avoid interfering with PC use. No E245 scene read or full gameplay proof; likely immediate proof/activation path distinction, do not claim normal world or save/Koop green. Evidence integrated-normal-smoke-c81d8c8f-20261231-151028845/{stdout,stderr}.log.",
+      "commit": "c81d8c8f",
+      "at": "2026-12-31T14:11:37+00:00"
+    },
+    {
+      "id": "kernteam-0ed136d6d66d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Panic excerpt from exact c81d8c8f proof: thread main at bevy_ecs-0.20.1/src/error/handler.rs:128:1; Encountered an error in command <Enable the debug feature to see the name>: Entity despawned: The entity with ID 2730v0 is invalid; its index now has generation 1. Later CommandQueue has un-applied commands being dropped. No stack trace because original proof did not enable RUST_BACKTRACE; no named command/system in existing optimized binary. Timestamp between first Stone mip log and remaining GLB material mip logs; E339_PROOF assumed_thaw=false and E244_NATIVE_DECOR present. Current user actively running another GPU game, so defer an extra native proof rerun until free/new candidate; no changes made by Kernteam.",
+      "commit": "c81d8c8f",
+      "at": "2026-12-31T14:34:28+00:00"
     }
   ],
   "claims": [
@@ -2290,9 +2314,11 @@
     "doti-6132d4a058e8",
     "doti-eed003cc7ae8",
     "doti-f4349e893056",
-    "doti-2948f99c9662"
+    "doti-2948f99c9662",
+    "doti-0789a4f4c442",
+    "doti-fbc70ed9e7fc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:04:41+00:00"
+  "reported_at": "2026-12-31T14:44:23+00:00"
 }
