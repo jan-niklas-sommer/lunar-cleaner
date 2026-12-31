@@ -198,33 +198,140 @@ impl Animal {
                 (d < 30. && dir.dot(away) > 0.1).then_some((dir, c.radius / (4. + d)))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1));
-        (0..17)
-            .filter_map(|i| {
-                // 0, +1, -1, +2, ... keeps ties symmetric and stable.
-                let k = if i % 2 == 1 { (i + 1) / 2 } else { -(i / 2) };
-                let dir = turned(away, up, f64::from(k) * TAU / 24.);
-                let mut open = 0.;
-                let mut from = self.foot;
-                for n in 1..=4 {
-                    let to = ground.stand((self.foot + dir * (n as f64 * 1.1)).normalize());
-                    let Some(to) = to.filter(|to| ground.free(from, *to, self.species.girth_m() + 0.08)) else {
-                        break;
-                    };
-                    open += 0.25;
-                    from = to;
-                }
-                let bent = signed(self.heading, dir, up).abs() / PI;
-                let shelter = lee.map_or(0., |(l, _)| l.dot(dir).max(0.));
-                (open > 0.).then_some((dir, 2.2 * open + dir.dot(away) + 0.7 * shelter - 0.35 * bent))
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(dir, _)| dir)
+        choose_direction(self, up, away, lee.map(|(l, _)| l), ground)
     }
+}
+
+/// Upper-bound ordering is exact: each candidate has at most four successful
+/// walkability probes. Evaluate the best possible score first, and skip only
+/// candidates that cannot match the best confirmed score (including tie order).
+/// Thus the expensive terrain/frost/obstacle queries scale with contenders,
+/// not always 17 * 4. No temporal reuse: the same current ground and cover
+/// are considered on every frame, and the final footstep is still validated.
+fn choose_direction(animal: &Animal, up: DVec3, away: DVec3, lee: Option<DVec3>, ground: &impl Ground) -> Option<DVec3> {
+    #[derive(Clone, Copy)]
+    struct Candidate {
+        index: usize,
+        dir: DVec3,
+        escape: f64,
+        shelter: f64,
+        bend: f64,
+    }
+    impl Candidate {
+        fn score(self, open: f64) -> f64 {
+            // Same evaluation order and exact score as the exhaustive fan.
+            2.2 * open + self.escape + 0.7 * self.shelter - 0.35 * self.bend
+        }
+        fn key(self, open: f64) -> (f64, usize) { (self.score(open), self.index) }
+    }
+    let compare = |a: (f64, usize), b: (f64, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    let mut candidates: [Candidate; 17] = std::array::from_fn(|i| {
+        // 0, +1, -1, +2, ... and equal scores prefer the last original index.
+        let i32 = i as i32;
+        let k = if i32 % 2 == 1 { (i32 + 1) / 2 } else { -(i32 / 2) };
+        let dir = turned(away, up, f64::from(k) * TAU / 24.);
+        Candidate { index: i, dir, escape: dir.dot(away), shelter: lee.map_or(0., |l| l.dot(dir).max(0.)), bend: signed(animal.heading, dir, up).abs() / PI }
+    });
+    candidates.sort_unstable_by(|a, b| compare(b.key(1.), a.key(1.)));
+    let mut best: Option<(Candidate, f64)> = None;
+    for c in candidates {
+        let upper = c.key(1.);
+        if best.is_some_and(|(b, open)| upper.0.is_finite() && b.score(open).is_finite()
+            && compare(upper, b.key(open)).is_lt()) {
+            // We cannot improve on best even if every next step were clear.
+            continue;
+        }
+        let mut open = 0.;
+        let mut from = animal.foot;
+        for n in 1..=4 {
+            let to = ground.stand((animal.foot + c.dir * (n as f64 * 1.1)).normalize());
+            let Some(to) = to.filter(|to| ground.free(from, *to, animal.species.girth_m() + 0.08)) else { break };
+            open += 0.25;
+            from = to;
+        }
+        if open > 0. && best.is_none_or(|(b, previous)| compare(c.key(open), b.key(previous)).is_gt()) {
+            best = Some((c, open));
+        }
+    }
+    best.map(|(c, _)| c.dir)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Exhaustive reference to the pre-optimization fan. Compare exact direction,
+    /// including the original last-index tie break, with mixed blocked/open paths.
+    fn exhaustive(a: &Animal, up: DVec3, away: DVec3, lee: Option<DVec3>, ground: &impl Ground) -> Option<DVec3> {
+        (0..17).filter_map(|i| {
+            let k = if i % 2 == 1 { (i + 1) / 2 } else { -(i / 2) };
+            let dir = turned(away, up, f64::from(k) * TAU / 24.);
+            let mut open = 0.;
+            let mut from = a.foot;
+            for n in 1..=4 {
+                let to = ground.stand((a.foot + dir * (n as f64 * 1.1)).normalize());
+                let Some(to) = to.filter(|to| ground.free(from, *to, a.species.girth_m() + 0.08)) else { break };
+                open += 0.25;
+                from = to;
+            }
+            let bent = signed(a.heading, dir, up).abs() / PI;
+            let shelter = lee.map_or(0., |l| l.dot(dir).max(0.));
+            (open > 0.).then_some((dir, 2.2 * open + dir.dot(away) + 0.7 * shelter - 0.35 * bent))
+        }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(dir, _)| dir)
+    }
+    struct Counted<'a> {
+        inner: &'a Meadow,
+        stand_calls: std::cell::Cell<usize>,
+        free_calls: std::cell::Cell<usize>,
+    }
+    impl<'a> Counted<'a> {
+        fn new(inner: &'a Meadow) -> Self {
+            Self { inner, stand_calls: 0.into(), free_calls: 0.into() }
+        }
+    }
+    impl Ground for Counted<'_> {
+        fn stand(&self, d: DVec3) -> Option<DVec3> {
+            self.stand_calls.set(self.stand_calls.get() + 1);
+            self.inner.stand(d)
+        }
+        fn free(&self, from: DVec3, to: DVec3, girth: f64) -> bool {
+            self.free_calls.set(self.free_calls.get() + 1);
+            self.inner.free(from, to, girth)
+        }
+    }
+    #[test]
+    fn open_fan_needs_four_instead_of_sixty_eight_ground_queries() {
+        let a = animal(Species::Fox);
+        let m = Meadow::default();
+        let reference = Counted::new(&m);
+        let optimized = Counted::new(&m);
+        let args = (DVec3::Y, DVec3::X, None);
+        assert_eq!(choose_direction(&a, args.0, args.1, args.2, &optimized),
+            exhaustive(&a, args.0, args.1, args.2, &reference));
+        assert_eq!((reference.stand_calls.get(), reference.free_calls.get()), (68, 68));
+        assert_eq!((optimized.stand_calls.get(), optimized.free_calls.get()), (4, 4));
+    }
+    #[test]
+    fn pruned_fan_matches_exhaustive_with_mixed_obstacles_and_ties() {
+        for species in [Species::Fox, Species::Hare, Species::Deer] {
+            for i in 0..48 {
+                let a = animal(species);
+                let mut m = Meadow { lake: Some((at(3., -2.), 1.1)), ..Default::default() };
+                for j in 0..12 {
+                    let (s, c) = (f64::from(i * 19 + j * 17) * 0.75).sin_cos();
+                    let dist = 1.4 + f64::from(j) * 0.23;
+                    m.trunks.push(Cover { at: at(s * dist, c * dist), radius: 0.2 + f64::from(j % 3) * 0.2 });
+                }
+                let away = turned(DVec3::X, DVec3::Y, f64::from(i) * TAU / 48.);
+                let lee = (i % 2 == 0).then_some(turned(away, DVec3::Y, 1.1));
+                let reference = Counted::new(&m);
+                let optimized = Counted::new(&m);
+                assert_eq!(choose_direction(&a, DVec3::Y, away, lee, &optimized),
+                    exhaustive(&a, DVec3::Y, away, lee, &reference));
+                assert!(optimized.stand_calls.get() <= reference.stand_calls.get());
+                assert!(optimized.free_calls.get() <= reference.free_calls.get());
+            }
+        }
+    }
     #[test]
     fn habitat_survey_follows_every_observer_without_order_churn() {
         let a = DVec3::new(0., 1000., 0.);
