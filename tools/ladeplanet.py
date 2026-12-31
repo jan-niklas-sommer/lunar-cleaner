@@ -1,6 +1,9 @@
 """Build the fieldbook snow globe with Python's standard library. Y up, +Z front."""
 from math import sin, cos, pi, sqrt, radians
-from ladeassets import ROOT, COZY, parts
+from ladeassets import ROOT, COZY, HOST, TOOL, anchors, parts
+from ladeflamme import flame
+from ladepose import _point
+from ladespieler import MOUNT, PITCH
 import struct
 import json
 
@@ -142,14 +145,38 @@ drift(.276,.352)
 m.place(0,64,1.25,base=1.002)
 m.original(COZY/'tiere/katze_lod2.glb',166,(0,0,-.055))
 
-for lon,lat,yaw in [(39,17,105),(277,-18,-105)]:
+for lon,lat,yaw in [(39,17,105),(267,-28,-105)]:
     m.place(lon,lat,base=1.002)
     drift(.352,.249)
     m.place(lon,lat,.096,base=1.002)
     m.original(ROOT/'assets/models/waldflotte/front/unimog_lod2.glb',yaw)
 
+# Side-on vignette. Keep the boots and jet on the same flat part of the snow.
+m.place(-63,-6,base=1.002)
+drift(.206,.337)
+m.place(-63,-6,.294,base=1.002)
+surface=m.transform
+yaw=radians(-166)
+def player_space(point):
+    x,y,z=add(point,(0,0,.49))
+    return (x*cos(yaw)+z*sin(yaw),y,z*cos(yaw)-x*sin(yaw))
+
+m.transform=lambda point: surface(player_space(point))
+m.original(HOST,0)
+m.original(TOOL,0)
+nozzle=_point(MOUNT,anchors()['Nozzle'])
+reach=-nozzle[1]/sin(PITCH)
+impact=add(nozzle,(0,reach*sin(PITCH),-reach*cos(PITCH)))
+assert reach>0 and abs(impact[1])<1e-6
+feet=[p for points,*_ in parts(HOST) for p in points if abs(p[1])<.001]
+assert feet
+for contact in [impact,*feet]:
+    x,_,z=player_space(contact)
+    assert .294*sqrt((x/.206)**2+(z/.337)**2)<.94
+flame(m,nozzle,impact)
+
 for lat,longitudes in [(70,[141,236]),(43,[67,92,190,238,269]),
-                       (17,[2,76,108,172,267]),(-10,[-44,-16,11,66,119,155,187,243]),
+                       (17,[2,76,108,172,267]),(-10,[-16,11,66,119,155,187,243]),
                        (-37,[3,43,86,129,195,232,318]),(-65,[60,164,258])]:
     for lon in longitudes:
         style=('a','b','sapling','sparse')[(lon+lat)%4]
