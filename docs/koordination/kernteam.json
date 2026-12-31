@@ -2897,20 +2897,6 @@
       "updated": "2026-12-31T21:39:13+00:00"
     },
     {
-      "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_snow_async.rs",
-        "docs/abnahme/performance-sprint/async-snow.md",
-        "examples/support/forest_session_loading.rs",
-        "examples/support/forest_road_async.rs"
-      ],
-      "note": "196dc451 async exact one-worker road mesh, 4/4 state tests and Bevy API metadata; root integrated, true native benchmark pending. Actual visible gate earlier afb98bd3 passed all3, docs Main2ce01c6b",
-      "updated": "2026-12-31T21:27:40+00:00"
-    },
-    {
       "task": "E341-LOADING-RING-CORE",
       "slot": 4,
       "state": "working",
@@ -2939,6 +2925,22 @@
       ],
       "note": "One same agent existing own ready paths combined; actual new V2 save proof fresh Save/Leave and exact cold Continue. Only narrow read-only current-owned and checkpoint hash/receipt helpers in fieldbook_session/station_qa, no change to existing product/paid verifier or activation/runtime. Protected user preview, no test launch until user finished.",
       "updated": "2026-12-31T21:42:46+00:00"
+    },
+    {
+      "task": "PERF-SNOW-ASYNC-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_snow_async.rs",
+        "docs/abnahme/performance-sprint/async-snow.md",
+        "examples/support/forest_session_loading.rs",
+        "examples/support/forest_road_async.rs",
+        "examples/support/forest_session_road_walk_proof.rs",
+        "docs/abnahme/performance-sprint/road-walk-flicker.md"
+      ],
+      "note": "User explicitly 22:51:55 reports intermittent bright snow-like full screen flicker while normal slow walking. Reproduce in actual local V2 HD Solo using native opt-in fresh private small/medium proof, genuine queued input/path, actual camera/render/scene/road state and native before/during/after screenshots. No fix/speculative authority relaxation until measured, no user slot/pause, no concurrent native/Cargo while root candidate890c runs.",
+      "updated": "2026-12-31T21:52:59+00:00"
     }
   ],
   "acks": [
@@ -3160,5 +3162,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:42:48+00:00"
+  "reported_at": "2026-12-31T21:53:01+00:00"
 }
