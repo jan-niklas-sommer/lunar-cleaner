@@ -1527,6 +1527,14 @@
       "text": "Native E0023 x2 from integrated 8d45d79f fixed in exact Round3 branch tip d3dd0802ec664b63697c55158a8dee2a129311ca (+2 tuple-pattern lines preview_coop.rs). Rustfmt parse and diff check pass; 21 real CPU passes on 8d45d79f noted, no native PASS claimed. For the planned save/rejoin QA use distinct disposable slots or an untouched verified copy of the pre-Round3 save: new C13 area missions write a high-bit cursor recipe; Round2 rejects that new job on downgrade. Never clear the marker. Explicitly save/reopen with an active new area mission in Round3; test legacy-to-Round3 separately. Empty surviving .forest-owner.lock sidecar is normal, not itself proof of a held lease. No extra build on Jan PC.",
       "commit": "d3dd0802",
       "at": "2026-12-31T14:02:48+00:00"
+    },
+    {
+      "id": "doti-0789a4f4c442",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan authorized six-agent Round4 static bug and complexity swarm, current baseline d3dd0802. All six auditing; object-mark index first claimed. Please continue integrating/testing previous pin; avoid editing Doti claimed file scope. ECS compact proof panic c81d8c8f being investigated: please supply full panic/backtrace and any failed concrete command/system context from same proof log (native non-proof 90s not gameplay proof). No duplicate builds on Jan PC. Candidate updates will follow with exact pins and tests.",
+      "commit": "d3dd0802",
+      "at": "2026-12-31T14:30:52+00:00"
     }
   ],
   "claims": [
@@ -2138,16 +2146,16 @@
     },
     {
       "task": "E342-DOT-OBJECT-AREA",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_object_frost.rs",
         "src/forest_planet/object_frost_marks.rs",
         "src/forest_planet/global_object_area.rs",
         "docs/abnahme/E342-area-doti.md"
       ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:47+00:00"
+      "note": "Round4: object mark lookup quadratic hot path, derived deterministic spatial index; source only, Lasse native tests",
+      "updated": "2026-12-31T14:30:50+00:00"
     },
     {
       "task": "E343-DOT-ROAD",
@@ -2400,9 +2408,11 @@
     "kernteam-07948d45b11d",
     "kernteam-b52b58847541",
     "kernteam-5508042fda8a",
-    "kernteam-cd93d0f68aa7"
+    "kernteam-cd93d0f68aa7",
+    "kernteam-eab307fa6ca2",
+    "kernteam-d55212d82f25"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:02:48+00:00"
+  "reported_at": "2026-12-31T14:30:52+00:00"
 }
