@@ -1,0 +1,38 @@
+# E346 – Modellreferenz und Einzelicon-Produktion
+
+Art Direction: Das am 31.12.2026 um 17:15 vom Auftraggeber freigegebene `masters/feuerzeug.png` ist der Stilanker (taktile handgemalte Materialtiefe, Lichtkanten, warm/kalt, ruhige Silhouette, transparente PNG). Jedes konkrete Spielobjekt erhält **eine eigene** Illustration auf Basis des aktuellen tatsächlichen Modells. Nie die alten prozeduralen Katalogbilder als verbindliche Modellreferenz verwenden; ihre Originale bleiben nur Fallback bis zur Einzelprüfung. Kein Sprite-Sheet, keine Massen-Generierung, keine Kopie eines Tool-Icons mit anderer Farbe.
+
+## Reale Werkzeugreihenfolge und Referenzen
+
+Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_economy.rs` CATALOG. Die 13 physischen Geräte haben jeweils `art/werkzeuge/<id>/vorschau.jpg`, `art/werkzeuge/<id>/<id>.glb` und das tatsächlich registrierte `assets/models/e226/<id>_lod0.glb`. Modellvisualisierung vor Generierung prüfen. Nur die rein visuelle, fiktive Spielobjekt-Silhouette übernehmen.
+
+| Produktionsreihenfolge | ID | Visuelle Modellmerkmale | Stand |
+|---|---|---|---|
+| 01 | feuerzeug | Rot-orange Rundkörper, cremefarbener Fuß, grauer Kopf, Kupferdüse, dunkler Griff | durch Jan persönlich freigegeben |
+| 02 | sturmfeuerzeug | Türkiser Zylinder mit dunklen Ringen und Punktgriff, orange-randiger Käfig, bronzefarbener Knopf und Zugring | Einzelprüfung bestanden |
+| 03 | feuerstock | Zwei eigenständige Gegenstände: unregelmäßig cremefarben gebänderter Stein mit Gürtel/Metallschnalle, dunkler geschwungener Stahl mit oranger Rolle | in Arbeit |
+| 04 | atem | Kein gehaltenes Objekt, echte Winterfigur im Profil mit sichtbarer weiß-blauer Atemwolke | offen |
+| 05 | bunsenbrenner | gedrungene Creme-/Goldform, bernsteinfarbene Flasche, brauner Griff und rote Schlaufe | offen |
+| 06 | unkrautbrenner | langer schlanker Stab, flacher orange eingefasster Kopf, grüne Form und brauner Griff | offen |
+| 07 | doppel_unkrautbrenner | zwei orange eingefasste Köpfe, Y-förmiger grauer Rahmen, doppelte türkise Zylinder auf gelbem Träger | offen |
+| 08 | flammenwerfer | rot-orange gerundete Kapsel, großer Kupfertrichter, Goldakzente und cremefarbene Finnen | offen |
+| 09 | grosser_flammenwerfer | großer türkiser Kessel, Messingringe, großer silberner Trichter mit orangefarbenem Rand | offen |
+| 10 | lava_gun | magentafarbene kompakte, verjüngte Form, cremefarbener Konus und korallige Leuchtkante | offen |
+| 11 | lavawerfer | eigene grüne breite Form, dunkler Vulkanstein-Konus mit orangenen Lava-Rissen | offen |
+| 12 | plasmapistole | kleine blau-creme-messingfarbene Retro-Sci-Fi-Silhouette mit cyanfarbenem Leuchteffekt | offen |
+| 13 | plasmagewehr | längliche bronze-goldene Retro-Silhouette, doppelte Cyan-Kreise, kupferne Zierformen | offen |
+| 14 | plasmawerfer | gelbe breite Form mit türkisfarbenen Lichtfenstern, helle Kugel zwischen geschwungenen dunklen/goldenen Streben | offen |
+| optional | jetpack | aktuelles E240-Modell gelber Pack, rote Schneeflocke, türkise Seitenpods, braune Gurte | offen; echtes natives bedingtes Angebot |
+
+Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter Atemwolke `docs/abnahme/global-materials/breath-000.png`. Keine Tauchermaske, kein erfundenes Handgerät. Jetpack aus `art/claude-cozy/infrastructure/equipment/jetpack_lod0.glb` und `art/claude-cozy/infrastructure/review/equipment/jetpack_vergleich.jpg` (E240), nicht altes graues Icon.
+
+## Abnahmekette
+
+1. Aktuelle Modellreferenz und bestätigten Stilanker visuell kontrollieren. Nur **ein** Motiv generieren, keine anderen Bilder parallel generieren.
+2. Transparenten Master und originalen Quellstand sichern. Bei Bedarf ausschließlich proportional zuschneiden/normalisieren für vergleichbare optische Größe; keine Verzerrung oder nachträglich erfundene Teile.
+3. Einzelprüfung Modelltreue, Silhouette, Material, Hell-/Dunkel-Kontrast und reale 32/64/96/192-Pixel-Größe. Details dürfen klein vereinfachen, Silhouette muss erkennbar bleiben. Falls schwach: dieses Motiv iterieren, nicht das nächste anfangen.
+4. Einzeln freigegebenen Master als `masters/<id>.png`, echte RGBA-Resizes 64/96/192 als `raster/<id>-<size>.png`. Exakte Alias-ID in `approved-aliases.txt` und Runtime-Manifest aktualisieren (Master und alle drei Raster müssen vorhanden sein). Nie eine ungesehene oder pauschale ID aktivieren. Vor Freigabe bleibt das vorhandene Originalicon aktiv.
+5. Native UI-Gesamtprüfung E352 gebündelt auf Lasses Rechner; keine separate GPU-/Cargo-Abnahme pro Icon. Einzelillustration und technische/native Abnahme sind getrennt.
+
+
+**Einzelprüfung 02 – Sturmfeuerzeug:** Originalmodell `art/werkzeuge/sturmfeuerzeug/vorschau.jpg`, optisch einzeln gegen den durch Jan bestätigten Feuerzeug-Stil bei 32/64/96/192 Pixeln auf hellem und dunklem Grund geprüft. Master 1254² RGBA, normierte optische Höhe 1123 px (identisch zum Stilanker), SHA-256 `3e96c65aada286e9855d91acc25f0ed5dc2de385ab43e0691f6b821903eaf62e`. Originalbild vor rein proportionaler Normalisierung separat gesichert, SHA-256 `16b5dacdaa40c5b9ca7026801c29f01a912f4df3e09ae443c8cd67ad913fe060`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master. Freigabe durch Doti-Einzelprüfung, keine pauschale Bankfreigabe.
