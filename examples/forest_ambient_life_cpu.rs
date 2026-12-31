@@ -9,6 +9,8 @@ mod ambient_life;
 mod layout;
 #[path = "../src/forest_planet/preview_world_placements.rs"]
 mod preview_world_placements;
+#[path = "../src/forest_planet/preview_world_support.rs"]
+mod preview_world_support;
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
 
