@@ -5,7 +5,8 @@ use cozy_menu::display_contract::*;
 use bevy::{
     render::{Render,RenderApp,RenderSystems,view::window::{ExtractedWindow,SurfaceData}},
     time::TimeSystems,
-    window::{Monitor,MonitorSelection,VideoMode,VideoModeSelection,WindowMode,WindowPosition},
+    window::{Monitor,MonitorSelection,OnMonitor,VideoMode,VideoModeSelection,WindowMode,WindowPosition,
+        WindowMoved,WindowResized,WindowScaleFactorChanged,WindowBackendScaleFactorChanged},
     winit::{WINIT_WINDOWS,WinitMonitors},
 };
 use std::{
@@ -16,6 +17,9 @@ use winit::{monitor::MonitorHandle,window::Fullscreen};
 const APPLY_TIMEOUT:Duration=Duration::from_secs(15);
 const ROLLBACK_TIMEOUT:Duration=Duration::from_secs(5);
 const STABLE:Duration=Duration::from_millis(250);
+/// A hidden fieldbook never confirms display commands. Still poll at a
+/// bounded cadence in case the backend does not report a monitor event.
+const IDLE_READ_INTERVAL:Duration=Duration::from_secs(1);
 const MAX_MONITORS:usize=64;
 const PRESETS:&[(u32,u32)]=&[(640,480),(800,600),(960,540),(1024,576),(1280,720),(1280,800),(1366,768),
     (1600,900),(1920,1080),(1920,1200),(2560,1080),(2560,1440),(2560,1600),
@@ -50,7 +54,7 @@ struct FramePacer{
 impl Default for FramePacer{fn default()->Self{Self{cap:FrameCap::Unlimited,last:None,
     measurement_start:None,frames:0,measured:None}}}
 impl FramePacer{
-    fn select(&mut self,cap:FrameCap){if self.cap!=cap{
+    fn select(&mut self,cap:FrameCap){if cap.valid()&&self.cap!=cap{
         self.cap=cap;self.last=None;self.measurement_start=None;self.frames=0;self.measured=None;}}
     fn step(&mut self,focused:bool){
         if !focused{self.last=None;self.measurement_start=None;self.frames=0;self.measured=None;return;}
@@ -231,9 +235,12 @@ fn apply_window(world:&mut World,catalog:&[NativeMonitor],s:&DisplaySettings)->R
     let entity=display_window(world).ok_or("primary display unavailable")?;
     let monitor=MonitorSelection::Entity(m.entity);
     let r=s.resolution();
+    // FPS-only and VSync-only edits must not recenter a window or
+    // recreate an exclusive swapchain by rewriting its unchanged mode.
+    let geometry_change=!actual_os(world).is_some_and(|o|o.monitor==m.handle&&o.mode==s.mode&&o.resolution==r);
     {
         let mut window=world.get_mut::<Window>(entity).ok_or("primary Window vanished")?;
-        match s.mode{
+        if geometry_change{match s.mode{
             DisplayMode::Windowed=>{
                 window.mode=WindowMode::Windowed;
                 window.position=WindowPosition::Centered(monitor);
@@ -251,7 +258,9 @@ fn apply_window(world:&mut World,catalog:&[NativeMonitor],s:&DisplaySettings)->R
                     physical_size:UVec2::new(r.width,r.height),refresh_rate_millihertz:refresh,bit_depth:depth}));
             }
         }
-        window.present_mode=requested_present(s.sync);
+        }
+        let wanted=requested_present(s.sync);
+        if window.present_mode!=wanted{window.present_mode=wanted;}
     }
     world.resource_mut::<FramePacer>().select(s.frame_cap);
     Ok(())
@@ -300,8 +309,14 @@ struct DisplayRuntime{
     last_valid:Option<DisplaySettings>,
     confirmed:Option<DisplaySettings>,
     status:Option<String>,
+    last_full_read:Option<Instant>,
 }
 impl DisplayRuntime{
+    fn needs_full_read(&self,now:Instant,menu_visible:bool,device_changed:bool)->bool{
+        menu_visible||device_changed||self.queued.is_some()||self.transaction.is_some()
+            ||self.reverting.is_some()||self.restore.is_some()
+            ||self.last_full_read.is_none_or(|last|now.saturating_duration_since(last)>=IDLE_READ_INTERVAL)
+    }
     /// Remember only previously real (or previously persisted confirmed)
     /// custom windowed size, not arbitrary future dimensions. Revalidate
     /// monitor bounds and minimum actual logical size before reuse.
@@ -359,11 +374,16 @@ impl DisplayRuntime{
     }
     fn safe_fallback(&mut self,world:&mut World,catalog:&[NativeMonitor],read:&DisplayReadback,now:Instant,reason:&str){
         let selected=read.current.as_ref().and_then(|s|catalog.iter().find(|m|m.public.key==s.monitor_key)).or_else(||catalog.first());
+        // Hardware/monitor recovery can lower the resolution, but must never
+        // silently replace the player's frame pacing with a 60 Hz/VSync lock.
+        let prior=self.confirmed.as_ref().or(self.last_valid.as_ref());
+        let sync=prior.map_or(SyncMode::AutoNoVsync,|s|s.sync);
+        let frame_cap=prior.map_or(world.resource::<FramePacer>().cap,|s|s.frame_cap);
         let target=selected.and_then(|m|{
             let r=m.public.windowed_modes.iter().copied().filter(|r|r.width<=1280&&r.height<=800)
                 .max_by_key(|r|u64::from(r.width)*u64::from(r.height))?;
             Some(DisplaySettings{mode:DisplayMode::Windowed,width:r.width,height:r.height,refresh_millihertz:None,bit_depth:None,
-                monitor_index:m.public.index,monitor_key:m.public.key.clone(),sync:SyncMode::Vsync,frame_cap:FrameCap::Fps60})
+                monitor_index:m.public.index,monitor_key:m.public.key.clone(),sync,frame_cap})
         });
         let wanted=target.filter(|s|read.supports(s)&&apply_window(world,catalog,s).is_ok());
         if wanted.is_none(){
@@ -374,16 +394,17 @@ impl DisplayRuntime{
                 if let Some(mut window)=world.get_mut::<Window>(entity){
                     window.mode=WindowMode::Windowed;window.position=WindowPosition::Centered(MonitorSelection::Primary);
                     window.resolution.set_physical_resolution(960,540);
-                    window.present_mode=PresentMode::Fifo;
+                    window.present_mode=requested_present(sync);
                 }
             }
-            world.resource_mut::<FramePacer>().select(FrameCap::Fps60);
+            world.resource_mut::<FramePacer>().select(frame_cap);
         }
         self.reverting=Some(Reverting{wanted,started:now,used_fallback:true});
         self.status=Some(format!("{reason}; original device unavailable, recovering safe window"));
     }
     fn tick(&mut self,world:&mut World){
         let now=Instant::now();
+        self.last_full_read=Some(now);
         let os=actual_os(world);
         let mut catalog=monitor_catalog(world,os.as_ref(),&mut self.desktops,&self.frozen_desktops,&mut self.monitor_modes);
         self.known_windowed(&mut catalog);
@@ -395,7 +416,7 @@ impl DisplayRuntime{
         let mut read=DisplayReadback{current,monitors:catalog.iter().map(|m|m.public.clone()).collect(),
             pending:None,confirmed:self.confirmed.clone(),status:self.status.clone(),
             supported_sync_modes:SyncMode::ALL.to_vec(),frame_caps:FrameCap::ALL.to_vec(),
-            effective_vsync,measured_fps:measured};
+            adjustable_frame_cap:true,effective_vsync,measured_fps:measured};
         if let Some(mut tx)=self.transaction.take(){
             let ready=tx.observe(read.current.as_ref(),render,now);
             let decision=self.queued.take();
@@ -462,14 +483,52 @@ impl DisplayRuntime{
         if *exposed!=read{*exposed=read;}
     }
 }
-fn update(world:&mut World){
+/// Native Winit geometry/topology witnesses. Consume all events in each
+/// reader; no stale device event can be lost through a short-circuit.
+#[derive(Resource,Default)]
+struct DisplayDirty(bool);
+fn display_device_changed(
+    primary:Query<Entity,With<PrimaryWindow>>,
+    mut moved:MessageReader<WindowMoved>,mut resized:MessageReader<WindowResized>,
+    mut scale:MessageReader<WindowScaleFactorChanged>,mut backend_scale:MessageReader<WindowBackendScaleFactorChanged>,
+    monitors:Query<(),Changed<Monitor>>,
+    on_monitor:Query<(),(With<PrimaryWindow>,Changed<OnMonitor>)>,
+    mut removed:RemovedComponents<Monitor>,mut dirty:ResMut<DisplayDirty>,
+){
+    let primary=primary.single().ok();
+    let changed_move=moved.read().filter(|v|Some(v.window)==primary).count()!=0;
+    let changed_size=resized.read().filter(|v|Some(v.window)==primary).count()!=0;
+    let changed_scale=scale.read().filter(|v|Some(v.window)==primary).count()!=0;
+    let changed_backend_scale=backend_scale.read().filter(|v|Some(v.window)==primary).count()!=0;
+    let changed_topology=removed.read().count()!=0;
+    if changed_move||changed_size||changed_scale||changed_backend_scale||changed_topology
+        ||!monitors.is_empty()||!on_monitor.is_empty(){dirty.0=true;}
+}
+fn fresh_read(world:&mut World){
     world.resource_scope(|world,mut runtime:Mut<DisplayRuntime>|runtime.tick(world));
+    if let Some(mut dirty)=world.get_resource_mut::<DisplayDirty>(){if dirty.0{dirty.0=false;}}
+}
+fn update(world:&mut World){
+    let menu_visible=world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
+    let device_changed=world.get_resource::<DisplayDirty>().is_some_and(|d|d.0);
+    // Drop out before any native handle queries or monitor/settings clones.
+    // Menu-open and safety paths retain their original per-frame readbacks.
+    if world.resource::<DisplayRuntime>().needs_full_read(Instant::now(),menu_visible,device_changed){
+        fresh_read(world);
+    }
+}
+/// No private preference yet: do not impose VSync or a software cap. The
+/// E293 confirmed-preference owner restores explicit settings after readback.
+fn default_present(mut windows:Query<&mut Window,With<PrimaryWindow>>){
+    if let Ok(mut window)=windows.single_mut(){
+        if window.present_mode==PresentMode::AutoVsync{window.present_mode=PresentMode::AutoNoVsync;}
+    }
 }
 pub(super) fn install(app:&mut App){
     if app.world().contains_resource::<DisplayRuntime>(){return;}
     let witness=RenderWitness::default();
     app.insert_resource(witness.clone()).init_resource::<DisplayRuntime>().init_resource::<FramePacer>()
-        .init_resource::<DisplayReadback>().add_systems(First,pace.before(TimeSystems)).add_systems(Update,update);
+        .init_resource::<DisplayReadback>().init_resource::<DisplayDirty>().add_systems(Startup,default_present).add_systems(First,pace.before(TimeSystems)).add_systems(Update,(display_device_changed,update).chain());
     if let Some(render)=app.get_sub_app_mut(RenderApp){
         render.insert_resource(witness).add_systems(Render,render_read
             .after(bevy::render::view::window::prepare_windows).before(RenderSystems::Render));
@@ -491,6 +550,14 @@ pub(super) fn restore_preferred(world:&mut World,settings:DisplaySettings)->Resu
     runtime.restore_seen=true;runtime.restore=Some((settings,Instant::now()));Ok(())
 }
 pub(super) fn command(world:&mut World,action:DisplayCommand)->Result<(),String>{
+    // Do not reject or accept a real request solely because it arrived
+    // before this frame's menu-open/monitor read. Never process another
+    // queued command or an active recovery from inside this preflight.
+    let native=world.get_resource::<DisplayRuntime>().ok_or("native display not installed")?;
+    if matches!(&action,DisplayCommand::Apply(_)|DisplayCommand::Confirm)
+        &&native.queued.is_none()&&native.restore.is_none()&&native.reverting.is_none(){
+        fresh_read(world);
+    }
     let read=read(world);
     let mut runtime=world.get_resource_mut::<DisplayRuntime>().ok_or("native display not installed")?;
     if runtime.restore.is_some()||runtime.reverting.is_some(){return Err("display restore or rollback in progress".into());}
@@ -533,6 +600,22 @@ mod tests{
         assert!(!tx.observe(Some(&s),Some(RenderRead{present:PresentMode::AutoNoVsync,..fresh}),now+STABLE));
         assert_eq!(tx.seconds_left(now+APPLY_TIMEOUT),0);
         assert!(tx.timed_out(now+APPLY_TIMEOUT));
+    }
+    #[test]
+    fn idle_read_can_sleep_but_never_skips_devices_ui_or_commands(){
+        let now=Instant::now();
+        let mut runtime=DisplayRuntime::default();
+        assert!(runtime.needs_full_read(now,false,false));
+        runtime.last_full_read=Some(now);
+        assert!(!runtime.needs_full_read(now,false,false));
+        assert!(runtime.needs_full_read(now,true,false));
+        assert!(runtime.needs_full_read(now,false,true));
+        assert!(runtime.needs_full_read(now+IDLE_READ_INTERVAL,false,false));
+        runtime.queued=Some(DisplayCommand::Confirm);
+        assert!(runtime.needs_full_read(now,false,false));
+        runtime.queued=None;
+        runtime.reverting=Some(Reverting{wanted:None,started:now,used_fallback:false});
+        assert!(runtime.needs_full_read(now,false,false));
     }
     #[test]
     fn vsync_off_request_uses_backend_safe_auto_mode(){

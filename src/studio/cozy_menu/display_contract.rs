@@ -11,10 +11,18 @@ pub enum DisplayMode{Windowed,Borderless,Exclusive}
 pub enum SyncMode{Vsync,AutoNoVsync}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
-pub enum FrameCap{Unlimited,Fps30,Fps60,Fps120,Fps144}
+pub enum FrameCap{Unlimited,Fps30,Fps60,Fps120,Fps144,Custom(u16)}
 impl FrameCap{
-    pub const ALL:[Self;5]=[Self::Unlimited,Self::Fps30,Self::Fps60,Self::Fps120,Self::Fps144];
-    pub fn fps(self)->Option<u32>{match self{Self::Unlimited=>None,Self::Fps30=>Some(30),Self::Fps60=>Some(60),Self::Fps120=>Some(120),Self::Fps144=>Some(144)}}
+    // Keep historical private preference names; custom integers extend them.
+    pub const MIN:u16=30;
+    pub const MAX:u16=360;
+    pub const ALL:[Self;8]=[Self::Fps30,Self::Fps60,Self::Custom(90),Self::Fps120,Self::Fps144,Self::Custom(165),Self::Custom(240),Self::Unlimited];
+    pub fn from_fps(v:u16)->Option<Self>{Some(match v{
+        30=>Self::Fps30,60=>Self::Fps60,120=>Self::Fps120,144=>Self::Fps144,
+        Self::MIN..=Self::MAX=>Self::Custom(v),_=>return None,
+    })}
+    pub fn valid(self)->bool{match self{Self::Custom(v)=>Self::from_fps(v)==Some(self),_=>true}}
+    pub fn fps(self)->Option<u32>{match self{Self::Unlimited=>None,Self::Fps30=>Some(30),Self::Fps60=>Some(60),Self::Fps120=>Some(120),Self::Fps144=>Some(144),Self::Custom(v)=>Some(v.into())}}
 }
 impl SyncMode{
     pub const ALL:[Self;2]=[Self::Vsync,Self::AutoNoVsync];
@@ -35,7 +43,7 @@ impl DisplaySettings{
         let resolution=DisplayResolution{width:self.width,height:self.height,refresh_millihertz:self.refresh_millihertz,bit_depth:self.bit_depth};
         self.monitor_index<64&&!self.monitor_key.is_empty()&&self.monitor_key.len()<=256
             &&self.monitor_key.bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b':'|b'_'))
-            &&resolution.valid(self.mode)
+            &&self.frame_cap.valid()&&resolution.valid(self.mode)
     }
     pub fn resolution(&self)->DisplayResolution{
         DisplayResolution{width:self.width,height:self.height,refresh_millihertz:self.refresh_millihertz,bit_depth:self.bit_depth}
@@ -76,12 +84,14 @@ pub struct DisplayReadback{
     /// None means effective backend present mode is not exposed (especially
     /// safe AutoNoVsync can fall back to FIFO). Never report a guessed off.
     pub effective_vsync:Option<bool>,
+    /// Whether this software pacer accepts *all* canonical integers 30..=360.
+    pub adjustable_frame_cap:bool,
     /// Measured application frame cadence, not a claim about display refresh.
     pub measured_fps:Option<f64>,
 }
 impl DisplayReadback{
     pub fn supports(&self,s:&DisplaySettings)->bool{
-        if !s.validate()||!self.supported_sync_modes.contains(&s.sync)||!self.frame_caps.contains(&s.frame_cap){return false;}
+        if !s.validate()||!self.supported_sync_modes.contains(&s.sync)||!(self.frame_caps.contains(&s.frame_cap)||(self.adjustable_frame_cap&&s.frame_cap.fps().is_some())){return false;}
         let Some(m)=self.monitors.iter().find(|m|m.index==s.monitor_index&&m.key==s.monitor_key)else{return false;};
         let r=s.resolution();
         match s.mode{

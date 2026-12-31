@@ -7,7 +7,7 @@ use crate::control_settings::{BindingDevice,CaptureOutcome,ControlAction,Control
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum SettingsAction {
     Display,Graphics,GraphicsDetails,Accessibility,Controls,Mouse,Pad,
-    Bindings(BindingDevice),DisplayMode,DisplayMonitor,DisplayResolution,DisplaySync,DisplayCap,
+    Bindings(BindingDevice),DisplayMode,DisplayMonitor,DisplayResolution,DisplaySync,DisplayCap,CapStep(bool),CapSet(FrameCap),
     DisplayApply,DisplayConfirm,DisplayCancel,
     Preset(ForestGraphicsLevel),Detail(ForestGraphicsDetail),
     InputMethod,MouseSensitivity(bool),InvertY,PadDeadzone(bool),PadLook(bool),SwapSticks,
@@ -36,7 +36,7 @@ pub(super) fn changed(state:&mut FieldState,display:Option<&DisplayReadback>,con
     let display_change=match (old,display){
         (None,None)=>false,
         (Some(a),Some(b))=>a.current!=b.current||a.monitors!=b.monitors||a.confirmed!=b.confirmed
-            ||a.status!=b.status||a.supported_sync_modes!=b.supported_sync_modes||a.frame_caps!=b.frame_caps||a.effective_vsync!=b.effective_vsync
+            ||a.status!=b.status||a.supported_sync_modes!=b.supported_sync_modes||a.frame_caps!=b.frame_caps||a.adjustable_frame_cap!=b.adjustable_frame_cap||a.effective_vsync!=b.effective_vsync
             ||a.pending.as_ref().map(|p|(&p.requested,p.can_confirm))!=b.pending.as_ref().map(|p|(&p.requested,p.can_confirm)),
         _=>true,
     };
@@ -125,8 +125,20 @@ fn next_display(read:&DisplayReadback,seed:&DisplaySettings,a:SettingsAction)->O
             let v=DisplaySettings{sync:choose(&read.supported_sync_modes,seed.sync)?,..seed.clone()};
             (read.supports(&v)&&v!=*seed).then_some(v)
         }
-        SettingsAction::DisplayCap=>{
-            let v=DisplaySettings{frame_cap:choose(&read.frame_caps,seed.frame_cap)?,..seed.clone()};
+        SettingsAction::DisplayCap|SettingsAction::CapStep(_)|SettingsAction::CapSet(_)=>{
+            let frame_cap=match a{
+                SettingsAction::CapStep(raise) if read.adjustable_frame_cap=>{
+                    let value=seed.frame_cap.fps().map(|n|n as u16);
+                    FrameCap::from_fps(match (value,raise){
+                        (None,_)=>FrameCap::MIN,(Some(n),true)=>n.saturating_add(1).min(FrameCap::MAX),
+                        (Some(n),false)=>n.saturating_sub(1).max(FrameCap::MIN),
+                    })?
+                }
+                SettingsAction::CapSet(cap)=>cap,
+                SettingsAction::DisplayCap=>choose(&read.frame_caps,seed.frame_cap)?,
+                _=>return None,
+            };
+            let v=DisplaySettings{frame_cap,..seed.clone()};
             (read.supports(&v)&&v!=*seed).then_some(v)
         }
         _=>None,
@@ -136,7 +148,7 @@ fn display_mode(m:DisplayMode,l:Language)->&'static str{match m{
     DisplayMode::Windowed=>l.text("Fenster","Windowed"),DisplayMode::Borderless=>l.text("Randlos","Borderless"),DisplayMode::Exclusive=>l.text("Exklusiv","Exclusive"),
 }}
 fn sync(s:SyncMode,l:Language)->&'static str{match s{SyncMode::Vsync=>l.text("Ein","On"),SyncMode::AutoNoVsync=>l.text("Aus bevorzugt","Off preferred")}}
-fn cap(c:FrameCap,l:Language)->&'static str{match c{FrameCap::Unlimited=>l.text("Unbegrenzt","Unlimited"),FrameCap::Fps30=>"30 FPS",FrameCap::Fps60=>"60 FPS",FrameCap::Fps120=>"120 FPS",FrameCap::Fps144=>"144 FPS"}}
+fn cap(c:FrameCap,l:Language)->String{c.fps().map_or_else(||l.text("Unbegrenzt","Unlimited").to_owned(),|v|format!("{v} FPS"))}
 fn resolution(s:&DisplaySettings)->String{
     let r=resolution_of(s);
     if let Some(hz)=r.refresh_millihertz{format!("{} x {} @ {:.1} Hz",r.width,r.height,hz as f64/1000.)}
@@ -144,25 +156,48 @@ fn resolution(s:&DisplaySettings)->String{
 }
 fn display_notice(read:Option<&DisplayReadback>,locale:Language)->String{
     let Some(r)=read else{return locale.text("Anzeige derzeit nicht verfuegbar.","Display controls unavailable.").into();};
-    let first=if let Some(c)=r.current.as_ref(){format!("{}: {} | {} | VSync {}",locale.text("Aktuell","Current"),display_mode(c.mode,locale),resolution(c),
-        r.effective_vsync.map_or(locale.text("unbekannt","unknown"),|v|if v{locale.text("ein","on")}else{locale.text("aus","off")}))}
-        else{locale.text("Noch keine bestaetigte Anzeige.","No confirmed display yet.").into()};
-    let second=if let Some(p)=r.pending.as_ref(){format!("{} {} s",locale.text("Rueckfall in","Reverts in"),p.seconds_remaining)}
-        else if let Some(fps)=r.measured_fps.filter(|v|v.is_finite()&&*v>=0.){format!("{} {:.0} FPS",locale.text("Gemessen","Measured"),fps)}
-        else{locale.text("Auswahl erst mit Anwenden testen.","Choose, then apply to test.").into()};
-    if let Some(status)=r.status.as_ref().filter(|s|!s.is_empty()){
-        if r.pending.is_some(){format!("{first}
-{second} | {}",status.chars().take(24).collect::<String>())}
-        else{format!("{first}
-{}",status.chars().take(60).collect::<String>())}
-    }else{format!("{first}
-{second}")}
+    // Two short lines above the first control, including when a previous
+    // "confirmed" notice is present. FPS is app cadence, never scan-out.
+    let cadence=r.measured_fps.filter(|v|v.is_finite()&&*v>=0.).map(|v|format!("App: {v:.0} FPS")).unwrap_or_else(||"App: -- FPS".into());
+    let present=match (r.current.as_ref().map(|s|s.sync),r.effective_vsync){
+        (_,Some(true))=>locale.text("VSync: ein","VSync: on"),(_,Some(false))=>locale.text("VSync: aus","VSync: off"),
+        (Some(SyncMode::AutoNoVsync),None)=>locale.text("Aus angefragt; Treiber kann VSync erzwingen","Off requested; driver may enforce VSync"),
+        _=>locale.text("VSync: unbekannt","VSync: unknown"),
+    };
+    let next=if let Some(p)=r.pending.as_ref(){format!("{} {} s",locale.text("Rueckfall in","Reverts in"),p.seconds_remaining)}
+        else if let Some(status)=r.status.as_ref().filter(|s|!s.is_empty()){status.chars().take(53).collect()}
+        else{locale.text("Anwenden testet die Auswahl.","Apply to test your selection.").into()};
+    format!("{cadence} | {present}\n{next}")
 }
 #[derive(Component)]
 pub(super) struct DisplayStatusText;
-pub(super) fn update_display_status(state:Res<FieldState>,display:Option<Res<DisplayReadback>>,language:Option<Res<ForestBookLanguage>>,mut q:Query<(&mut Text,&mut TextFont),With<DisplayStatusText>>){
-    if state.hidden||state.page!=Page::Display{return;}
+pub(super) fn update_display_status(mut state:ResMut<FieldState>,display:Option<Res<DisplayReadback>>,language:Option<Res<ForestBookLanguage>>,
+    mut q:Query<(&mut Text,&mut TextFont),(With<DisplayStatusText>,Without<CapLabel>)>,
+    pointer:Option<Res<ButtonInput<MouseButton>>>,tracks:Query<&bevy::ui::RelativeCursorPosition,With<CapTrack>>,
+    mut thumbs:Query<&mut Node,With<CapThumb>>,mut labels:Query<&mut Text,(With<CapLabel>,Without<DisplayStatusText>)>,
+    mut dragging:Local<Option<FrameCap>>,windows:Query<&Window,With<PrimaryWindow>>,access:Option<Res<ForestBookAccess>>){
+    if state.hidden||state.page!=Page::Display||access.as_ref().is_some_and(|a|a.busy)||windows.single().is_ok_and(|w|!w.focused){*dragging=None;return;}
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
+    if let (Some(read),Some(draft),Some(left),Ok(track))=(display.as_deref(),state.e293.display_draft.as_ref(),pointer.as_deref(),tracks.single()){
+        if read.adjustable_frame_cap&&read.pending.is_none(){
+            if left.just_pressed(MouseButton::Left)&&track.cursor_over(){*dragging=Some(draft.frame_cap);}
+            if dragging.is_some(){
+                if let Some(x)=track.normalized.map(|p|p.x).filter(|x|x.is_finite()){
+                    *dragging=cap_at(x);
+                }
+                if let Some(preview)=*dragging{
+                    for mut thumb in &mut thumbs{thumb.left=px(cap_thumb(preview));}
+                    for mut label in &mut labels{let v=cap_label(preview,lang);if label.0!=v{label.0=v;}}
+                    if left.just_released(MouseButton::Left){
+                        if let Some(v)=next_display(read,draft,SettingsAction::CapSet(preview)){
+                            state.e293.display_draft=Some(v);state.drawn=None;
+                        }
+                        *dragging=None;
+                    }else if !left.pressed(MouseButton::Left){*dragging=None;}
+                }
+            }
+        }else{*dragging=None;}
+    }else{*dragging=None;}
     let value=if state.notice.is_empty(){display_notice(display.as_deref(),lang)}else{state.notice.clone()};
     for (mut text,mut font) in &mut q{
         if text.0!=value{text.0.clone_from(&value);}
@@ -236,7 +271,7 @@ pub(super) fn activated(state:&mut FieldState,a:SettingsAction,display:Option<&D
         SettingsAction::Bindings(d) if state.page==Page::Controls&&control.is_some()=>{
             state.e293.device=Some(d);state.e293.page=0;open(state,Page::Bindings,key);
         },
-        SettingsAction::DisplayMode|SettingsAction::DisplayMonitor|SettingsAction::DisplayResolution|SettingsAction::DisplaySync|SettingsAction::DisplayCap if state.page==Page::Display=>{
+        SettingsAction::DisplayMode|SettingsAction::DisplayMonitor|SettingsAction::DisplayResolution|SettingsAction::DisplaySync|SettingsAction::DisplayCap|SettingsAction::CapSet(_)|SettingsAction::CapStep(_) if state.page==Page::Display=>{
             if let Some(v)=display.zip(state.e293.display_draft.as_ref()).and_then(|(r,d)|next_display(r,d,a)){
                 state.e293.display_draft=Some(v);state.restore=Some(key);state.drawn=None;
             }
@@ -298,6 +333,46 @@ fn adj(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,label:&
         if enabled{buttons.push((key,e));}
     }
 }
+// A draft-only rail. Its knob follows the pointer without rebuilding the
+// book during a drag. Tab/activate and the native controller focus chain can
+// choose every integer with +/- or jump directly to a named preset.
+#[derive(Component)]pub(super) struct CapTrack;
+#[derive(Component)]pub(super) struct CapThumb;
+#[derive(Component)]pub(super) struct CapLabel;
+const CAP_WIDTH:f32=424.;
+fn cap_at(x:f32)->Option<FrameCap>{
+    if !x.is_finite(){return None;}
+    FrameCap::from_fps(FrameCap::MIN+((x+0.5).clamp(0.,1.)*f32::from(FrameCap::MAX-FrameCap::MIN)).round() as u16)
+}
+fn cap_thumb(cap:FrameCap)->f32{
+    let n=cap.fps().unwrap_or(FrameCap::MAX.into()) as f32;
+    ((n-f32::from(FrameCap::MIN))/f32::from(FrameCap::MAX-FrameCap::MIN)).clamp(0.,1.)*(CAP_WIDTH-12.)
+}
+fn cap_label(v:FrameCap,lang:Language)->String{format!("{}: {}",lang.text("FPS-Ziel","Target"),cap(v,lang))}
+fn draw_cap(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,r:&DisplayReadback,d:&DisplaySettings,lang:Language){
+    let label=text(c,p,a,&cap_label(d.frame_cap,lang),83.,405.,275.,22.,true,INK);
+    c.entity(label).insert(CapLabel);
+    for (i,raise) in [false,true].into_iter().enumerate(){
+        let act=SettingsAction::CapStep(raise);let key=action_key(act);
+        let enabled=next_display(r,d,act).is_some();
+        let e=audio_adjust(c,p,a,key,if raise{"FPS +1"}else{"FPS -1"},374.+72.*i as f32,398.,raise,4+i as i32,enabled);
+        if enabled{buttons.push((key,e));}
+    }
+    let track=c.spawn((ChildOf(p),Name::new("FPS slider 30–360"),CapTrack,
+        bevy::ui::RelativeCursorPosition::default(),pos(82.,448.,CAP_WIDTH,27.))).id();
+    c.spawn((ChildOf(track),Pickable::IGNORE,BackgroundColor(SECONDARY),pos(0.,11.,CAP_WIDTH,5.)));
+    c.spawn((ChildOf(track),Pickable::IGNORE,CapThumb,BackgroundColor(RUST),pos(cap_thumb(d.frame_cap),3.,12.,22.)));
+    for (i,&v) in r.frame_caps.iter().take(8).enumerate(){
+        let key=action_key(SettingsAction::CapSet(v));
+        let label=v.fps().map_or_else(||"∞".to_owned(),|n|n.to_string());
+        let e=c.spawn((ChildOf(p),Button,key,Hovered::default(),TabIndex(6+i as i32),
+            Name::new(cap(v,lang)),a.img("button-rest"),pos(74.+55.*i as f32,480.,54.,39.))).id();
+        if v==d.frame_cap{c.entity(e).insert(Primary);}
+        text(c,e,a,&label,12.,7.,40.,18.,true,INK);
+        let ring=image(c,e,a,"focus-ring",-1.,-1.,56.,41.);
+        c.entity(ring).insert((Ring(e),Visibility::Hidden));buttons.push((key,e));
+    }
+}
 pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
     display:Option<&DisplayReadback>,control:Option<&ControlSettings>,settings:Option<&ForestBookSettings>,
     details:Option<ForestGraphicsDetails>,audio:bool,language:bool,buttons:&mut Vec<(Action,Entity)>){
@@ -326,16 +401,17 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                     (SettingsAction::DisplayMonitor,format!("{}: {monitor}",t("Monitor","Monitor"))),
                     (SettingsAction::DisplayResolution,resolution(d)),
                     (SettingsAction::DisplaySync,format!("VSync: {}",sync(d.sync,lang))),
-                    (SettingsAction::DisplayCap,format!("{}: {}",t("FPS-Limit","FPS cap"),cap(d.frame_cap,lang))),
                 ];
                 for (i,(key,label))in draft_rows.into_iter().enumerate(){
-                    row(c,p,a,buttons,action_key(key),&label,245.+i as f32*48.,45.,i as i32,pending.is_none()&&next_display(r,d,key).is_some(),false);
+                    row(c,p,a,buttons,action_key(key),&label,237.+i as f32*40.,37.,i as i32,pending.is_none()&&next_display(r,d,key).is_some(),false);
                 }
+                if pending.is_none()&&r.adjustable_frame_cap{draw_cap(c,p,a,buttons,r,d,lang);}
+                else if pending.is_none(){row(c,p,a,buttons,action_key(SettingsAction::DisplayCap),&cap_label(d.frame_cap,lang),410.,45.,4,next_display(r,d,SettingsAction::DisplayCap).is_some(),false);}
                 if let Some(pending)=pending{
                     row(c,p,a,buttons,action_key(SettingsAction::DisplayConfirm),t("Behalten","Keep settings"),493.,49.,5,pending.can_confirm,true);
                     row(c,p,a,buttons,action_key(SettingsAction::DisplayCancel),t("Zuruecksetzen","Revert"),548.,49.,6,true,false);
                 }else{
-                    row(c,p,a,buttons,action_key(SettingsAction::DisplayApply),t("Anwenden","Apply"),493.,55.,5,r.supports(d)&&r.current.as_ref()!=Some(d),true);
+                    row(c,p,a,buttons,action_key(SettingsAction::DisplayApply),t("Anwenden","Apply"),534.,48.,15,r.supports(d)&&r.current.as_ref()!=Some(d),true);
                     back_row(c,p,a,buttons,lang);
                 }
             }else{
@@ -460,6 +536,17 @@ mod tests{
         assert!(next_display(&r,&current,SettingsAction::DisplayMonitor).is_none());
         assert!(next_display(&r,&current,SettingsAction::DisplaySync).is_none());
         assert!(next_display(&r,&current,SettingsAction::DisplayCap).is_none());
+    }
+    #[test]
+    fn rail_maps_continuously_in_scaled_paper_and_clamps_outside_drags(){
+        assert_eq!(cap_at(-2.),Some(FrameCap::Fps30));
+        assert_eq!(cap_at(0.),Some(FrameCap::Custom(195)));
+        assert_eq!(cap_at(2.),Some(FrameCap::Custom(360)));
+        assert_eq!(cap_at(f32::NAN),None);
+        for n in 30..=360{
+            let x=(f32::from(n)-30.)/330.-0.5;
+            assert_eq!(cap_at(x),FrameCap::from_fps(n));
+        }
     }
     #[test]
     fn bounded_actual_controls_and_fixed_analog_rows(){

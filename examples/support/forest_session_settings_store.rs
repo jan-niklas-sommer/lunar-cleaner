@@ -315,6 +315,30 @@ mod tests{
         assert!(repairable_owned_marker(b"FOREST_LOCAL_DISPLAY_V1\nversion=1\n[display\n",b"FOREST_LOCAL_DISPLAY_V1\n"));
     }
     #[test]
+    fn private_v1_cap_compatibility_and_custom_bounds(){
+        let old=r#"version=1
+[display]
+mode="windowed"
+width=1280
+height=720
+monitor_index=0
+monitor_key="monitor-0"
+sync="vsync"
+frame_cap="fps60"
+"#;
+        assert_eq!(SavedDisplayPreferences::decode_body(old).unwrap().display,Some(display()));
+        for numeric in [30u16,31,90,111,144,165,240,359,360]{
+            let cap=FrameCap::from_fps(numeric).unwrap();
+            let value=SavedDisplayPreferences{display:Some(DisplaySettings{frame_cap:cap,..display()}),graphics:None};
+            assert_eq!(decode::<SavedDisplayPreferences>(&encode(&value).unwrap()).unwrap(),value);
+        }
+        for numeric in [0u16,29,361,65535]{
+            let invalid=SavedDisplayPreferences{display:Some(DisplaySettings{frame_cap:FrameCap::Custom(numeric),..display()}),graphics:None};
+            assert!(encode(&invalid).is_err());
+            assert!(SavedDisplayPreferences::decode_body(&old.replace("\"fps60\"",&format!("{{custom={numeric}}}"))).is_err());
+        }
+    }
+    #[test]
     fn control_and_display_cannot_decode_each_others_markers(){
         use crate::control_settings::ControlSettings;
         let control=ControlSettings::default();let bytes=encode(&control).unwrap();
