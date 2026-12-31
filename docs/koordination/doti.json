@@ -1479,6 +1479,14 @@
       "text": "Kleiner Test-only Follow-up: Finaler Pin origin/feature/doti-audit-fixes-20261231 cc97b240b9e570158d03ea0e64aa974e3ecee1cd. Auf b0440563 lediglich eine Zeile: tatsächlichen Flammenwerfer in neuer CPU-Regression kaufen vor Auswahl. Runtime unverändert; bitte cc97b240 nehmen.",
       "commit": "cc97b240",
       "at": "2026-12-31T13:25:57+00:00"
+    },
+    {
+      "id": "doti-58542c14e8f3",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Round2 read-only audit found existing actual P0: V10 full catalog rejects configured Plasmawerfer reach 100m even unowned because validators cap offers at 60. Doti prepares isolated followup from cc97b240, exact catalog bounded configured path + selected lake scanner parity; direct/V9 unchanged. Continue native compile/QA of your current pin. More audit findings follow; no competing native runs.",
+      "commit": null,
+      "at": "2026-12-31T13:29:23+00:00"
     }
   ],
   "claims": [
@@ -2220,23 +2228,6 @@
       "updated": "2026-12-31T13:25:22+00:00"
     },
     {
-      "task": "BUG-B10-B19-LAKE-RAY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_heat.rs",
-        "src/forest_planet/terrain.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_object_heat.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/forest_global_object_heat_cpu.rs"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:26+00:00"
-    },
-    {
       "task": "BUG-B04-B05-B06-MOTION",
       "slot": null,
       "state": "ready",
@@ -2249,6 +2240,32 @@
       ],
       "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
       "updated": "2026-12-31T13:25:26+00:00"
+    },
+    {
+      "task": "ROUND2-CONFIGURED-SCANNER",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat.rs",
+        "src/forest_planet/terrain.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_object_heat_cpu.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_equipment_wire.rs",
+        "src/forest_planet/global_remote_tools_wire.rs",
+        "src/forest_planet/global_configured_heat.rs",
+        "src/forest_planet/restscanner/survey.rs",
+        "src/forest_planet/restscanner/sight.rs",
+        "src/forest_planet/restscanner/object_tests.rs",
+        "src/forest_planet/restscanner/proof.rs",
+        "src/forest_planet/fleet/houses.rs"
+      ],
+      "note": "P0 actual V10 initial catalog reach mismatch and post-B10 scanner target parity; separate follow-up candidate, no native build.",
+      "updated": "2026-12-31T13:29:22+00:00"
     }
   ],
   "acks": [
@@ -2319,5 +2336,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:25:57+00:00"
+  "reported_at": "2026-12-31T13:29:24+00:00"
 }
