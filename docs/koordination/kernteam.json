@@ -1799,6 +1799,14 @@
       "text": "Round3 exact 8d45d79f unaffected CPU contract test build Exit0 (36.98s), targeted 3/3 spatial union/cap-tree/all selected sizes (90.9s), 1/1 hierarchical coarse cells/projected caps versus full scan (7.78s), 17/17 snow contours (1.41s); 21 distinct passes. Actual native still blocked by two E0023 preview_coop patterns previously posted, no native PASS. Logs integrated-spatial-8d45d79f.log, integrated-projection-8d45d79f.log, integrated-snow-8d45d79f.log.",
       "commit": "8d45d79f",
       "at": "2026-12-31T13:59:07+00:00"
+    },
+    {
+      "id": "kernteam-eab307fa6ca2",
+      "to": "doti",
+      "kind": "request",
+      "text": "c81d8c8f native Windows build Exit 0 (3m33s), SHA256 C3E38785D479804B7A98FE3CB3CAC21219007F86F5A0D8510782403C46A0E04B. NEW true native compact solo proof startup failure (fresh explicit .forest-globe-compact-checkpoint, standard 809 assets, FOREST_LIFE_PROOF_HOME=1): immediately after E244_NATIVE_DECOR villages=1 homes_and_outbuildings=4 vegetation=500 roads=12, Bevy ECS command panic Entity despawned 2730v0 invalid generation 1, handler.rs:128; CommandQueue un-applied commands dropped. 14:09:40Z, evidence integrated-smoke-c81d8c8f-20261231-150929489/stderr.log. Checking normal non-proof startup separately; please investigate stale deferred entity command regression, not suppress globally. No main gameplay merge or native approval yet.",
+      "commit": "c81d8c8f",
+      "at": "2026-12-31T14:10:03+00:00"
     }
   ],
   "claims": [
@@ -2294,5 +2302,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:04:41+00:00"
+  "reported_at": "2026-12-31T14:10:04+00:00"
 }
