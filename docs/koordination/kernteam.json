@@ -2396,14 +2396,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "a8e39281 verified 21/21, strict visual interior -2.83% triangles; next opt-in slightly larger visual-only error A/B proof, exact zero contour and canonical Frost remain",
-      "updated": "2026-12-31T19:09:06+00:00"
+      "note": "24/24 real CPU, 36 actual pulses 288 complete pages 534788V/2675652I, old aggregate cap exceeded without per-page cap increase, 66 exact cross-cube boundaries; native staging required",
+      "updated": "2026-12-31T19:23:19+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2512,14 +2512,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "95a220d2 Trace analyser 20/20 tools; implement opt-in real frame/pulse correlation marker API for E353, no trace build yet",
-      "updated": "2026-12-31T19:05:11+00:00"
+      "note": "95a220d2 analyzer; subsequent frame and pulse correlation API 22/22 Python and actual cached marker typecheck; precise native callsites pending",
+      "updated": "2026-12-31T19:10:53+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2530,8 +2530,8 @@
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "9cea70c5 source pushed, real Bevy/Rust metadata worker type check; single worker, strict live gate, full compile/native A/B pending",
-      "updated": "2026-12-31T18:08:33+00:00"
+      "note": "4abd22f7 pushed: real causal trace input receipt worker publication; 2/2 focused Rust and 22/22 analyzer, native profiling still open",
+      "updated": "2026-12-31T19:20:13+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2697,27 +2697,27 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "1bc6babc integrated candidate 6f04f4e5; exact V1 projection for actual support+homebase and 2 combined direct source checks; native cross-version remains open",
-      "updated": "2026-12-31T18:57:04+00:00"
+      "note": "Real frozen V1 parity for final global V2 site selector and approved station additions, actual selected save-profile cross-version tests and exact pin updates only after paired byte proof",
+      "updated": "2026-12-31T19:10:59+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "docs/world-design/homebase-v2.md"
       ],
-      "note": "Canonical new V2 construction-site clearance against actual village and detail anchors; exact V1 unchanged, no new world activation",
-      "updated": "2026-12-31T18:43:40+00:00"
+      "note": "caa0ea58 real Medium V2 global Base, exact39 vegetation IDs and stable actual RoadId, 4/4 direct tests; native paid station strict authored fit false; no standard activation",
+      "updated": "2026-12-31T19:14:31+00:00"
     },
     {
       "task": "WORLD-DETAIL-SUPPORT-CORE",
@@ -2733,37 +2733,37 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Actual private path launcher corrected, 9/9 Python, native Exit101 actual physical Homebase; preparing world bootstrap compatibility on separate scope",
-      "updated": "2026-12-31T19:05:12+00:00"
+      "note": "Extend own exact private launcher for explicit V2 medium/small/large test slots, opt-in and fail closed, no actual GPU launch",
+      "updated": "2026-12-31T19:23:17+00:00"
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_size_invite.rs",
         "docs/world-design/v2-invite.md"
       ],
-      "note": "Exact explicit V2 profile hint decode and matching frozen V1 preservation, actual private token not exposed, no V2 network activation yet",
-      "updated": "2026-12-31T19:05:14+00:00"
+      "note": "1f283d58 pushed, six exact version/size parser combos, V1 unchanged, explicit selected V2; full real save/Koop remains",
+      "updated": "2026-12-31T19:10:57+00:00"
     },
     {
       "task": "WORLD-V2-BOOTSTRAP-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_station_activation.rs",
         "docs/world-design/v2-bootstrap.md"
       ],
-      "note": "Explicit new V2 standalone actual Homebase/yard and selected/fresh slot bootstrap, no default enable/old save migration; coordinate root central entry and exact physical proof",
-      "updated": "2026-12-31T19:05:16+00:00"
+      "note": "f6e0d68b pushed separate V2 private slot and exact Fleet actual access-road bind, 2/2 focused helper tests, central flag/foundation/native gates remain",
+      "updated": "2026-12-31T19:14:33+00:00"
     },
     {
       "task": "WORLD-STATION-FOOTINGS-CORE",
@@ -2774,8 +2774,63 @@
         "src/forest_planet/world_design/station_foundations.rs",
         "docs/world-design/station-foundations.md"
       ],
-      "note": "Explicit V2-only real bounded shallow terrain-adaptive workshop/hangar foundation and collision geometry for measured global Medium site, source verified and no tolerance bypass. Native render/support binding separately",
-      "updated": "2026-12-31T19:09:04+00:00"
+      "note": "7419146a exact Medium both wings proven actual physical CPU; next independently measure Small and Large real V2 selected site/footings using actual original asset data, no GPU or shared compile, no unproved code edits",
+      "updated": "2026-12-31T19:21:13+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_station.rs",
+        "docs/world-design/station-native.md"
+      ],
+      "note": "891f19cf pushed actual 2/2 cached Rust helper tests, shared physically adaptive station and native clone true source; full native gates pending",
+      "updated": "2026-12-31T19:23:15+00:00"
+    },
+    {
+      "task": "WORLD-STATION-PROOF-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/station/",
+        "docs/world-design/station-proof.md"
+      ],
+      "note": "Actual measured Medium V2 global plan plus original station assets fixture for independent real foundation and native geometry support proof; no GPU or second owner",
+      "updated": "2026-12-31T19:14:36+00:00"
+    },
+    {
+      "task": "E353-BUILD-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "docs/abnahme/E353.md"
+      ],
+      "note": "bceed8eb pushed opt-in 3 trace deps; all six locked offline GNU/MSVC normal/shipping/diagnostic graphs verified; native build remains",
+      "updated": "2026-12-31T19:23:53+00:00"
+    },
+    {
+      "task": "PERF-SNOW-PAGES-NATIVE-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_snow_pages.rs",
+        "docs/abnahme/performance-sprint/snow-pages-native.md"
+      ],
+      "note": "Isolated bounded native page staging/publish transaction adapter with strict current canonical and neighbor seam proof, no central callsite edits or GPU",
+      "updated": "2026-12-31T19:23:21+00:00"
+    },
+    {
+      "task": "E353-HUD-AUDIT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/hud-causality-audit.md"
+      ],
+      "note": "Read-only existing native UI/held-tool continuity audit and minimal safe hook proposal; Doti interface remains reserved, no code changes or extra compiler",
+      "updated": "2026-12-31T19:23:55+00:00"
     }
   ],
   "acks": [
@@ -2997,5 +3052,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:09:09+00:00"
+  "reported_at": "2026-12-31T19:23:56+00:00"
 }
