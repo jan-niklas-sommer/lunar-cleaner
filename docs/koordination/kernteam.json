@@ -2853,14 +2853,25 @@
     },
     {
       "task": "WORLD-STATION-NATIVE-QA-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/station_native/",
         "docs/world-design/native-station-acceptance.md"
       ],
-      "note": "Read-only existing native proof and log/real input test harness for actual paid station, Fleet entry/exit, save; no launch or fake receipt until reviewed root binary",
-      "updated": "2026-12-31T19:29:12+00:00"
+      "note": "66f658d7 pushed actual 11/11 synthetic verifier tests, strict operator path and exact proposed native hooks; no native proof yet",
+      "updated": "2026-12-31T19:34:19+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-HOOKS-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_runtime.rs",
+        "examples/support/forest_session_station_qa.rs"
+      ],
+      "note": "Opt-in actual native receipt/root/support/body/save transition evidence. Same agent narrow uses its prior ready WORLD-FLEET-PRODUCT, WORLD-V2-BOOTSTRAP, WORLD-STATION-NATIVE scopes station.rs/fleet.rs/fieldbook_session.rs only. No Doti, no shipping/default behavior, no central main callsite, no build.",
+      "updated": "2026-12-31T19:34:22+00:00"
     }
   ],
   "acks": [
@@ -3082,5 +3093,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:31:09+00:00"
+  "reported_at": "2026-12-31T19:34:23+00:00"
 }
