@@ -17,7 +17,7 @@ use crate::{
     thaw::FrostSurface,
 };
 use bevy::{animation::AnimationPlayer,asset::AssetId,camera::primitives::Aabb,gltf::{GltfMaterialName,GltfMeshName},math::DVec3,mesh::{PrimitiveTopology,VertexAttributeValues},prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use std::{collections::{BTreeMap,BTreeSet},path::Path};
+use std::{collections::{BTreeMap,BTreeSet,HashSet},path::Path};
 
 // Same deterministic contact-bearing foliage set and pose at every playable
 // graphics level. The former Balanced cap/strength is a bounded compromise
@@ -94,10 +94,13 @@ fn smooth(x: f64) -> f64 {
 /// particles. External air vector determines average strength and direction;
 /// smooth coherent gust bands vary across body metres and stable world seed.
 pub fn wind_at(seed: u64, body: DVec3, input: &LivingNatureInput<'_>) -> DVec3 {
+    if !input.valid() { return DVec3::ZERO; }
+    wind_at_validated(seed, body, input)
+}
+// Global sync has already validated this same immutable input once. Avoid
+// rechecking every foot/tyre contact for each foliage and smoke sample.
+fn wind_at_validated(seed: u64, body: DVec3, input: &LivingNatureInput<'_>) -> DVec3 {
     let Some(up) = body.try_normalize() else { return DVec3::ZERO };
-    if !input.valid() {
-        return DVec3::ZERO;
-    }
     let base = input.wind_body_mps - up * input.wind_body_mps.dot(up);
     let speed = base.length().min(24.);
     let Some(dir) = base.try_normalize() else { return DVec3::ZERO };
@@ -160,13 +163,16 @@ enum Motion {
     Smoke(u8),
 }
 struct PlantPart {
-    entity:Entity,parent:Entity,children:Vec<Entity>,local:Transform,
+    entity:Entity,parent:Entity,parent_index:Option<usize>,children:Vec<Entity>,local:Transform,
     mesh:Option<AssetId<Mesh>>,tag:Option<SceneContactTag>,
 }
 struct PlantBranch {
     id:DecorId,root:Entity,slot:Entity,ground:Entity,
     scene_asset:AssetId<WorldAsset>,path:String,lod:crate::global_decor_stream::DecorLod,
     rig:PlantRig,parts:Vec<PlantPart>,
+    // Parent-before-child order is fixed by the verified branch traversal.
+    // Reuse a dense buffer for both prior and proposed global poses.
+    poses: Vec<(GlobalTransform,GlobalTransform)>,
 }
 // Exact shipped old-bank art/vegetation GLB headers. Each of these seven
 // nonwoody sources has Ground -> one named original mesh node, not Laub/Holz.
@@ -360,6 +366,24 @@ pub struct LivingNatureReady;
 pub struct GlobalLivingNature {
     seed: u64,
     bindings: BTreeMap<DecorId, Binding>,
+    animation_scan: AnimationScan,
+}
+
+#[derive(Default)]
+struct AnimationScan { pending: Vec<Entity>, seen: HashSet<Entity> }
+impl AnimationScan {
+    // Same malformed/cycle/work/active-player rejection as descendants +
+    // has_animation. No materialized node list and no per-binding allocation
+    // after the scratch capacity is warm. Early rejection needs no more work.
+    fn invalid_or_animated(&mut self, world:&World, root:Entity)->bool {
+        self.pending.clear(); self.seen.clear(); self.pending.push(root);
+        while let Some(entity)=self.pending.pop() {
+            if world.get_entity(entity).is_err()||!self.seen.insert(entity)||self.seen.len()>MAX_NODES
+                ||world.get::<AnimationPlayer>(entity).is_some_and(|p|p.playing_animations().next().is_some()) { return true; }
+            if let Some(children)=world.get::<Children>(entity) { self.pending.extend(children.iter()); }
+        }
+        false
+    }
 }
 
 fn descendants(world: &World, root: Entity) -> Option<Vec<Entity>> {
@@ -423,11 +447,12 @@ fn scene_is_current(world: &World, id: DecorId, p: DecorPresence) -> Option<Enti
     Some(scene)
 }
 
-fn restore(world: &mut World, scene: Entity, node: &Node) {
+fn restore(world: &mut World, scene: Entity, node: &mut Node) {
     if node.plant.is_some(){
         // Hidden old LODs may restore their still-owned exact branch too;
         // never change a replaced/foreign hierarchy or a changed local pose.
-        let _=publish_plant_pose(world,scene,node,node.rest,false);
+        let rest=node.rest;
+        let _=publish_plant_pose(world,scene,node,rest,false);
         return;
     }
     let smoke = matches!(node.motion, Motion::Smoke(_));
@@ -457,8 +482,8 @@ fn restore(world: &mut World, scene: Entity, node: &Node) {
     }
 }
 fn restore_binding(world: &mut World, binding: Binding) {
-    for node in binding.nodes {
-        restore(world, binding.scene, &node);
+    for mut node in binding.nodes {
+        restore(world, binding.scene, &mut node);
     }
 }
 
@@ -481,6 +506,12 @@ fn has_animation(world: &World, nodes: &[Entity]) -> bool {
 }
 fn children(world:&World,e:Entity)->Vec<Entity>{
     world.get::<Children>(e).map_or_else(Vec::new,|c|c.iter().collect())
+}
+fn children_match(world:&World,e:Entity,expected:&[Entity])->bool {
+    match world.get::<Children>(e) {
+        Some(children)=>children.len()==expected.len()&&children.iter().eq(expected.iter().copied()),
+        None=>expected.is_empty(),
+    }
 }
 fn named(world:&World,e:Entity,name:&str)->bool{
     world.get::<Name>(e).is_some_and(|n|n.as_str()==name)
@@ -556,7 +587,7 @@ fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::V
                 ||world.get::<Transform>(ground)!=Some(&Transform::IDENTITY){return None;}
         },
     }
-    let mut parts=Vec::new();let mut mesh_count=0usize;let mut unique=BTreeSet::new();
+    let mut parts=Vec::new();let mut part_indices=BTreeMap::new();let mut mesh_count=0usize;let mut unique=BTreeSet::new();
     for entity in descendants(world,branch)?{
         if entity!=branch&&(named(world,entity,"Holz")||named(world,entity,"Ground")||named(world,entity,"Laub")){return None;}
         let local=*world.get::<Transform>(entity)?;
@@ -572,13 +603,17 @@ fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::V
             mesh_count+=1;if mesh_count>MAX_MOVING_MESHES{return None;}
             Some(mesh)
         }else{None};
-        parts.push(PlantPart{entity,parent:world.get::<ChildOf>(entity)?.parent(),children:children(world,entity),
+        let parent=world.get::<ChildOf>(entity)?.parent();
+        let parent_index=if entity==branch{None}else{Some(*part_indices.get(&parent)?)};
+        part_indices.insert(entity,parts.len());
+        parts.push(PlantPart{entity,parent,parent_index,children:children(world,entity),
             local,mesh,tag:world.get::<SceneContactTag>(entity).copied()});
     }
     if let PlantRig::Legacy(s)=rig{
         if mesh_count!=s.parts.len(){return None;}
     }
-    (mesh_count>0).then_some(PlantBranch{id,root,slot,ground,scene_asset,path,lod:mark.lod,rig,parts})
+    let poses=Vec::with_capacity(parts.len());
+    (mesh_count>0).then_some(PlantBranch{id,root,slot,ground,scene_asset,path,lod:mark.lod,rig,parts,poses})
 }
 fn same_global(a:GlobalTransform,b:GlobalTransform)->bool{
     let a=a.affine();let b=b.affine();
@@ -586,52 +621,65 @@ fn same_global(a:GlobalTransform,b:GlobalTransform)->bool{
     a.is_finite()&&b.is_finite()&&a.translation.distance_squared(b.translation)<=1e-6
         &&d.x_axis.abs().max_element()<=1e-5&&d.y_axis.abs().max_element()<=1e-5&&d.z_axis.abs().max_element()<=1e-5
 }
+fn branch_pose_pair(parent:(GlobalTransform,GlobalTransform), old_local:Transform,
+    new_local:Transform, unchanged:bool)->(GlobalTransform,GlobalTransform) {
+    let before=parent.0.mul_transform(old_local);
+    let after=if unchanged {before}else{parent.1.mul_transform(new_local)};
+    (before,after)
+}
+
 /// Preflight the complete same original foliage branch before writing *any*
 /// local/global pose. The same actual Mesh3d and SolidBlocker are moved
 /// together; the authoritative woody collision subtree is never touched.
 /// Restoration uses the same witness, even if an old LOD is now hidden.
-fn publish_plant_pose(world:&mut World,scene:Entity,node:&Node,proposed:Transform,current:bool)->bool{
-    let prepared=(||->Option<Vec<(Entity,GlobalTransform)>>{
-        let plant=node.plant.as_ref()?;
+fn publish_plant_pose(world:&mut World,scene:Entity,node:&mut Node,proposed:Transform,current:bool)->bool{
+    let entity=node.entity;
+    let last=node.last;
+    let last_visibility=node.last_visibility;
+    let Some(plant)=node.plant.as_mut() else { return false; };
+    let prepared=(||->Option<()> {
         let mark=world.get::<DecorScene>(scene)?;
         if mark.id!=plant.id||mark.lod!=plant.lod||mark.frost
             ||world.get::<ChildOf>(scene)?.parent()!=plant.slot||world.get::<ChildOf>(plant.slot)?.parent()!=plant.root
             ||world.get::<DecorBaseSlot>(plant.slot)?.0!=plant.id||world.get::<DecorIdentity>(plant.root)?.0!=plant.id
             ||original_scene_asset(world,scene,&plant.path)?!=plant.scene_asset
-            ||world.get::<ChildOf>(node.entity)?.parent()!=plant.ground||!named(world,node.entity,plant.rig.node())
-            ||!named(world,plant.ground,"Ground")||world.get::<Transform>(node.entity)!=Some(&node.last)
-            ||world.get::<Visibility>(node.entity).copied()!=node.last_visibility||!valid_local(proposed)
+            ||world.get::<ChildOf>(entity)?.parent()!=plant.ground||!named(world,entity,plant.rig.node())
+            ||!named(world,plant.ground,"Ground")||world.get::<Transform>(entity)!=Some(&last)
+            ||world.get::<Visibility>(entity).copied()!=last_visibility||!valid_local(proposed)
             ||(current&&(world.get::<DecorCurrentLod>(plant.root)?.0!=plant.lod
-                ||!visibly_current(world,scene)||!visibly_current(world,plant.root)||!visibly_current(world,node.entity)))
+                ||!visibly_current(world,scene)||!visibly_current(world,plant.root)||!visibly_current(world,entity)))
         {return None;}
         if matches!(plant.rig,PlantRig::Legacy(_))&&
-            (children(world,plant.ground)!=vec![node.entity]
+            (!children_match(world,plant.ground,&[entity])
             ||world.get::<Transform>(plant.ground)!=Some(&Transform::IDENTITY)){return None;}
         let root_parent=*world.get::<GlobalTransform>(plant.ground)?;
-        let mut old=BTreeMap::<Entity,GlobalTransform>::new();
-        let mut new=BTreeMap::<Entity,GlobalTransform>::new();
-        let mut out=Vec::with_capacity(plant.parts.len());
+        plant.poses.clear();
+        let unchanged=proposed==last;
         for part in &plant.parts{
             let local=*world.get::<Transform>(part.entity)?;
-            let is_root=part.entity==node.entity;
-            if world.get::<ChildOf>(part.entity)?.parent()!=part.parent||children(world,part.entity)!=part.children
+            let is_root=part.entity==entity;
+            if world.get::<ChildOf>(part.entity)?.parent()!=part.parent||!children_match(world,part.entity,&part.children)
                 ||world.get::<SceneContactTag>(part.entity).copied()!=part.tag||!valid_local(local)
                 ||(!is_root&&local!=part.local)
                 ||world.get::<Mesh3d>(part.entity).map(|m|m.0.id())!=part.mesh
                 ||part.mesh.is_some_and(|id|original_leaf_mesh(world,part.entity,&plant.path,plant.rig,plant.lod)!=Some(id)){return None;}
-            let (before,after)=if is_root{(root_parent,root_parent)}
-                else{(*old.get(&part.parent)?,*new.get(&part.parent)?)};
-            let before=before.mul_transform(local);
-            let after=after.mul_transform(if is_root{proposed}else{local});
+            let parent=if is_root{(root_parent,root_parent)}
+                else{*plant.poses.get(part.parent_index?)?};
+            let (before,after)=branch_pose_pair(parent,local,if is_root{proposed}else{local},unchanged);
             if !same_global(*world.get::<GlobalTransform>(part.entity)?,before)||!after.affine().is_finite(){return None;}
-            old.insert(part.entity,before);new.insert(part.entity,after);out.push((part.entity,after));
+            plant.poses.push((before,after));
         }
-        (!out.is_empty()).then_some(out)
+        (!plant.poses.is_empty()).then_some(())
     })();
-    let Some(rows)=prepared else{return false;};
-    world.get_mut::<Transform>(node.entity).unwrap().set_if_neq(proposed);
-    for (entity,global) in rows{
-        world.get_mut::<GlobalTransform>(entity).unwrap().set_if_neq(global);
+    if prepared.is_none(){return false;}
+    // All original witnesses are checked every call, even at a held rest pose.
+    // Publish only after the complete branch preflight, preserving contact
+    // agreement. Exact-equal components need no mutable access at all.
+    if proposed!=last { world.get_mut::<Transform>(entity).unwrap().set_if_neq(proposed); }
+    for (part,(_,global)) in plant.parts.iter().zip(&plant.poses) {
+        if world.get::<GlobalTransform>(part.entity)!=Some(global) {
+            world.get_mut::<GlobalTransform>(part.entity).unwrap().set_if_neq(*global);
+        }
     }
     true
 }
@@ -741,7 +789,7 @@ fn nearest<T>(rows: &mut Vec<T>, item: T, cap: usize, key: impl Fn(&T) -> (f64, 
 
 impl GlobalLivingNature {
     pub fn new(seed: u64) -> Self {
-        Self { seed, bindings: BTreeMap::new() }
+        Self { seed, bindings: BTreeMap::new(), animation_scan:AnimationScan::default() }
     }
 
     pub fn clear(&mut self, world: &mut World) {
@@ -796,13 +844,13 @@ impl GlobalLivingNature {
                 _ => continue,
             };
             let distance = position.distance(input.observer_body);
-            let Some(p) = decor.presence(id) else { continue };
-            let Some(scene) = scene_is_current(world, id, p) else { continue };
             match &resident.anchor {
                 DecorAnchor::Vegetation(v) => {
                     let Some((tree, flexibility)) = flexible_kind(v) else { continue };
                     let range = if tree { 38. } else { 23. };
                     if distance >= range { continue; }
+                    let Some(p) = decor.presence(id) else { continue };
+                    let Some(scene) = scene_is_current(world, id, p) else { continue };
                     stats.plants_considered += 1;
                     if tree {nearby_trees+=1;}
                     if frost.frost_at(v.direction) != Some(0)
@@ -814,6 +862,8 @@ impl GlobalLivingNature {
                     nearest(&mut plants, (distance, id, scene, v, tree, flexibility, range), plant_cap+1, |p| (p.0,p.1));
                 }
                 DecorAnchor::Building(b) if distance < 46. => {
+                    let Some(p) = decor.presence(id) else { continue };
+                    let Some(scene) = scene_is_current(world, id, p) else { continue };
                     stats.buildings_considered += 1;
                     nearest(&mut buildings, (distance, id, scene, b), building_cap+1, |b| (b.0,b.1));
                 }
@@ -827,8 +877,9 @@ impl GlobalLivingNature {
         plants.truncate(plant_cap);
         buildings.truncate(building_cap);
         let wanted = plants.iter().map(|p| (p.1,p.2)).chain(buildings.iter().map(|b| (b.1,b.2))).collect::<BTreeMap<_,_>>();
+        let animation_scan=&mut self.animation_scan;
         let stale = self.bindings.iter().filter(|(id,b)| wanted.get(id) != Some(&b.scene)
-            || descendants(world,b.scene).is_none_or(|nodes| has_animation(world,&nodes)))
+            || animation_scan.invalid_or_animated(world,b.scene))
             .map(|(id,_)| *id).collect::<Vec<_>>();
         for id in stale {
             restore_binding(world,self.bindings.remove(&id).unwrap());
@@ -845,13 +896,15 @@ impl GlobalLivingNature {
             let mut failed = false;
             let mut released_crown=None;
             let mut bird_branch=None;
-            let sample = sample_plant(self.seed,anchor.id,anchor.ground_position,anchor.direction,frost,&input);
+            // The ground frost was already checked during admission and this
+            // loop only consumes wind, not sample_plant's extra pigment data.
+            let wind_sample = wind_at_validated(self.seed,anchor.ground_position,&input);
             // Fade before the common distance/admission cut, so changing the
             // nearby observer never removes a fully-tilted distant plant.
             let fade = smooth((range-distance)/6.).min(smooth((plant_cut-distance)/3.));
             for node in &mut self.bindings.get_mut(&id).unwrap().nodes {
                 let Motion::Plant { tree, flexibility } = node.motion else { continue };
-                let mut wind = sample.wind_body_mps;
+                let mut wind = wind_sample;
                 if !tree {
                     for &contact in input.contacts_body {
                         let away = anchor.ground_position - contact;
@@ -949,7 +1002,7 @@ impl GlobalLivingNature {
                 let mut transform=node.rest;
                 let mut visibility=Some(Visibility::Hidden);
                 if eligible {
-                    let wind=wind_at(self.seed,chimney,&input);
+                    let wind=wind_at_validated(self.seed,chimney,&input);
                     let Some((local,_))=local_axes(world,node,input.frame,wind) else { failed=true;break };
                     let offset=phase(self.seed,building.id.seed ^ (u64::from(building.id.village.0)<<8) ^ u64::from(building.id.slot))/TAU;
                     let age=(input.visual_time_s/4.0+f64::from(index)/4.0+offset).rem_euclid(1.);
@@ -968,5 +1021,70 @@ impl GlobalLivingNature {
             }else{stats.active_smoke_nodes+=active_nodes;}
         }
         Ok(stats)
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+
+    #[test]
+    fn reusable_animation_scan_matches_complete_previous_traversal() {
+        let mut world=World::new();
+        let root=world.spawn_empty().id();
+        let child=world.spawn(ChildOf(root)).id();
+        world.spawn(ChildOf(child));
+        let mut scratch=AnimationScan::default();
+        let previous=|world:&World,root|descendants(world,root).is_none_or(|nodes|has_animation(world,&nodes));
+        assert_eq!(scratch.invalid_or_animated(&world,root),previous(&world,root));
+        assert!(!scratch.invalid_or_animated(&world,root));
+        let mut player=AnimationPlayer::default();
+        player.play(bevy::animation::graph::AnimationNodeIndex::new(0));
+        world.entity_mut(child).insert(player);
+        assert!(scratch.invalid_or_animated(&world,root));
+        assert_eq!(scratch.invalid_or_animated(&world,root),previous(&world,root));
+        world.entity_mut(child).remove::<AnimationPlayer>();
+        assert!(!scratch.invalid_or_animated(&world,root));
+        assert!(scratch.invalid_or_animated(&world,Entity::PLACEHOLDER));
+        assert_eq!(scratch.invalid_or_animated(&world,root),previous(&world,root));
+        for _ in 0..MAX_NODES { world.spawn(ChildOf(root)); }
+        assert!(scratch.invalid_or_animated(&world,root));
+        assert_eq!(scratch.invalid_or_animated(&world,root),previous(&world,root));
+    }
+
+    #[test]
+    fn ordered_children_comparison_borrows_identical_live_relationships() {
+        let mut world=World::new();
+        let parent=world.spawn_empty().id();
+        let a=world.spawn(ChildOf(parent)).id();
+        let b=world.spawn(ChildOf(parent)).id();
+        let actual=children(&world,parent);
+        assert!(children_match(&world,parent,&actual));
+        let mut swapped=actual.clone(); swapped.reverse();
+        assert!(!children_match(&world,parent,&swapped));
+        assert!(!children_match(&world,parent,&[a]));
+        assert!(children_match(&world,b,&[]));
+    }
+
+    #[test]
+    fn dense_parent_pose_pairs_are_bit_identical_for_motion_and_held_pose() {
+        let root=GlobalTransform::from(Transform::from_xyz(3.,2.,-5.).with_scale(Vec3::splat(1.2)));
+        let rest=Transform::from_rotation(Quat::from_rotation_y(0.31));
+        let bent=Transform::from_rotation(Quat::from_rotation_x(0.02)*rest.rotation);
+        let local=[rest,Transform::from_xyz(0.3,1.4,-0.5),Transform::from_xyz(-0.2,0.3,1.),Transform::from_xyz(0.1,-0.1,0.3)];
+        let parent_indices=[None,Some(0usize),Some(0),Some(2)];
+        for proposed in [rest,bent] {
+            let mut dense=Vec::new();
+            let mut old=BTreeMap::new(); let mut new=BTreeMap::new();
+            for i in 0..local.len() {
+                let parent=parent_indices[i].map(|p|dense[p]).unwrap_or((root,root));
+                let next=if i==0{proposed}else{local[i]};
+                let pair=branch_pose_pair(parent,local[i],next,proposed==rest);
+                let expected_old=parent_indices[i].map(|p|old[&p]).unwrap_or(root).mul_transform(local[i]);
+                let expected_new=parent_indices[i].map(|p|new[&p]).unwrap_or(root).mul_transform(next);
+                assert_eq!(pair,(expected_old,expected_new));
+                old.insert(i,expected_old);new.insert(i,expected_new);dense.push(pair);
+            }
+        }
     }
 }
