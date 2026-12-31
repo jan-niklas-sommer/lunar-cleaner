@@ -2125,16 +2125,6 @@
       "updated": "2026-12-31T12:08:32+00:00"
     },
     {
-      "task": "E343-DOT-RUNTIME-AUDIT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E343-runtime-audit-doti.md"
-      ],
-      "note": "Independent static UI/streaming/runtime audit for further real hotspots, no overlapping native source edits",
-      "updated": "2026-12-31T12:13:35+00:00"
-    },
-    {
       "task": "E342-DOT-ASSET-BANK",
       "slot": 6,
       "state": "working",
@@ -2144,6 +2134,17 @@
       ],
       "note": "Original-source canonical frost asset bank and classification adapter, no model changes or competing core registry",
       "updated": "2026-12-31T12:15:02+00:00"
+    },
+    {
+      "task": "E343-DOT-RUNTIME-AUDIT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E343-runtime-audit-doti.md",
+        "src/forest_planet/streaming.rs"
+      ],
+      "note": "Extends existing runtime audit with exact stationary settled StreamingState logical cache; no skipping render/mesh/queue/reconciliation and no Core collision or native file edits",
+      "updated": "2026-12-31T12:16:04+00:00"
     }
   ],
   "acks": [
@@ -2208,5 +2209,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:15:03+00:00"
+  "reported_at": "2026-12-31T12:16:04+00:00"
 }
