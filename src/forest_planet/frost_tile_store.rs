@@ -62,6 +62,16 @@ pub(super) enum TileStore {
 // A borrowed immutable logical state, not another stored per-tile marker.
 static CLEAR: FrostTileState = FrostTileState::Clear;
 
+impl CompactTiles {
+    // A validated Morton code is already available during delta merge. A
+    // known mixed leaf cannot appear in the disjoint clear index.
+    fn is_clear_code(&self, face: FrostFace, code: u64) -> bool {
+        self.clear.run_count() != 0 && self.clear.covers_run(ClearRun {
+            face, start_morton: code, end_morton_exclusive: code + 1,
+        }) == Some(true)
+    }
+}
+
 impl TileStore {
     pub(super) fn legacy() -> Self {
         Self::Legacy(BTreeMap::new())
@@ -186,11 +196,12 @@ impl TileStore {
         &mut self,
         key: FrostTileKey,
     ) -> Result<FrostTileSnapshot, &'static str> {
-        if matches!(self.get(&key), Some(FrostTileState::Mixed(v)) if v.iter().all(|&f| f==0)) {
+        let state = self.get(&key).ok_or("changed tile missing from actual store")?;
+        if matches!(state, FrostTileState::Mixed(v) if v.iter().all(|&f| f==0)) {
             self.insert_clear(key)?;
+            return Ok(FrostTileSnapshot { key, state: FrostTileState::Clear });
         }
-        let state = self.get(&key).ok_or("changed tile missing from actual store")?.clone();
-        Ok(FrostTileSnapshot { key, state })
+        Ok(FrostTileSnapshot { key, state: state.clone() })
     }
 
     /// Caller must first validate the entire incoming unchanged leaf delta,
@@ -214,18 +225,46 @@ impl TileStore {
             }
             Self::Compact(c) => {
                 let code = c.clear.code_for(t.key).expect("validated compact tile");
-                if c.clear.contains(t.key) == Some(true) {
+                let key = (t.key.face, code);
+                let existing = c.mixed.get(&key);
+                if existing.is_none() && c.is_clear_code(t.key.face, code) {
                     return;
                 }
-                let key = (t.key.face, code);
                 let became_clear = match &t.state {
                     Clear => true,
-                    Mixed(next) => {
-                        let state=c.mixed.get_or_insert_with(key,||Arc::new(Mixed(next.clone())));
-                        let Mixed(old)=Arc::make_mut(state) else{unreachable!("mixed-only index")};
-                        for (a, b) in old.iter_mut().zip(next) { *a = (*a).min(*b); }
-                        old.iter().all(|&f|f==0)
-                    }
+                    Mixed(next) => match existing {
+                        None => {
+                            // New canonical leaf: it is already the minimum against
+                            // pristine frost. Do not copy and then min it with itself.
+                            if next.iter().all(|&f| f == 0) {
+                                true
+                            } else {
+                                c.mixed.insert(key, Arc::new(Mixed(next.clone())));
+                                false
+                            }
+                        }
+                        Some(state) => {
+                            let Mixed(old) = state.as_ref() else { unreachable!("mixed-only index") };
+                            // Replay / older authoritative packets must not detach
+                            // the pinned root, bucket, or scalar Arc on a no-op.
+                            match old.iter().zip(next).position(|(a, b)| b < a) {
+                                None => {
+                                    // Keep zero canonicalization even if a caller
+                                    // has not yet finished a transient local edit.
+                                    if old.iter().any(|&f| f != 0) { return; }
+                                    true
+                                }
+                                Some(first) => {
+                                    let state = c.mixed.get_or_insert_with(key, || unreachable!("existing mixed tile"));
+                                    let Mixed(old) = Arc::make_mut(state) else { unreachable!("mixed-only index") };
+                                    for (a, b) in old[first..].iter_mut().zip(&next[first..]) {
+                                        *a = (*a).min(*b);
+                                    }
+                                    old.iter().all(|&f| f == 0)
+                                }
+                            }
+                        }
+                    },
                 };
                 if became_clear {
                     c.clear.insert_tile(t.key).expect("validated compact tile");
@@ -442,5 +481,105 @@ impl TileStore {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+
+    fn key(face: FrostFace, x: u32, y: u32) -> FrostTileKey {
+        FrostTileKey { face, x, y }
+    }
+
+    fn mixed(key: FrostTileKey, value: u8) -> FrostTileSnapshot {
+        let mut bytes = vec![FULL_FROST; 256];
+        bytes[0] = value;
+        FrostTileSnapshot { key, state: FrostTileState::Mixed(bytes) }
+    }
+
+    #[test]
+    fn duplicate_and_old_mixed_replay_keeps_pinned_root_and_leaves_shared() {
+        // 2048 leaves in one occupied wide-Morton shard. In the previous path
+        // merely replaying a pinned cut detached that root/shard and all 2048
+        // scalar leaves (524,288 bytes), despite not changing a single cell.
+        let mut live = TileStore::compact(65_536, 16).unwrap();
+        for x in 0..32 {
+            for y in 0..64 {
+                live.merge_validated_tile(&mixed(key(FrostFace::PosX, x, y), 100));
+            }
+        }
+        let pinned = live.clone();
+        let TileStore::Compact(before) = &pinned else { unreachable!() };
+        for (k, _) in pinned.mixed_rows().unwrap() {
+            live.merge_validated_tile(&mixed(k, 100));
+            live.merge_validated_tile(&mixed(k, 101));
+        }
+        let TileStore::Compact(after) = &live else { unreachable!() };
+        assert_eq!(live.compact_storage(), pinned.compact_storage());
+        assert_eq!(live.allocated_mixed_bytes(), 2048 * 256);
+        assert!(after.mixed.shares_root(&before.mixed));
+        assert!(before.mixed.iter().all(|(k, v)| Arc::ptr_eq(v, after.mixed.get(k).unwrap())));
+        live.validate_compact_successor(&pinned).unwrap();
+        pinned.validate_compact_successor(&live).unwrap();
+
+        let changed = key(FrostFace::PosX, 15, 15);
+        live.merge_validated_tile(&mixed(changed, 99));
+        let TileStore::Compact(after) = &live else { unreachable!() };
+        assert!(!after.mixed.shares_root(&before.mixed));
+        let changed_key = (changed.face, before.clear.code_for(changed).unwrap());
+        assert!(!Arc::ptr_eq(before.mixed.get(&changed_key).unwrap(), after.mixed.get(&changed_key).unwrap()));
+        assert!(before.mixed.iter().filter(|(k, _)| **k != changed_key)
+            .all(|(k, v)| Arc::ptr_eq(v, after.mixed.get(k).unwrap())));
+        assert_eq!(pinned.get(&changed), Some(&mixed(changed, 100).state));
+        assert_eq!(live.get(&changed), Some(&mixed(changed, 99).state));
+        pinned.validate_compact_successor(&live).unwrap();
+        assert!(live.validate_compact_successor(&pinned).is_err());
+    }
+
+    #[test]
+    fn compact_lookup_merge_and_promotion_match_legacy_exactly() {
+        // Include the last wide Morton key: exclusive endpoint is 2^32, not
+        // u32::MAX. No clear hit may alias the next face or invalid raster.
+        let mut compact = TileStore::compact(65_536, 16).unwrap();
+        let mut legacy = TileStore::legacy();
+        let mixed_key = key(FrostFace::NegX, 1, 0);
+        let upper = key(FrostFace::PosX, 65_535, 65_535);
+        let distinct = key(FrostFace::NegX, 65_535, 65_535);
+        let pristine = key(FrostFace::NegX, 0, 0);
+        let invalid = key(FrostFace::PosX, 65_536, 0);
+        let clear = FrostTileSnapshot { key: upper, state: FrostTileState::Clear };
+        let mut first = vec![0; 256]; first[255] = 100;
+        let mut second = vec![255; 256]; second[255] = 0;
+        let row_a = FrostTileSnapshot { key: mixed_key, state: FrostTileState::Mixed(first) };
+        let row_b = FrostTileSnapshot { key: mixed_key, state: FrostTileState::Mixed(second) };
+        let rows = [mixed(distinct, 1), clear, row_a, mixed(mixed_key, 120), row_b, mixed(mixed_key, 100)];
+        for row in &rows {
+            compact.merge_validated_tile(row); legacy.merge_validated_tile(row);
+            for k in [mixed_key, upper, distinct, pristine, invalid] {
+                assert_eq!(compact.get(&k), legacy.get(&k));
+                assert_eq!(compact.contains_key(&k), legacy.contains_key(&k));
+            }
+        }
+        assert_eq!(compact.get(&mixed_key), Some(&FrostTileState::Clear));
+        assert!(compact.mixed_or_insert(mixed_key, 256).is_err());
+        assert!(compact.mixed_or_insert(invalid, 256).is_err());
+        assert!(compact.mixed_or_insert(pristine, 4).is_err());
+        for store in [&mut compact, &mut legacy] {
+            store.mixed_or_insert(pristine, 256).unwrap()[255] = 42;
+            assert_eq!(store.canonicalize_changed(pristine).unwrap().state,
+                FrostTileState::Mixed({ let mut v = vec![FULL_FROST; 256]; v[255] = 42; v }));
+            store.mixed_or_insert(pristine, 256).unwrap().fill(0);
+            assert_eq!(store.canonicalize_changed(pristine).unwrap().state, FrostTileState::Clear);
+        }
+        assert_eq!(compact.len(), legacy.len());
+        assert_eq!(compact.allocated_mixed_bytes(), legacy.allocated_mixed_bytes());
+        let limits = CompactFrostLimits { clear_runs: 3, mixed_tiles: 1, mixed_bytes: 256 };
+        let snapshot = compact.compact_snapshot(6250., 1_048_576, limits).unwrap();
+        let restored = TileStore::restore_compact(snapshot.clone(), limits).unwrap();
+        assert_eq!(snapshot, restored.compact_snapshot(6250., 1_048_576, limits).unwrap());
+        for k in [mixed_key, upper, distinct, pristine, invalid] {
+            assert_eq!(compact.get(&k), restored.get(&k));
+        }
     }
 }

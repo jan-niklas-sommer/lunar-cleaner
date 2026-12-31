@@ -323,6 +323,34 @@ mod tests{
         assert!(read_paged_frost(Cursor::new(bytes),wrong,6250.,1_048_576).is_err());
     }
     #[test]
+    fn no_op_replica_replay_preserves_exact_paged_bytes_and_pinned_cut(){
+        use super::super::{FrostTileSnapshot,FrostTileState};
+        let mut builder=PagedFrostBuilder::new(6250.,1_048_576).unwrap();
+        builder.append_clear(ClearRun{face:FrostFace::PosX,start_morton:(1u64<<32)-4,end_morton_exclusive:1u64<<32}).unwrap();
+        let key=FrostTileKey{face:FrostFace::NegX,x:0,y:0};
+        let mut values=vec![FULL_FROST;256];values[128]=100;
+        builder.append_mixed(key,values.clone()).unwrap();
+        let counts=builder.storage();let mut live=builder.finish(counts).unwrap();
+        let pinned=live.pin_compact_cut().unwrap();
+        let mut before=Vec::new();write_paged_frost(&mut before,&pinned,binding()).unwrap();
+        for value in [100,101,200]{
+            values[128]=value;
+            live.tiles.merge_validated_tile(&FrostTileSnapshot{key,state:FrostTileState::Mixed(values.clone())});
+        }
+        let mut replayed=Vec::new();write_paged_frost(&mut replayed,&live,binding()).unwrap();
+        assert_eq!(before,replayed);
+        verify_paged_frost_against(Cursor::new(&replayed),binding(),&pinned).unwrap();
+        values[128]=99;
+        live.tiles.merge_validated_tile(&FrostTileSnapshot{key,state:FrostTileState::Mixed(values)});
+        let mut changed=Vec::new();write_paged_frost(&mut changed,&live,binding()).unwrap();
+        assert_ne!(before,changed);
+        verify_paged_frost_against(Cursor::new(&before),binding(),&pinned).unwrap();
+        assert!(verify_paged_frost_against(Cursor::new(&before),binding(),&live).is_err());
+        let restored=read_paged_frost(Cursor::new(changed),binding(),6250.,1_048_576).unwrap();
+        live.validate_compact_successor(&restored).unwrap();restored.validate_compact_successor(&live).unwrap();
+    }
+
+    #[test]
     fn rejected_append_can_never_be_finished(){
         let mut b=PagedFrostBuilder::new(1000.,131_072).unwrap();
         let row=ClearRun{face:FrostFace::PosX,start_morton:0,end_morton_exclusive:1};
