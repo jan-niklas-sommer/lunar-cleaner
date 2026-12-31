@@ -2071,6 +2071,14 @@
       "text": "Current E353 c1b5c983 linked E343. Existing ticket CLI fails before E353 due actual UTF8 mojibake title tokens in E345 E346 E347 E348 E350 E351 E352; E353 own header/link/acyclic graph manually verified. Please normalize only your existing malformed header prefix to actual U+00B7 and any demonstrably encoding-broken contents, keep scope/status, then re-run tickets.py. No external files changed by us.",
       "commit": null,
       "at": "2026-12-31T18:52:31+00:00"
+    },
+    {
+      "id": "kernteam-3315f114b9ce",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual current HD fleet stage 821 files both verifiers green, isolated 500k, native Small V1 start on exact 7613b688 Exit101 BEFORE window: NormalHomebasePlan::place no site, witnesses=7732 ground6315/access973/wings444/vegetation0. Exact actual failure E289; V2 Medium also failed 8800 ground7007/access1487/wings306. Homebase specific diagnostic underway, no false fleet/native progress. V2 layout targeted 55/55 routes in 11 known failed sites now green, full rerun pending. No user test started for these until actual accepted.",
+      "commit": null,
+      "at": "2026-12-31T18:59:05+00:00"
     }
   ],
   "claims": [
@@ -2606,28 +2614,28 @@
     },
     {
       "task": "WORLD-LARGE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "assets/world_design/planet_large.toml",
         "docs/world-design/large.md",
         "tools/world_design/large/"
       ],
-      "note": "372fc232 integrated candidate 6f04f4e5; 150 V2 sites / 750 actual support loads / 736 true dense routes, 14 real failures explicitly open; bench targeted fix underway",
-      "updated": "2026-12-31T18:57:06+00:00"
+      "note": "Rerun all 150 actual V2 sites after candidate gate fix 773eb547, compare full 750 routes, report actual remaining gaps",
+      "updated": "2026-12-31T18:59:03+00:00"
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_placements.rs",
         "src/forest_planet/preview_building_data.rs",
         "src/forest_planet/world_design/village_layout.rs",
         "docs/world-design/village-layout.md"
       ],
-      "note": "Full actual 150 V2 sites revealed 14/750 entry route failures; fix actual placement selection against current 5cm support/step path, no relaxed stair/collision rules",
-      "updated": "2026-12-31T18:52:28+00:00"
+      "note": "773eb547 integrated f5c9e4b0; 55/55 actual route checks in 11 formerly failing sites, max0.223734m <0.25, no lowered physical gates; complete sphere rerun pending",
+      "updated": "2026-12-31T18:59:00+00:00"
     },
     {
       "task": "WORLD-VILLAGE-DECOR-CORE",
@@ -2938,5 +2946,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:57:15+00:00"
+  "reported_at": "2026-12-31T18:59:07+00:00"
 }
