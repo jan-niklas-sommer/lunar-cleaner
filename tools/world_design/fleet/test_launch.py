@@ -70,6 +70,88 @@ class FleetLaunchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
             launch.frozen_env({"FOREST_STATION_NATIVE_AUTOPROOF":"0"},root,slot,"large",True,True,True)
 
+    def test_art_profile_requires_explicit_autoproof_and_inherited_opt_in(self):
+        root=Path("E:/stage");slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        prior=launch.frozen_env({},root,slot,"large",True,True,True)
+        art=launch.frozen_env({},root,slot,"large",True,True,True,True)
+        self.assertEqual(art,{**prior,launch.ART_FLAG:"1"})
+        for flags in [(True,True,False),(True,False,True),(False,True,True)]:
+            with self.assertRaisesRegex(ValueError,"Art stage requires"):
+                launch.frozen_env({},root,slot,"large",*flags,True)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({launch.ART_FLAG:"1"},root,slot,"large",True,True,True)
+        with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
+            launch.frozen_env({launch.ART_FLAG:"0"},root,slot,"large",True,True,True,True)
+
+    def test_art_cli_incompatible_modes_refuse_before_native_or_source_lookup(self):
+        base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-art-stage"]
+        valid=["--station-qa","--generation-v2","--station-autoproof","--budget500k","--wait"]
+        with patch.object(launch,"build_pin") as pin, patch.object(launch.subprocess,"Popen") as popen:
+            for choice in [[],valid+["--station-full-stage"],valid+["--prepare-budget"],valid[:-1]+["--detach"],valid[:-2]+["--wait"]]:
+                self.assertEqual(launch.main(base+choice),1)
+            pin.assert_not_called();popen.assert_not_called()
+
+    def test_art_stage_exact_manifest_provenance_and_payload_closure(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();manifest=root/launch.MANIFEST;manifest.parent.mkdir()
+            glb=root/launch.ART_PATH;glb.parent.mkdir();glb.write_bytes(b"mock pinned winterwald original")
+            balance=root/"balancing.toml";balance.write_bytes(b"mock 500k")
+            marker=root/launch.BUDGET_PROOF;marker.write_bytes(b"mock proof")
+            alias=root/"forest/original.glb";alias.write_bytes(b"mock original alias")
+            row={"path":launch.ART_PATH,"bytes":glb.stat().st_size,"sha256":launch.sha(glb),"git_blob":launch.ART_BLOB}
+            m={"source_commit":launch.ART_STAGE_REV,"nature_profile":"owner-hd-candidate","tree_source_commit":launch.TREE,
+               "generator_profile":"forest-stationary-gas-electric-v1",
+               "native_qa_extension":{"profile":launch.ART_PROFILE,"canonical_base_rows":launch.FULL_ROWS,"canonical_release_approved":False,"added_original_source":launch.ART_SOURCE},
+               "files":{launch.ART_SOURCE:row,"assets/balancing.toml":{"path":"balancing.toml"},
+                        "runtime/alias":{"path":"forest/original.glb","bytes":alias.stat().st_size,"sha256":launch.sha(alias),"source_commit":launch.TREE}}}
+            manifest.write_text(json.dumps(m),encoding="utf-8")
+            with patch.multiple(launch, ART_ROWS=3,ART_SOURCE_ROWS=2,ART_ALIAS_ROWS=1, ART_BYTES=glb.stat().st_size,
+                                ART_MANIFEST_SHA=launch.sha(manifest),ART_BALANCE_SHA=launch.sha(balance),ART_BUDGET_SHA=launch.sha(marker),ART_SHA=launch.sha(glb)):
+                self.assertEqual(launch.preflight_manifest(root,launch.ART_STAGE_REV),m)
+                launch.verify_art_payload(root,m)
+                with self.assertRaisesRegex(ValueError,"needs "+launch.FULL_STAGE_REV):
+                    launch.preflight_manifest(root,launch.FULL_STAGE_REV)
+                extra=root/"extra.txt";extra.write_bytes(b"unverified")
+                with self.assertRaisesRegex(ValueError,"extra files"):
+                    launch.verify_art_payload(root,m)
+                extra.unlink()
+                extra_dir=root/"extra_dir";extra_dir.mkdir()
+                with self.assertRaisesRegex(ValueError,"extra files/directories"):
+                    launch.verify_art_payload(root,m)
+                extra_dir.rmdir()
+                original_alias=alias.read_bytes();alias.write_bytes(b"changed actual payload")
+                with self.assertRaisesRegex(ValueError,"Test stage drift"):
+                    launch.verify_art_payload(root,m)
+                alias.write_bytes(original_alias)
+                original_glb=glb.read_bytes();glb.write_bytes(b"drift")
+                with self.assertRaisesRegex(ValueError,"measured pin mismatch"):
+                    launch.preflight_manifest(root,launch.ART_STAGE_REV)
+                glb.unlink()
+                with self.assertRaisesRegex(ValueError,"Missing or redirected asset"):
+                    launch.preflight_manifest(root,launch.ART_STAGE_REV)
+                glb.write_bytes(original_glb)
+                m["native_qa_extension"]["canonical_release_approved"]=True
+                manifest.write_text(json.dumps(m),encoding="utf-8")
+                with patch.object(launch,"ART_MANIFEST_SHA",launch.sha(manifest)), self.assertRaisesRegex(ValueError,"QA-only extension provenance"):
+                    launch.preflight_manifest(root,launch.ART_STAGE_REV)
+                m["native_qa_extension"]["canonical_release_approved"]=False
+                row["git_blob"]="a"*40
+                manifest.write_text(json.dumps(m),encoding="utf-8")
+                with patch.object(launch,"ART_MANIFEST_SHA",launch.sha(manifest)), self.assertRaisesRegex(ValueError,"Winterwald Git source row"):
+                    launch.preflight_manifest(root,launch.ART_STAGE_REV)
+
+    def test_art_stage_immutable_git_rows_are_not_fabricated(self):
+        row={"git_blob":launch.ART_BLOB}
+        manifest={"source_commit":launch.ART_STAGE_REV,"files":{launch.ART_SOURCE:row,
+                    "runtime/alias":{"git_blob":"b"*40,"source_commit":launch.TREE,"source_path":"assets/old.glb"}}}
+        trees={launch.ART_STAGE_REV:f"100644 blob {launch.ART_BLOB}\t{launch.ART_SOURCE}\0".encode(),
+               launch.TREE:f"100644 blob {'b'*40}\tassets/old.glb\0".encode()}
+        with patch.object(launch,"git",side_effect=lambda _repo,*args:trees[args[-1]]),patch.object(launch,"ART_SOURCE_ROWS",1),patch.object(launch,"ART_ALIAS_ROWS",1):
+            self.assertEqual(launch.v2_stage_compatibility(Path("E:/repo"),launch.ART_STAGE_REV,manifest),1)
+            row["git_blob"]="c"*40
+            with self.assertRaisesRegex(ValueError,"differs from verified runtime asset"):
+                launch.v2_stage_compatibility(Path("E:/repo"),launch.ART_STAGE_REV,manifest)
+
     def test_v2_rejects_protected_inherited_roles_network_and_slots(self):
         root, slot = Path("E:/stage"), Path("C:/private/v2") / launch.V2_SLOT_NAME
         for key,value in (("Forest_Book_Paged_Solo_Slot","old"), (launch.V2_SLOT_KEY,"wrong"),
