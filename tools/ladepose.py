@@ -34,16 +34,25 @@ def pose(doc, read):
         sampler = clip['samplers'][channel['sampler']]
         nodes[target['node']][target['path']] = read(sampler['output'])[0]
 
+    return skinner(nodes,doc,read,{})
+
+
+def skinner(nodes,doc,read,overrides):
+    """Apply each mesh's own joint palette, with optional world-space bone poses."""
     parent = {child: i for i, n in enumerate(nodes) for child in n.get('children', [])}
 
     @cache
     def world(i):
+        if i in overrides:
+            return overrides[i]
         local = _local(nodes[i])
         return _compose(world(parent[i]), local) if i in parent else local
 
-    skin, = doc['skins']
-    # glTF stores inverse bind matrices by column.
-    palette = [_compose(world(joint), tuple(ibm[i::4] for i in range(4)))
+    @cache
+    def palette(index):
+        skin = doc['skins'][index]
+        # glTF stores inverse bind matrices by column.
+        return [_compose(world(joint), tuple(ibm[i::4] for i in range(4)))
                for joint, ibm in zip(skin['joints'], read(skin['inverseBindMatrices']), strict=True)]
     accessor = cache(read)
 
@@ -55,7 +64,7 @@ def pose(doc, read):
         position = [0., 0., 0.]
         for joint, weight in zip(joints, weights):
             if weight:
-                for axis, coord in enumerate(_point(palette[int(joint)], xyz)):
+                for axis, coord in enumerate(_point(palette(nodes[node_index]['skin'])[int(joint)], xyz)):
                     position[axis] += weight * coord
         return tuple(position)
 
