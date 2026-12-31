@@ -44,9 +44,13 @@ impl ForestLayout {
             // A candidate is rejected only when its angular cap (minor arc +
             // half width + caller margin) cannot meet the chunk's sphere cap.
             // Compare Euclidean chords, so no cube-face charts or pole cases.
-            for (index, (road, &(r, half_arc))) in
-                self.roads.iter().zip(&self.road_caps).enumerate()
-            {
+            // The immutable layout index already encloses each road's full
+            // intrinsic influence cap. Add this query's angular margin and
+            // retain the previous exact candidate filter below. Exceptional
+            // domains still fall back to the full ordered source list.
+            for index in self.road_candidates(c, angular_radius + extra_m / self.radius_m) {
+                let road = &self.roads[index];
+                let (r, half_arc) = self.road_caps[index];
                 let reach = ((road.half_width_m + extra_m) / self.radius_m + half_arc).min(PI);
                 let separation = cap + chord(reach) + PREFILTER_CHORD_PAD;
                 if c.distance_squared(r) > separation * separation {

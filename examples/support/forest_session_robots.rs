@@ -15,7 +15,7 @@ use bevy::{
     camera::primitives::Aabb, gltf::GltfAssetLabel, math::Affine3A, mesh::VertexAttributeValues,
     world_serialization::WorldAsset,
 };
-use global_automation::{MAX_ROUTE_CELLS, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
+use global_automation::{MAX_ROUTE_CELLS, MAX_AREA_MISSION_CAPS, area_mission_request, split_area_mission_request, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
 use global_session_bridge::{ExternalGroundCause,ExternalGroundRead,TopologyMutationTarget,MutationProgress};
 use global_extended_owner::{HdCombinedGuestTerms,GuestHdCombinedTopologyRead,GuestHdCombinedDynamicRead};
 use crate::transport::{CombinedDynamicRobotKind,CombinedDynamicRobotActivity,CombinedDynamicRobotRead,
@@ -1262,13 +1262,32 @@ impl<'a> RobotScene<'a>{
             last=next;
         }Some(last)
     }
-    pub(super) fn verify_route(&self,b:&GlobalSessionBridge,id:RobotId,frost:&FrostSurface,cells:&[FrostCell])->bool{
+    pub(super) fn verify_route(&self,b:&GlobalSessionBridge,id:RobotId,frost:&FrostSurface,request:&[FrostCell])->bool{
         if !self.control(b,id)||!b.surface().is_some_and(|actual|std::ptr::eq(actual,frost))
-            ||!(2..=MAX_ROUTE_CELLS.min(100)).contains(&cells.len()){return false;}
+            ||!(2..=MAX_ROUTE_CELLS).contains(&request.len()){return false;}
         let p=match self.positions.borrow().get(&id).copied(){Some(p)=>p,None=>return false};
+        let mission=match split_area_mission_request(request){Ok(m)=>m,Err(_)=>return false};
+        // Every NEW selected compact original-track route must use V1;
+        // unmarked saved legacy jobs are not retroactively converted.
+        let selected=p.shape.tracks.is_some()&&frost.is_compact();
+        if selected!=mission.is_some(){return false;}
+        let cells=mission.map_or(request,|(route,_)|route);
+        if !(2..=MAX_ROUTE_CELLS.min(100)).contains(&cells.len()){return false;}
         let mut dirs=Vec::with_capacity(cells.len());
         for c in cells{let Some(d)=frost.cell_direction(*c) else{return false;};dirs.push(d);}
-        if !cells.iter().any(|c|frost.frost_cell(*c).is_some_and(|v|v>0)){return false;}
+        if let Some((_,centres))=mission{
+            // Recompute the immutable original heater work area at the
+            // actual authoritative admission, rather than trusting UI data.
+            if original_mission_centres(self.world,p.kind,p.shape,cells,frost).as_deref()!=Some(centres){return false;}
+            // Exactly the same immutable Station reservation condition used
+            // on capture and detached restore of new mission target centres.
+            if let Some(plan)=self.station_plan{
+                let Some(view)=self.world.get_resource::<WorldView>()else{return false;};
+                for &c in centres{let Some(dir)=frost.cell_direction(c)else{return false;};
+                    let Some(ground)=earth(view,dir)else{return false;};if plan.blocks_unrelated(ground,0.05){return false;}
+                }
+            }
+        }else if !cells.iter().any(|c|frost.frost_cell(*c).is_some_and(|v|v>0)){return false;}
         if p.shape.tracks.is_some(){
             let Some(mut pose)=self.selected_segment(id,p,dirs[0],frost)else{return false;};
             for i in 0..dirs.len(){
@@ -1296,8 +1315,14 @@ impl<'a> RobotScene<'a>{
             let c=frost.cell_at(d).ok_or("actual waypoint outside frost map")?;
             if unique.insert(c){cells.push(c);}
         }}
-        if !self.verify_route(b,id,frost,&cells){return Err("robot sweep blocked, already clear or outside actual streamed yard".into());}
-        Ok(cells)
+        let p=self.positions.borrow().get(&id).copied().ok_or("actual paid robot pose unavailable")?;
+        let request=if p.shape.tracks.is_some()&&frost.is_compact(){
+            let centres=original_mission_centres(self.world,p.kind,p.shape,&cells,frost)
+                .ok_or("actual original heater sweep cannot define a bounded area mission")?;
+            area_mission_request(&cells,&centres)?
+        }else{cells};
+        if !self.verify_route(b,id,frost,&request){return Err("robot sweep blocked, invalid original area or outside actual streamed yard".into());}
+        Ok(request)
     }
     pub(super) fn permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
         if !self.bound(b)||self.frame!=Some(tick)||b.extended_active_frame().is_none_or(|f|f.frame!=tick||f.simulated_dt_s.to_bits()!=dt.to_bits()){
@@ -1437,6 +1462,48 @@ impl<'a> RobotScene<'a>{
         }Ok(())
     }
 }
+/// Immutable AreaMissionV1 geometry from the ORIGINAL selected track source.
+/// For every cyclic waypoint leg, sample the same quarter-metre maximum
+/// physical sweep as actual traversal. The selected original contact plane
+/// is solved against real bare terrain (no transient snow poses); the real
+/// authored Effect anchor's radial ray must reach that actual earth. Convert
+/// its hit to the canonical FrostCell centre. This is a target region, NOT
+/// proof of current heat/contact or a receipt. Actual live traversal still
+/// needs all support, occupancy, supply and ray-occlusion witnesses.
+/// Cold reconstruction is identical on save/restore even after melting.
+fn original_mission_centres(world:&World,kind:RobotKind,model:Shape,route:&[FrostCell],frost:&FrostSurface)->Option<Vec<FrostCell>>{
+    if !(2..=100).contains(&route.len())||model.tracks.is_none()||!frost.is_compact(){return None;}
+    let view=world.get_resource::<WorldView>()?;
+    if !robot_frost_matches(&view.terrain,frost){return None;}
+    let dirs=route.iter().map(|&c|frost.cell_direction(c)).collect::<Option<Vec<_>>>()?;
+    let mut seen=BTreeSet::new();let mut centres=Vec::new();let mut sample_count=0usize;
+    for i in 0..dirs.len(){
+        let a=dirs[i];let b=dirs[(i+1)%dirs.len()];let dist=distance_at_radius_m(a,b,frost.radius_m());
+        if !dist.is_finite()||dist<=1e-7||dist>20.{return None;}
+        let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;
+        if n>128{return None;}
+        // Both actual headings at a turn matter: the original heater is
+        // displaced in front of the chassis, not at the waypoint itself.
+        for j in 0..=n{
+            sample_count=sample_count.checked_add(1)?;
+            if sample_count>MAX_AREA_MISSION_CAPS*2{return None;}
+            let dir=a.lerp(b,j as f64/n as f64).try_normalize()?;
+            let ground=earth(view,dir)?;
+            let heading=if j==0{(b-a*a.dot(b)).try_normalize()?}else{(dir*dir.dot(a)-a).try_normalize()?};
+            // Exactly the same original selected physical model; no
+            // second synthetic axis-aligned box or guessed nozzle offset.
+            let p=Position::at(world,kind,ground,model,heading,None,false,false)?;
+            let origin=p.plane?.frame.local_to_body(model.effect.as_dvec3());
+            let radial=origin.try_normalize()?;
+            // With thickness zero this checks genuine dry terrain only;
+            // changing actual scalar frost cannot change the recipe.
+            let hit=global_heat::first_ground_contact_checked(&view.terrain,frost,0.,origin,-radial,p.heat_reach()?,None).ok()??;
+            let c=frost.cell_at(hit.direction)?;
+            if seen.insert(c){centres.push(c);if centres.len()>MAX_AREA_MISSION_CAPS{return None;}}
+        }
+    }
+    (!centres.is_empty()).then_some(centres)
+}
 fn robot_fleet_overlap(fleet:&native_fleet::NativeFleetBodyRead,p:Position)->bool{
     let Some(e)=p.occupied()else{return true;};let low=e.bottom_m;let high=e.top_m;
     let Some(up)=p.ground.try_normalize()else{return true;};
@@ -1474,6 +1541,13 @@ pub(super) fn combined_reservation_clear(world:&World,plan:&NormalHomebasePlan,r
         if id!=r.id||plan.blocks_unrelated(r.ground,radius){return false;}
         if let Some(route)=r.route(){
             if !(2..=100).contains(&route.len()){return false;}
+            if let Some(centres)=r.mission_centres(){
+                if original_mission_centres(world,r.kind,model,route,frost).as_deref()!=Some(centres){return false;}
+                for &c in centres{let Some(dir)=frost.cell_direction(c)else{return false;};
+                    let Some(ground)=earth(view,dir)else{return false;};
+                    if plan.blocks_unrelated(ground,0.05){return false;}
+                }
+            }
             let Some(dirs)=route.iter().map(|c|frost.cell_direction(*c)).collect::<Option<Vec<_>>>()else{return false;};
             for i in 0..dirs.len(){
                 let a=dirs[i];let b=dirs[(i+1)%dirs.len()];let dist=distance_at_radius_m(a,b,frost.radius_m());
@@ -1525,6 +1599,11 @@ pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Ro
         // live swept substep; no pending work survives a snapshot.
         if let Some(route)=r.route(){
             if !(2..=100).contains(&route.len()){return false;}
+            // A V1 mission cannot restore or save with changed/missing
+            // original support/Effect geometry or forged target centres.
+            if let Some(centres)=r.mission_centres(){
+                if original_mission_centres(world,r.kind,m,route,frost).as_deref()!=Some(centres){return false;}
+            }
             let mut last=None;let mut first=None;
             for c in route{
                 let Some(dir)=frost.cell_direction(*c) else{return false;};

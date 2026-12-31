@@ -32,6 +32,70 @@ struct GuestQueuedShop{binding:GuestShopBinding,equipped:GuestEquipment}
 #[derive(Clone,Copy)]
 struct GuestPendingShop{binding:GuestShopBinding,order:EquipmentOrder,from_book:bool}
 
+// A clicked local offer is not an authority operation. Retain the exact
+// immutable offer and a short monotonic admission lifetime until the single
+// canonical dispatch, not a queued RuntimeInput that may be dropped by gates.
+const LOCAL_PURCHASE_WAIT:Duration=Duration::from_secs(8);
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum LocalPurchaseStop{Cancelled,TimedOut,AuthorityLost,OfferChanged}
+impl LocalPurchaseStop{
+    fn notice(self,lang:Language)->&'static str{match self{
+        Self::Cancelled=>lang.text("Kauf vor Ausfuehrung abgebrochen.","Purchase cancelled before dispatch."),
+        Self::TimedOut=>lang.text("Werkbank nicht bereit; Kauf nicht gesendet.","Workbench not ready; purchase not dispatched."),
+        Self::AuthorityLost=>lang.text("Spielwelt nicht verfuegbar; Kauf nicht gesendet.","World unavailable; purchase not dispatched."),
+        Self::OfferChanged=>lang.text("Angebot geaendert; bitte neu waehlen.","Offer changed; select again."),
+    }}
+}
+struct LocalQueuedShop{role:SessionRole,world:Option<replica::WorldIdentity>,index:usize,id:String,price:f64,deadline:Instant}
+impl LocalQueuedShop{
+    fn current_owner(&self,play:&NativeSessionPlay)->bool{
+        matches!(self.role,SessionRole::Solo|SessionRole::Host)&&play.bridge.role()==self.role
+            &&play.bridge.scene_world_identity()==self.world&&!play.fatal_visual&&play.bridge.fault().is_none()
+            &&play.bridge.economy().is_some()
+    }
+    fn current_offer(&self,play:&NativeSessionPlay)->bool{
+        play.bridge.economy().is_some_and(|economy|economy.tools().get(self.index).is_some_and(|tool|
+            tool.id==self.id&&tool.price.to_bits()==self.price.to_bits()&&tool.supported&&economy.catalog_heat_terms(self.index).is_some()
+                &&(economy.is_owned(self.index)||economy.sandbox()||economy.balance()>=tool.price)))
+    }
+    fn stop_reason(&self,now:Instant,shop_visible:bool,owner_valid:bool,offer_valid:bool)->Option<LocalPurchaseStop>{
+        local_unsent_stop(self.deadline,now,shop_visible,owner_valid,offer_valid)
+    }
+    // Do not touch the request on temporary dispatch gating; book_sync owns
+    // the visible rejection. A consumed action has no unsent lifetime left.
+    fn take_ready(slot:&mut Option<Self>,in_flight:&mut bool,now:Instant,scene_ready:bool,owner_valid:bool,offer_valid:bool)->Option<ShopAction>{
+        if *in_flight||!scene_ready||slot.as_ref()?.stop_reason(now,true,owner_valid,offer_valid).is_some(){return None;}
+        let pending=slot.take()?;
+        *in_flight=true;
+        Some(ShopAction::PurchaseAndSelect(pending.index))
+    }
+}
+
+fn local_unsent_stop(deadline:Instant,now:Instant,shop_visible:bool,owner_valid:bool,offer_valid:bool)->Option<LocalPurchaseStop>{
+    if !shop_visible{Some(LocalPurchaseStop::Cancelled)}
+    else if !owner_valid{Some(LocalPurchaseStop::AuthorityLost)}
+    else if !offer_valid{Some(LocalPurchaseStop::OfferChanged)}
+    else if now>=deadline{Some(LocalPurchaseStop::TimedOut)}
+    else{None}
+}
+struct QueuedJetpack{role:SessionRole,world:replica::WorldIdentity,price:f64,deadline:Instant}
+impl QueuedJetpack{
+    fn current_owner(&self,play:&NativeSessionPlay,actual:&global_extended_owner::ExtendedSessionOwner)->bool{
+        matches!(self.role,SessionRole::Solo|SessionRole::Host)&&play.bridge.role()==self.role
+            &&play.bridge.extended_world_identity()==Some(self.world)&&actual.world_identity()==self.world&&actual.jetpack_selected()
+            &&(play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected())
+            &&!play.fatal_visual&&play.bridge.fault().is_none()&&actual.fault().is_none()&&play.bridge.economy().is_some()
+    }
+    fn current_offer(&self,play:&NativeSessionPlay,actual:&global_extended_owner::ExtendedSessionOwner)->bool{
+        !actual.jetpack_owned()&&actual.jetpack_profile().is_some_and(|p|p.price().to_bits()==self.price.to_bits())
+            &&play.bridge.economy().is_some_and(|economy|global_extended_checkpoint::jetpack_prerequisite(economy).is_some()&&economy.balance()>=self.price)
+    }
+    fn take_ready(slot:&mut Option<Self>,in_flight:&mut Option<replica::WorldIdentity>,now:Instant,ready:bool)->bool{
+        if in_flight.is_some()||!ready||slot.as_ref().is_none_or(|q|now>=q.deadline){return false;}
+        *in_flight=slot.take().map(|q|q.world);true
+    }
+}
+
 /// Shop admission is only the real current negotiated read/pose/pending
 /// frontier. It never grants funds, ownership or a canonical operation.
 pub(super) fn guest_shop_available(play:&NativeSessionPlay)->bool{
@@ -115,9 +179,10 @@ pub(super) struct NativeBookController {
     waiting_guest: bool,
     discard_confirm: Option<u64>,
     suppress_input: bool,
-    purchase: Option<ShopAction>,
+    purchase: Option<ShopAction>, // Guest request only; never the local unsent lifetime.
+    local_purchase:Option<LocalQueuedShop>,
     purchase_in_flight: bool,
-    jetpack_queued:Option<replica::WorldIdentity>,jetpack_in_flight:Option<replica::WorldIdentity>,
+    jetpack_queued:Option<QueuedJetpack>,jetpack_in_flight:Option<replica::WorldIdentity>,
     guest_queued:Option<GuestQueuedShop>,guest_pending:Option<GuestPendingShop>,guest_queue_rejected:bool,
     // None means no menu override. Some(None) means original default layers.
     camera_layers: Option<Option<RenderLayers>>,
@@ -581,7 +646,7 @@ impl NativeBookController {
         let generator_terms=(gas_generator||hd_combined_generator).then(||global_extended_checkpoint::load_verified_generator_terms(root)).transpose()?;
         let mut owner=Self {root:root.to_owned(),product:None,pending_product_launch:None,loading_epoch:None,deferred_entry:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
-            discard_confirm:None,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
+            discard_confirm:None,suppress_input:true,purchase:None,local_purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
@@ -606,7 +671,7 @@ impl NativeBookController {
             hd_sandbox:false,hd_network:true,hd_combined_v17:true,hd_combined_generator:true,local_split:false,hd_remote_movement:false,paged_ground:true,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,
             continue_preference:None,continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,
             fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip:Ipv4Addr::LOCALHOST,host_port:0,scope:TransportScope::LocalOnly,
-            ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:None,suppress_input:true,purchase:None,
+            ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:None,suppress_input:true,purchase:None,local_purchase:None,
             purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();Ok(owner)
     }
@@ -765,6 +830,7 @@ impl NativeBookController {
     }
     pub(super) fn consume_input_barrier(&mut self)->bool {std::mem::take(&mut self.suppress_input)}
     pub(super) fn take_purchase(&mut self,play:&NativeSessionPlay)->Option<ShopAction> {
+        if play.bridge.role()!=SessionRole::Guest{return None;}
         let action=self.purchase.take();
         if play.bridge.role()==SessionRole::Guest&&action.is_some(){
             // Revalidate the exact clicked generation/binding immediately
@@ -779,15 +845,39 @@ impl NativeBookController {
         self.purchase_in_flight=action.is_some();
         action
     }
-    pub(super) fn take_jetpack_purchase(&mut self,play:&NativeSessionPlay)->bool{
-        let requested=self.jetpack_queued.take();
-        let current=play.bridge.extended_world_identity();
-        if !(self.jetpack||self.hd_combined_v17)||requested.is_none()||requested!=current
-            ||!(play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected())
-            ||self.jetpack_in_flight.is_some()||self.purchase_in_flight||play.bridge.fault().is_some()||play.fatal_visual{return false;}
-        self.jetpack_in_flight=requested;true
+    pub(super) fn local_purchase_pending(&self)->bool{self.local_purchase.is_some()}
+    pub(super) fn jetpack_purchase_pending(&self)->bool{self.jetpack_queued.is_some()}
+    pub(super) fn any_local_purchase_pending(&self)->bool{self.local_purchase_pending()||self.jetpack_purchase_pending()}
+    pub(super) fn local_purchase_owner_ready(&self,actual:Option<&global_extended_owner::ExtendedSessionOwner>)->bool{
+        !self.extended||actual.is_some_and(|o|o.fault().is_none()&&self.matching_extended_selection(o))
     }
-    pub(super) fn cancel_unsent_jetpack_purchase(&mut self){self.jetpack_queued=None;}
+    pub(super) fn take_local_purchase(&mut self,play:&NativeSessionPlay,extended_ok:bool)->Option<ShopAction>{
+        let queued=self.local_purchase.as_ref()?;
+        let owner_valid=extended_ok&&queued.current_owner(play);
+        let offer_valid=queued.current_offer(play);
+        LocalQueuedShop::take_ready(&mut self.local_purchase,&mut self.purchase_in_flight,Instant::now(),true,owner_valid,offer_valid)
+    }
+    fn local_purchase_stop(&self,world:&World,now:Instant)->Option<LocalPurchaseStop>{
+        if !self.any_local_purchase_pending(){return None;}
+        let visible=world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden()&&s.page==Page::Shop);
+        let play=world.get_resource::<NativeSessionPlay>();
+        let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
+        if let Some(queued)=self.local_purchase.as_ref(){
+            return queued.stop_reason(now,visible,self.local_purchase_owner_ready(actual)&&play.is_some_and(|p|queued.current_owner(p)),play.is_some_and(|p|queued.current_offer(p)));
+        }
+        let queued=self.jetpack_queued.as_ref()?;
+        local_unsent_stop(queued.deadline,now,visible,self.local_purchase_owner_ready(actual)&&play.zip(actual).is_some_and(|(p,a)|queued.current_owner(p,a)),
+            play.zip(actual).is_some_and(|(p,a)|queued.current_offer(p,a)))
+    }
+    // Calculate while the real owner is still immutably available, before
+    // its optional borrowed JetpackStep is produced by the canonical tick.
+    pub(super) fn jetpack_purchase_preflight(&self,play:&NativeSessionPlay,actual:Option<&global_extended_owner::ExtendedSessionOwner>)->bool{
+        (self.jetpack||self.hd_combined_v17)&&self.local_purchase_owner_ready(actual)&&self.jetpack_queued.as_ref().zip(actual).is_some_and(|(q,a)|q.current_owner(play,a)&&q.current_offer(play,a))
+    }
+    pub(super) fn take_jetpack_purchase(&mut self,ready:bool)->bool{
+        if self.purchase_in_flight||self.local_purchase.is_some(){return false;}
+        QueuedJetpack::take_ready(&mut self.jetpack_queued,&mut self.jetpack_in_flight,Instant::now(),ready)
+    }
     pub(super) fn cancel_unsent_guest_purchase(&mut self){
         if self.guest_queued.take().is_some(){self.purchase=None;}
     }
@@ -896,7 +986,7 @@ pub(super) fn pad_modal(world:&mut World,pause:bool,shop:bool)->bool {
     let Some(play)=world.get_resource::<NativeSessionPlay>() else{return false;};
     if !pause&&(!workbench_available(play)||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())){return false;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
-        owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
+        owner.purchase=None;owner.local_purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
         owner.suppress_input=true;
         world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
         release_capture(world);
@@ -922,10 +1012,30 @@ fn present(world:&mut World,page:Page,notice:impl Into<String>) {
     release_capture(world);
     world.resource_mut::<FieldState>().present(page,notice);
 }
+// Only the UNSENT local slot reaches this function. Do not clear the
+// dispatch/in-flight marker, Guest order IDs, wallet, or confirmed result.
+fn finish_local_unsent(world:&mut World,owner:&mut NativeBookController,reason:LocalPurchaseStop){
+    let local=owner.local_purchase.take().is_some();let jetpack=owner.jetpack_queued.take().is_some();
+    if !local&&!jetpack{return;}
+    let notice=reason.notice(native_language::selected(world));
+    let visible=world.get_resource::<FieldState>().filter(|s|!s.is_hidden()).map(|s|s.page);
+    // Visible results belong to the book, not the persistent core/scene
+    // status (which may already explain the actual authority fault).
+    if visible.is_none(){
+        if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){
+            if !play.fatal_visual&&play.bridge.fault().is_none()&&play.status.is_empty(){play.status=notice.to_owned();}
+        }
+    }
+    if visible==Some(Page::Shop){
+        release_capture(world);world.resource_mut::<FieldState>().present_workbench(notice);
+    }else if visible==Some(Page::Pause){present(world,Page::Pause,notice);}
+    native_audio::menu_cue(world,if reason==LocalPurchaseStop::Cancelled{MenuCue::Back}else{MenuCue::Reject});
+}
 fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     release_capture(world);
     owner.suppress_input=true;
-    owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;owner.jetpack_in_flight=None;
+    owner.purchase=None;owner.local_purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
+    // A real local Jetpack result is owned by its actual tick/acceptance lane.
     owner.purchase_in_flight=false;
     // A genuinely sent network order is still owned by the core even after
     // closing the book; do not silently cancel it or its later result cue.
@@ -1353,7 +1463,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     owner.reset_product_home();
     owner.active_slot=None;
     owner.waiting_guest=false;
-    owner.purchase=None;
+    owner.purchase=None;owner.local_purchase=None;
     owner.purchase_in_flight=false;
     owner.jetpack_queued=None;owner.jetpack_in_flight=None;
     owner.guest_queued=None;owner.guest_pending=None;owner.guest_queue_rejected=false;
@@ -1483,6 +1593,14 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     let page=world.resource::<FieldState>().page;
     let active=world.contains_resource::<NativeSessionPlay>();
     let book_busy=world.get_resource::<ForestBookAccess>().is_some_and(|access|access.busy);
+    // Back navigation is deliberately enabled while waiting for the UNSENT
+    // local action. Settle that cancellation before any Save/Leave/Resume.
+    if hidden||page!=Page::Shop{finish_local_unsent(world,owner,LocalPurchaseStop::Cancelled);}
+    if (owner.purchase_in_flight||owner.jetpack_in_flight.is_some())
+        &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.role()!=SessionRole::Guest)
+        &&matches!(&intent,Intent::Field(FieldIntent::Resume)|Intent::Forest(ForestBookIntent::Save|ForestBookIntent::Leave|ForestBookIntent::DiscardUnsaved{..})){
+        return Err(lang.text("Kauf wird noch bestaetigt.","Purchase confirmation is still in progress.").into());
+    }
     if !matches!(&intent,Intent::Forest(ForestBookIntent::DiscardUnsaved{..})) {
         owner.discard_confirm=None;
         world.resource_mut::<FieldState>().revoke_discard_confirmation();
@@ -1631,7 +1749,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             start(world,owner,request,None,true)
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
-            owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
+            owner.purchase=None;owner.local_purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
             present(world,Page::Pause,if owner.hd_sandbox{lang.text("HD Sandbox: Werkzeuge kostenlos ausprobieren; Verlassen verwirft diese Runde.","HD sandbox: try tools free; leaving discards this session.")}else{lang.text("Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz.","Leaving first saves the host/Solo owner’s current slot.")});
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
@@ -1681,10 +1799,13 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
+            // Duplicate/stale order activations cannot replace the original
+            // local offer, nor dismiss its visible wait/cancel state.
+            if owner.any_local_purchase_pending(){return Ok(());}
             if owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(){return Err("Kauf bereits in Arbeit.".into());}
             if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
             let play=world.resource::<NativeSessionPlay>();
-            if !play.snow_ready||play.fatal_visual {return Err("Wald laedt; Werkbank noch nicht bereit.".into());}
+            if !play.snow_ready||play.fatal_visual||play.bridge.fault().is_some() {return Err("Wald laedt oder nicht verfuegbar; Werkbank noch nicht bereit.".into());}
             if id=="jetpack"{
                 let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("actual paid Jetpack owner unavailable")?;
                 if !(owner.jetpack||owner.hd_combined_v17)||!jetpack_shop_ready(world,owner,play,actual)||actual.jetpack_owned(){return Err(lang.text("Jetpack: Werkbank oder Freischaltung nicht bestaetigt.","Jetpack: workbench or entitlement not confirmed.").into());}
@@ -1692,7 +1813,10 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
                 let price=actual.jetpack_profile().ok_or("actual Jetpack terms unavailable")?.price();
                 if global_extended_checkpoint::jetpack_prerequisite(economy).is_none()||economy.balance()<price{
                     return Err(lang.text("Zuerst ein Werkzeug kaufen und Jetpack-Preis erreichen.","Buy a tool first and reach the Jetpack price.").into());}
-                owner.jetpack_queued=play.bridge.extended_world_identity();return Ok(());
+                let identity=play.bridge.extended_world_identity().ok_or("actual Jetpack owner identity unavailable")?;
+                owner.jetpack_queued=Some(QueuedJetpack{role:play.bridge.role(),world:identity,price,deadline:Instant::now()+LOCAL_PURCHASE_WAIT});
+                world.resource_mut::<FieldState>().present_workbench(lang.text("Kauf wartet auf Werkbank. Zurueck bricht ab.","Waiting for workbench. Back cancels."));
+                return Ok(());
             }
             if play.bridge.role()==SessionRole::Guest{
                 if !guest_shop_available(play)||owner.guest_pending.is_some(){return Err("Gast-Werkbank: aktueller Host-Katalog oder Bestätigung noch nicht verfügbar.".into());}
@@ -1711,10 +1835,14 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             }else{
                 let economy=play.bridge.economy().ok_or("Werkzeugbesitzer fehlt.")?;
                 let (index,tool)=economy.tools().iter().enumerate().find(|(_,t)|t.id==id).ok_or("Unbekanntes Werkzeug.")?;
-                if !tool.supported || (!economy.is_owned(index)&&!economy.sandbox()&&economy.balance()<tool.price) {
+                if !tool.supported || economy.catalog_heat_terms(index).is_none() || (!economy.is_owned(index)&&!economy.sandbox()&&economy.balance()<tool.price) {
                     return Err("Werkzeug aktuell nicht kaufbar.".into());
                 }
-                owner.purchase=Some(ShopAction::PurchaseAndSelect(index));
+                owner.local_purchase=Some(LocalQueuedShop{role:play.bridge.role(),world:play.bridge.scene_world_identity(),index,id:tool.id.clone(),price:tool.price,
+                    deadline:Instant::now()+LOCAL_PURCHASE_WAIT});
+                // Keep the actual Back control available while disabling new
+                // orders in the catalog; no optimistic receipt or debit.
+                world.resource_mut::<FieldState>().present_workbench(lang.text("Kauf wartet auf Werkbank. Zurueck bricht ab.","Waiting for workbench. Back cancels."));
             }
             Ok(())
         }
@@ -2060,7 +2188,7 @@ fn jetpack_shop_ready(world:&World,book:&NativeBookController,play:&NativeSessio
         &&world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
         &&normal_save_ready(world,book,play)
 }
-fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,actual:Option<&global_extended_owner::ExtendedSessionOwner>,jetpack_ready:bool,jetpack_pending:bool,lang:Language)->Vec<CatalogItem> {
+fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pending:bool,actual:Option<&global_extended_owner::ExtendedSessionOwner>,jetpack_ready:bool,jetpack_pending:bool,lang:Language)->Vec<CatalogItem> {
     let Some(play)=play else{return Vec::new();};
     let t=|de:&'static str,en:&'static str|lang.text(de,en);
     let price=|p:f64|format!("{} {} €",t("Preis","Price"),lang.plain_decimal(p,2));
@@ -2094,6 +2222,7 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,actual:Option<&
     }
     let Some(economy)=play.bridge.economy() else {return Vec::new()};
     let hd_sandbox=play.bridge.hd_sandbox_world().is_some()&&economy.sandbox();
+    let local_ready=play.snow_ready&&!play.fatal_visual&&play.bridge.fault().is_none();
     let mut items:Vec<_>=economy.tools().iter().enumerate().filter_map(|(i,tool)|{
         let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
         let owned=economy.is_owned(i);
@@ -2108,8 +2237,10 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,actual:Option<&
             caption,
             price_label:if owned {t("Im Besitz","Owned").into()}else if hd_sandbox&&supported{t("Sandbox: kostenlos","Sandbox: free").into()}else{price(tool.price)},
             action_label:if hd_sandbox&&!supported{CatalogActionLabel::Unavailable}else if hd_sandbox&&owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
-            available:supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
-            availability_label:if !supported {t("Nicht verfuegbar","Unavailable").into()}else if owned {t("Ausruestbar","Can equip").into()}
+            available:local_ready&&!local_ui_pending&&supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
+            availability_label:if local_ui_pending{t("Kauf wartet. Zurueck bricht ab.","Purchase waiting. Back cancels.").into()}
+                else if !local_ready{t("Werkbank nicht verfuegbar","Workbench unavailable").into()}
+                else if !supported {t("Nicht verfuegbar","Unavailable").into()}else if owned {t("Ausruestbar","Can equip").into()}
                 else if hd_sandbox{t("Kostenlos freischalten (kein Spielstand)","Unlock free (no save)").into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {t("Kauf moeglich","Purchase available").into()}else{t("Guthaben reicht nicht","Insufficient funds").into()},
         })
@@ -2122,8 +2253,10 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,actual:Option<&
                 caption:format!("{} s | {}",lang.plain_decimal(profile.reserve_capacity_s(),1),t("Sprung halten","Hold jump")),
                 price_label:if owned{t("Im Besitz","Owned").into()}else{price(profile.price())},
                 action_label:if owned{CatalogActionLabel::Equipped}else{CatalogActionLabel::PurchaseRequest},
-                available:jetpack_ready&&!jetpack_pending&&!owned&&prerequisite&&affordable,
-                availability_label:if owned{t("Automatisch getragen","Always equipped").into()}else if jetpack_pending{t("Kauf wird bestaetigt","Confirming purchase").into()}
+                available:jetpack_ready&&!jetpack_pending&&!local_ui_pending&&!owned&&prerequisite&&affordable,
+                availability_label:if owned{t("Automatisch getragen","Always equipped").into()}
+                    else if local_ui_pending{t("Kauf wartet. Zurueck bricht ab.","Purchase waiting. Back cancels.").into()}
+                    else if jetpack_pending{t("Kauf wird bestaetigt","Confirming purchase").into()}
                     else if !jetpack_ready{t("Werkbank noch nicht bestaetigt","Workbench not confirmed").into()}
                     else if !prerequisite{t("Zuerst ein Werkzeug kaufen","Buy a tool first").into()}
                     else if !affordable{t("Guthaben reicht nicht","Insufficient funds").into()}else{t("Kauf moeglich","Purchase available").into()},
@@ -2241,6 +2374,9 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
 pub(super) fn book_sync(world:&mut World) {
     let lang=native_language::selected(world);
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
+        // Runs after the real dispatch even when native_session_input or
+        // dispatch returned early on scene, focus or authority quarantine.
+        if let Some(reason)=owner.local_purchase_stop(world,Instant::now()){finish_local_unsent(world,&mut owner,reason);}
         if let Some(epoch)=owner.loading_epoch{
             if !native_loading::input_blocked(world){owner.loading_epoch=None;owner.suppress_input=true;}
             else if native_loading::take_back(world)||native_loading::back_pressed(world){
@@ -2415,12 +2551,12 @@ pub(super) fn book_sync(world:&mut World) {
         let size_read=selected.map(|p|p.ui_read(!active&&!station_loading&&!owner.waiting_guest));
         let access=ForestBookAccess {can_continue:!owner.local_split&&!guest_only&&!active&&!station_loading&&owner.can_continue(),continue_choice:if guest_only{None}else{owner.continue_choice_open},can_save:can_save&&!station_loading,
             can_leave:active&&!station_loading,fresh_solo:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
-            fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!owner.local_split&&!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
+            fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!owner.local_split&&!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_in_flight.is_some())};
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
         let shop_visible=!fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop;
         let jetpack_ready=shop_visible&&play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
         let current_catalog=if shop_visible {
-            catalog(play,guest_ui_pending,actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
+            catalog(play,guest_ui_pending,owner.any_local_purchase_pending(),actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
         }else{Vec::new()};
         let network=owner.product.is_some().then(||ForestProductNetworkRead{can_choose:!active&&!station_loading&&!owner.waiting_guest,
             resume_choice:owner.product_host_resume.as_ref().map(|(generation,_)|*generation),
@@ -2543,6 +2679,48 @@ fn book_visibility(
 #[cfg(test)]
 mod product_network_source_tests{
     use super::*;
+    fn queued_local(now:Instant)->LocalQueuedShop{LocalQueuedShop{role:SessionRole::Solo,world:None,index:3,id:"fixture".into(),price:25.,deadline:now+LOCAL_PURCHASE_WAIT}}
+    #[test]
+    fn unsent_local_purchase_has_bounded_lifetime_and_dispatches_at_most_once(){
+        let now=Instant::now();let mut slot=Some(queued_local(now));let mut in_flight=false;
+        assert_eq!(LocalQueuedShop::take_ready(&mut slot,&mut in_flight,now,false,true,true),None);
+        assert!(slot.is_some()&&!in_flight);
+        assert_eq!(slot.as_ref().unwrap().stop_reason(now,false,true,true),Some(LocalPurchaseStop::Cancelled));
+        assert_eq!(slot.as_ref().unwrap().stop_reason(now,true,false,true),Some(LocalPurchaseStop::AuthorityLost));
+        assert_eq!(slot.as_ref().unwrap().stop_reason(now,true,true,false),Some(LocalPurchaseStop::OfferChanged));
+        let deadline=now+LOCAL_PURCHASE_WAIT;
+        assert_eq!(slot.as_ref().unwrap().stop_reason(deadline,true,true,true),Some(LocalPurchaseStop::TimedOut));
+        assert_eq!(LocalQueuedShop::take_ready(&mut slot,&mut in_flight,deadline,true,true,true),None);
+        assert!(slot.is_some()&&!in_flight);
+        // The rejected unsent slot is cancelled without touching dispatch
+        // ownership. A fresh, explicit request can later be dispatched.
+        assert!(slot.take().is_some()&&!in_flight);
+        let next=deadline+Duration::from_secs(1);slot=Some(queued_local(next));
+        assert_eq!(LocalQueuedShop::take_ready(&mut slot,&mut in_flight,next,true,true,true),Some(ShopAction::PurchaseAndSelect(3)));
+        assert!(slot.is_none()&&in_flight);
+        assert_eq!(LocalQueuedShop::take_ready(&mut slot,&mut in_flight,next+LOCAL_PURCHASE_WAIT,true,true,true),None);
+        assert!(in_flight); // timeout/cancel owns no dispatched receipt/debit
+    }
+    #[test]
+    fn unsent_jetpack_cancel_and_deadline_do_not_clear_actual_inflight(){
+        let now=Instant::now();let world=replica::WorldIdentity{epoch:1,profile:2};
+        let make=|start:Instant|QueuedJetpack{role:SessionRole::Solo,world,price:25.,deadline:start+LOCAL_PURCHASE_WAIT};
+        let mut slot=Some(make(now));let mut in_flight=None;
+        assert!(!QueuedJetpack::take_ready(&mut slot,&mut in_flight,now,false));
+        assert!(slot.is_some()&&in_flight.is_none());
+        let deadline=now+LOCAL_PURCHASE_WAIT;
+        assert_eq!(local_unsent_stop(deadline,now,false,true,true),Some(LocalPurchaseStop::Cancelled));
+        assert_eq!(local_unsent_stop(deadline,now,true,false,true),Some(LocalPurchaseStop::AuthorityLost));
+        assert_eq!(local_unsent_stop(deadline,now,true,true,false),Some(LocalPurchaseStop::OfferChanged));
+        assert_eq!(local_unsent_stop(deadline,deadline,true,true,true),Some(LocalPurchaseStop::TimedOut));
+        assert!(!QueuedJetpack::take_ready(&mut slot,&mut in_flight,deadline,true));
+        assert!(slot.take().is_some()&&in_flight.is_none());
+        let next=deadline+Duration::from_secs(1);slot=Some(make(next));
+        assert!(QueuedJetpack::take_ready(&mut slot,&mut in_flight,next,true));
+        assert!(slot.is_none());assert_eq!(in_flight,Some(world));
+        assert!(!QueuedJetpack::take_ready(&mut slot,&mut in_flight,next+LOCAL_PURCHASE_WAIT,true));
+        assert_eq!(in_flight,Some(world));
+    }
     #[test]
     fn actual_product_bind_policy_rejects_nonmatching_scopes_and_nonprivate_ipv4(){
         assert!(product_host_address(TransportScope::LocalOnly,"127.0.0.1",0).is_ok());

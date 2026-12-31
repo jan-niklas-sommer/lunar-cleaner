@@ -219,6 +219,39 @@ fn tool_indices(e:&ForestEconomy)->Vec<usize> {
     owned
 }
 
+/// Derived, nonpersisted lookup over the one canonical ordered paid Vec.
+/// The order-ID map points to the exact original row (including price bits),
+/// not a hash or a second spending history. Both indexes, counts and sum are
+/// rebuilt by the sole checked insertion path on detached restore as well.
+#[derive(Default)]
+struct PaidOrderIndex {
+    positions:BTreeMap<SharedOrderId,usize>,
+    items:BTreeSet<ItemKey>,
+    industry_count:usize,
+    research_count:usize,
+    // Same left-to-right addition of positive paid prices as the Vec sum.
+    // Only the overflow preflight uses this; checkpoint money proof still
+    // uses the original ordered Vec and chronological Garage sum.
+    ordered_total:f64,
+}
+impl PaidOrderIndex {
+    fn contains_exact(&self,orders:&[PaidOrder],record:PaidOrder)->bool {
+        self.positions.get(&record.order).and_then(|&position|orders.get(position))
+            .is_some_and(|row|row.same(record))
+    }
+    fn insert_checked(&mut self,position:usize,record:PaidOrder) {
+        let old=self.positions.insert(record.order,position);
+        let new_item=self.items.insert(record.item_key());
+        debug_assert!(old.is_none()&&new_item);
+        match record.item {
+            ExternalItem::Industry(_)=>self.industry_count+=1,
+            ExternalItem::Research(_)=>self.research_count+=1,
+            _=>{},
+        }
+        self.ordered_total+=record.euros;
+    }
+}
+
 /// Additive paid history only. It never derives wallet balance, pays income
 /// or owns a second wallet. The active Session passes its one actual
 /// ForestEconomy into the non-replayable debit methods.
@@ -227,6 +260,7 @@ pub struct SharedExternalLedger {
     world:WorldIdentity,
     forest:ForestWorldIdentity,
     orders:Vec<PaidOrder>,
+    order_index:PaidOrderIndex,
     frontier:[Option<u32>;2],
     admitted:[Option<u32>;2],
     pending:Option<PendingAdmission>,
@@ -247,7 +281,7 @@ impl SharedExternalLedger {
         forest.validate()?;
         if world.epoch==0||world.profile==0 {return Err("invalid external ledger world".into());}
         Ok(Self {
-            owner:Arc::new(()),world,forest:forest.clone(),orders:Vec::new(),frontier:[None;2],
+            owner:Arc::new(()),world,forest:forest.clone(),orders:Vec::new(),order_index:PaidOrderIndex::default(),frontier:[None;2],
             admitted:[None;2],pending:None,bindings:FrozenBindings::new(profiles)?,charge:[ChargeFrontier::default();5],garage_charge_total:0.0,
         })
     }
@@ -283,7 +317,7 @@ impl SharedExternalLedger {
     pub(crate) fn admit_jetpack(&mut self,world:WorldIdentity,prerequisite:u8,source:u64,frame:u64)->Result<LocalExternalAdmission,String>{
         self.admit_local(world,ExternalItem::Jetpack{prerequisite,source,frame})
     }
-    pub(crate) fn jetpack_owned(&self)->bool{self.orders.iter().any(|r|matches!(r.item,ExternalItem::Jetpack{..}))}
+    pub(crate) fn jetpack_owned(&self)->bool{self.order_index.items.contains(&ItemKey::Jetpack)}
     /// The same live owner Arc used by every admitted external order. It
     /// is not serialized and changes on detached restore, including the
     /// case where a restored FrostSurface occupies the previous address.
@@ -326,8 +360,8 @@ impl SharedExternalLedger {
         if i!=0||record.order.seq==0||self.admitted[i].is_none_or(|s|record.order.seq>s)
             ||self.frontier[i].is_some_and(|s|record.order.seq<=s)|| self.orders.len()>=MAX_ORDERS+usize::from(self.bindings.jetpack.is_some())||!record.euros.is_finite()
             ||matches!(record.item,ExternalItem::Jetpack{..})&&self.bindings.jetpack.is_none()||record.euros<=0.0
-            || self.orders.iter().any(|r|r.order==record.order||r.item_key()==record.item_key())
-            || !(self.orders.iter().map(|r|r.euros).sum::<f64>()+record.euros).is_finite()
+            || self.order_index.positions.contains_key(&record.order)||self.order_index.items.contains(&record.item_key())
+            || !(self.order_index.ordered_total+record.euros).is_finite()
         {
             return Err("duplicate, stale or invalid external paid order".into());
         }
@@ -335,6 +369,7 @@ impl SharedExternalLedger {
     }
     fn insert_record(&mut self,record:PaidOrder) {
         self.frontier[usize::from(record.order.player)]=Some(record.order.seq);
+        self.order_index.insert_checked(self.orders.len(),record);
         self.orders.push(record);
     }
     fn commit(&mut self,world:WorldIdentity,e:&mut ExternalWalletDebit<'_>,record:PaidOrder)->Result<(),String> {
@@ -416,16 +451,16 @@ impl SharedExternalLedger {
         Ok(JetpackPurchaseReceipt{world,order,source,frame,initial})
     }
     pub fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool {
-        self.orders.iter().any(|r|r.same(PaidOrder::industry(order)))
+        self.order_index.contains_exact(&self.orders,PaidOrder::industry(order))
     }
     pub fn confirmed_industry_order_count(&self)->usize {
-        self.orders.iter().filter(|r|matches!(r.item,ExternalItem::Industry(_))).count()
+        self.order_index.industry_count
     }
     pub fn confirmed_rank_order(&self,order:PaidRank)->bool {
-        self.orders.iter().any(|r|r.same(PaidOrder::research(order)))
+        self.order_index.contains_exact(&self.orders,PaidOrder::research(order))
     }
     pub fn confirmed_rank_order_count(&self)->usize {
-        self.orders.iter().filter(|r|matches!(r.item,ExternalItem::Research(_))).count()
+        self.order_index.research_count
     }
 
     /// The actual fleet checkout invokes this from Garage::buy_via/charge_via
@@ -732,6 +767,139 @@ impl SharedExternalLedger {
         Ok(ledger)
     }
 }
+#[cfg(test)]
+mod paid_order_index_regressions {
+    use super::*;
+    use crate::{
+        global_automation::{RobotId,RobotKind,MAX_ROBOTS},
+        global_supply::{BuildingId,BuildKind,OrderId,MAX_BUILDINGS},
+        layout::{ForestLayout,ForestLayoutSettings},
+        terrain::ForestTerrain,
+    };
+
+    fn fixture()->(WorldIdentity,ForestWorldIdentity,ExtendedProfiles){
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let profile=global_save_adapter::global_save_profile(&terrain,&layout,0.15).unwrap();
+        let balance=include_str!("../../assets/balancing.toml");
+        let day=include_str!("../../assets/campaign-profiles/standard.toml");
+        let profiles=ExtendedProfiles{
+            industry:Some(IndustrySettings::from_toml(balance).unwrap()),
+            industry_environment:Some(FrozenIndustryEnvironment::from_toml(balance,day).unwrap()),
+            research:Some(FrozenResearchProfile::from_toml(day).unwrap()),
+            fleet:Some(FleetProfiles::from_toml(balance).unwrap().for_global_field(profile.face_resolution()).unwrap()),
+            progress_stats:false,world_time:true,configured_heat:false,storage_power:false,
+            normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,
+            network_hd_scene:None,local_split:false,paged_ground:false,
+        };
+        (WorldIdentity{epoch:3,profile:7},profile.identity().clone(),profiles)
+    }
+    fn research_row(seq:u32,node:ResearchNode,euros:f64)->PaidRank{
+        PaidRank{order:global_research::OrderId{player:0,seq},node,euros}
+    }
+    fn building_row(seq:u32,id:u32,euros:f64)->PaidIndustryOrder{
+        PaidIndustryOrder{order:OrderId{player:0,seq},item:IndustryItem::Building{id:BuildingId(id),kind:BuildKind::Speicher},euros}
+    }
+    fn robot_row(seq:u32,id:u32,euros:f64)->PaidIndustryOrder{
+        PaidIndustryOrder{order:OrderId{player:0,seq},item:IndustryItem::Robot{id:RobotId(id),kind:RobotKind::Small},euros}
+    }
+    fn append(ledger:&mut SharedExternalLedger,record:PaidOrder){
+        // Test the actual insertion mechanics, NOT a paid gameplay proof.
+        ledger.admitted[0]=Some(record.order.seq);
+        ledger.check_record(record).unwrap();
+        ledger.insert_record(record);
+    }
+
+    #[test]
+    fn full_paid_history_lookup_and_detached_restore_exact_order_price_bits(){
+        let(world,forest,profiles)=fixture();
+        let mut ledger=SharedExternalLedger::empty(world,&forest,&profiles).unwrap();
+        assert_eq!((ledger.confirmed_industry_order_count(),ledger.confirmed_rank_order_count()),(0,0));
+        // Interleave distinct categories and retained denied-admission gaps.
+        let mut seq=1u32;
+        let ranks:Vec<_>=global_research::all_nodes().map(|node|{
+            let row=research_row(seq,node,180.7+f64::from(seq));seq+=2;
+            append(&mut ledger,PaidOrder::research(row));row
+        }).collect();
+        let mut industry=Vec::new();
+        for id in 1..=MAX_BUILDINGS.max(MAX_ROBOTS) {
+            if id<=MAX_BUILDINGS {
+                let row=building_row(seq,id as u32,1200.1+f64::from(seq));seq+=2;
+                append(&mut ledger,PaidOrder::industry(row));industry.push(row);
+            }
+            if id<=MAX_ROBOTS {
+                let row=robot_row(seq,id as u32,2200.2+f64::from(seq));seq+=2;
+                append(&mut ledger,PaidOrder::industry(row));industry.push(row);
+            }
+        }
+        assert_eq!(ledger.confirmed_industry_order_count(),MAX_BUILDINGS+MAX_ROBOTS);
+        assert_eq!(ledger.confirmed_rank_order_count(),ranks.len());
+        assert_eq!(ledger.order_index.positions.len(),industry.len()+ranks.len());
+        assert_eq!(ledger.order_index.items.len(),ledger.orders.len());
+        assert_eq!(ledger.order_index.ordered_total.to_bits(),ledger.orders.iter().map(|r|r.euros).sum::<f64>().to_bits());
+        let bytes=postcard::to_stdvec(&ledger.snapshot(19).unwrap()).unwrap();
+        let snapshot:LedgerSnapshot=postcard::from_bytes(&bytes).unwrap();
+        let mut restored=SharedExternalLedger::restore_snapshot(&snapshot,world,&forest,19,&profiles).unwrap();
+        assert_eq!(postcard::to_stdvec(&restored.snapshot(19).unwrap()).unwrap(),bytes);
+        for source in [&ledger,&restored]{
+            assert_eq!(source.confirmed_industry_order_count(),industry.len());
+            assert_eq!(source.confirmed_rank_order_count(),ranks.len());
+            for &row in &industry {
+                assert!(source.confirmed_industry_order(row));
+                assert!(!source.confirmed_industry_order(PaidIndustryOrder{euros:f64::from_bits(row.euros.to_bits()+1),..row}));
+                assert!(!source.confirmed_industry_order(PaidIndustryOrder{order:OrderId{player:1,..row.order},..row}));
+            }
+            for &row in &ranks {
+                assert!(source.confirmed_rank_order(row));
+                assert!(!source.confirmed_rank_order(PaidRank{euros:f64::from_bits(row.euros.to_bits()+1),..row}));
+            }
+            let row=industry[0];
+            let IndustryItem::Building{id,..}=row.item else{panic!("fixture building")};
+            // Same order, ID and money but different building kind must fail.
+            assert!(!source.confirmed_industry_order(PaidIndustryOrder{item:IndustryItem::Building{id,kind:BuildKind::Pipeline{from:BuildingId(2)}},..row}));
+            let rank=ranks[0];
+            assert!(!source.confirmed_rank_order(PaidRank{node:ResearchNode::new(rank.node.track,2),..rank}));
+        }
+        // Detached restore reconstructs the live index; future inserts still
+        // participate in the same canonical ordered history and typed counts.
+        restored.admitted[0]=Some(seq);
+        let vehicle=PaidOrder{order:SharedOrderId{player:0,seq},item:ExternalItem::Vehicle(0),euros:profiles.fleet.as_ref().unwrap().tiers[0].price};
+        restored.check_record(vehicle).unwrap();restored.insert_record(vehicle);
+        assert_eq!(restored.confirmed_industry_order_count(),industry.len());
+        assert_eq!(restored.confirmed_rank_order_count(),ranks.len());
+        assert!(restored.order_index.contains_exact(&restored.orders,vehicle));
+    }
+
+    #[test]
+    fn duplicate_stale_and_overflow_rejections_never_mutate_paid_indexes(){
+        let(world,forest,profiles)=fixture();
+        let mut ledger=SharedExternalLedger::empty(world,&forest,&profiles).unwrap();
+        let original=PaidOrder::industry(building_row(1,1,1.0));
+        append(&mut ledger,original);
+        ledger.admitted[0]=Some(3);
+        let before=postcard::to_stdvec(&ledger.snapshot(19).unwrap()).unwrap();
+        let duplicate_item=PaidOrder::industry(building_row(3,1,2.0));
+        let duplicate_order=PaidOrder::industry(robot_row(1,1,3.0));
+        assert!(ledger.check_record(duplicate_item).is_err());
+        assert!(ledger.check_record(duplicate_order).is_err());
+        assert_eq!(postcard::to_stdvec(&ledger.snapshot(19).unwrap()).unwrap(),before);
+        assert_eq!(ledger.confirmed_industry_order_count(),1);
+        assert!(ledger.order_index.contains_exact(&ledger.orders,original));
+        for invalid in [duplicate_item,duplicate_order]{
+            let mut snapshot:LedgerSnapshot=postcard::from_bytes(&before).unwrap();
+            snapshot.orders.push(invalid);
+            assert!(SharedExternalLedger::restore_snapshot(&snapshot,world,&forest,19,&profiles).is_err());
+        }
+        // The preflight uses exactly canonical chronological additions.
+        let mut ledger=SharedExternalLedger::empty(world,&forest,&profiles).unwrap();
+        append(&mut ledger,PaidOrder::industry(building_row(1,1,f64::MAX)));
+        ledger.admitted[0]=Some(2);
+        assert!(ledger.check_record(PaidOrder::industry(building_row(2,2,f64::MAX))).is_err());
+        assert_eq!(ledger.order_index.ordered_total.to_bits(),f64::MAX.to_bits());
+        assert_eq!(ledger.confirmed_industry_order_count(),1);
+    }
+}
+
 /// Every charge uses exactly one distinct global authority frame. Checking
 /// only the largest frame is insufficient: every sorted prefix of known
 /// per-tier deadlines must fit inside the available global frames.

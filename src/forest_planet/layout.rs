@@ -193,6 +193,119 @@ pub struct VegetationAnchor {
     pub scale_hint: f64,
 }
 
+// Derived broad phase only. Euclidean chord distance on unit directions is
+// independent of cube face/longitude. Triangle inequality gives a conservative
+// intersection test for two spherical caps. The same 1e-12 dot tolerance as
+// road_near increases the chord by at most sqrt(2e-12); additional slack covers
+// ordinary unit-vector, short-arc orientation and BVH arithmetic roundoff.
+// Exact existing arc/edge predicates and ID ordering remain authoritative.
+const INDEX_CHORD_PAD: f64 = 2.0e-6;
+fn angular_chord(angle: f64) -> f64 {
+    2. * (angle.min(std::f64::consts::PI) * 0.5).sin()
+}
+#[derive(Clone, Copy)]
+struct CapEntry {
+    index: usize,
+    center: DVec3,
+    reach: f64,
+}
+impl CapEntry {
+    fn new(index: usize, center: DVec3, angle: f64) -> Option<Self> {
+        if !angle.is_finite() || !(0. ..=1.5).contains(&angle)
+            || !center.is_finite() || (center.length_squared()-1.).abs()>1e-10 {
+            return None;
+        }
+        Some(Self { index, center, reach: angular_chord(angle) + INDEX_CHORD_PAD })
+    }
+}
+enum CapChildren {
+    Leaf(Box<[CapEntry]>),
+    Branch(Box<CapNode>, Box<CapNode>),
+}
+struct CapNode {
+    min: DVec3,
+    max: DVec3,
+    children: CapChildren,
+}
+impl CapNode {
+    fn build(entries: &mut [CapEntry]) -> Box<Self> {
+        let mut min = DVec3::splat(f64::INFINITY);
+        let mut max = DVec3::splat(f64::NEG_INFINITY);
+        for e in entries.iter() {
+            min = min.min(e.center - DVec3::splat(e.reach));
+            max = max.max(e.center + DVec3::splat(e.reach));
+        }
+        let children = if entries.len() <= 8 {
+            CapChildren::Leaf(entries.to_vec().into_boxed_slice())
+        } else {
+            let extent = max - min;
+            let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 }
+                else if extent.y >= extent.z { 1 } else { 2 };
+            let mid = entries.len() / 2;
+            entries.select_nth_unstable_by(mid, |a,b|
+                a.center[axis].total_cmp(&b.center[axis]).then(a.index.cmp(&b.index)));
+            let (left,right) = entries.split_at_mut(mid);
+            CapChildren::Branch(Self::build(left), Self::build(right))
+        };
+        Box::new(Self { min, max, children })
+    }
+    fn gather(&self, center: DVec3, chord: f64, out: &mut Vec<usize>) {
+        // Query chord-ball lies inside its Cartesian box. Every sub-node box
+        // encloses its full conservative cap-reach boxes, so disjoint boxes
+        // prove no candidate hit. The leaf test refines box false positives.
+        let lo = center - DVec3::splat(chord);
+        let hi = center + DVec3::splat(chord);
+        if hi.x < self.min.x || lo.x > self.max.x
+            || hi.y < self.min.y || lo.y > self.max.y
+            || hi.z < self.min.z || lo.z > self.max.z {
+            return;
+        }
+        match &self.children {
+            CapChildren::Leaf(entries) => {
+                for e in entries.iter() {
+                    let reach = chord + e.reach;
+                    if center.distance_squared(e.center) <= reach * reach {
+                        out.push(e.index);
+                    }
+                }
+            }
+            CapChildren::Branch(left,right) => {
+                left.gather(center,chord,out);
+                right.gather(center,chord,out);
+            }
+        }
+    }
+}
+struct SpatialCapIndex {
+    count: usize,
+    root: Option<Box<CapNode>>,
+}
+impl SpatialCapIndex {
+    fn new(entries: impl Iterator<Item=Option<CapEntry>>) -> Self {
+        let Some(mut rows) = entries.collect::<Option<Vec<_>>>() else {
+            // Exceptional numerical domains never drop a row.
+            return Self { count: 0, root: None };
+        };
+        let count = rows.len();
+        let root = (!rows.is_empty()).then(|| CapNode::build(&mut rows));
+        Self { count, root }
+    }
+    fn candidates(&self, center: DVec3, angle: f64, count: usize) -> Vec<usize> {
+        // Large/exceptional query angles and degenerate index inputs use the
+        // original full candidate sequence; no truncated result is returned.
+        let Some(center) = unit(center).filter(|_| angle.is_finite() && (0. ..=1.0).contains(&angle)) else {
+            return (0..count).collect();
+        };
+        let Some(root) = self.root.as_ref().filter(|_| self.count == count) else {
+            return (0..count).collect();
+        };
+        let mut result = Vec::new();
+        root.gather(center, angular_chord(angle) + INDEX_CHORD_PAD, &mut result);
+        result.sort_unstable(); // original array order, independent of tree traversal
+        result
+    }
+}
+
 /// Persistent geometry is sparse: selected sites and verified road edges.
 /// Coarse graph and route cache are discarded; vegetation is lazy per cell.
 pub struct ForestLayout {
@@ -206,6 +319,9 @@ pub struct ForestLayout {
     villages: Vec<VillageAnchor>,
     roads: Vec<RoadSegment>,
     road_caps: Vec<(DVec3, f64)>,
+    // Derived once from the FINAL immutable geometry. Not part of recipe/save.
+    road_index: SpatialCapIndex,
+    village_index: SpatialCapIndex,
 // E289_HOMEBASE_RESERVATION_BEGIN
     // Selected Normal construction plot only; stable raw slot IDs remain
     // unchanged elsewhere. Set before the layout becomes shared.
@@ -280,7 +396,7 @@ impl ForestLayout {
                 &mut roads,
             );
             let roads: Vec<RoadSegment> = roads.into_values().collect();
-            let villages = selected
+            let villages: Vec<VillageAnchor> = selected
                 .iter()
                 .enumerate()
                 .map(|(i, site)| {
@@ -310,10 +426,26 @@ impl ForestLayout {
                     }
                 })
                 .collect();
-            let road_caps = roads
+            let road_caps: Vec<(DVec3, f64)> = roads
                 .iter()
                 .map(|r| ((r.start + r.end).normalize(), r.length_m / (2. * radius)))
                 .collect();
+            let road_index = SpatialCapIndex::new(roads.iter().zip(&road_caps).enumerate()
+                .map(|(index, (road, &(center, half_arc)))| {
+                    // In addition to canonical road_near, preserve decor and
+                    // projection arc predicates. Grid edges are short minor arcs.
+                    let angle = arc_angle(road.start, road.end);
+                    ((1.0..=1_000_000.0).contains(&radius)
+                        && (1e-5..=1.0).contains(&angle)
+                        && (angle * 0.5 - half_arc).abs() <= 1e-10)
+                        .then(|| CapEntry::new(index, center,
+                            half_arc.max(angle * 0.5) + road.half_width_m / radius))
+                        .flatten()
+                }));
+            let village_index = SpatialCapIndex::new(villages.iter().enumerate()
+                .map(|(index, village)| (1.0..=1_000_000.0).contains(&radius)
+                    .then(|| CapEntry::new(index, village.direction,
+                        village.clearing_radius_m / radius)).flatten()));
             return Ok(Self {
                 seed,
                 radius_m: radius,
@@ -325,6 +457,8 @@ impl ForestLayout {
                 villages,
                 roads,
                 road_caps,
+                road_index,
+                village_index,
 // E289_HOMEBASE_RESERVATION_BEGIN
                 normal_homebase_excluded:BTreeSet::new(),
 // E289_HOMEBASE_RESERVATION_END
@@ -411,6 +545,16 @@ impl ForestLayout {
             cell_for(unit(direction)?, self.settings.graph_face_side as usize) as u32,
         ))
     }
+    /// Conservative body-space candidates whose base influence caps can meet
+    /// the specified observer/patch cap. Results are immutable array indices
+    /// in original order; caller MUST retain its exact narrow phase.
+    pub(crate) fn road_candidates(&self, center: DVec3, angle: f64) -> Vec<usize> {
+        self.road_index.candidates(center, angle, self.roads.len())
+    }
+    pub(crate) fn village_candidates(&self, center: DVec3, angle: f64) -> Vec<usize> {
+        self.village_index.candidates(center, angle, self.villages.len())
+    }
+
     /// Exact distance to the minor great-circle road arc, conservative
     /// spherical cap prefilter; signed edge distance handles intersections.
     pub fn road_near(&self, direction: DVec3, extra_m: f64) -> Option<RoadProximity> {
@@ -418,8 +562,14 @@ impl ForestLayout {
         if !extra_m.is_finite() || extra_m < 0. {
             return None;
         }
+        self.road_near_candidates(q, extra_m, self.road_candidates(q, extra_m / self.radius_m))
+    }
+    fn road_near_candidates(&self, q: DVec3, extra_m: f64,
+        candidates: impl IntoIterator<Item = usize>) -> Option<RoadProximity> {
         let mut best: Option<(f64, RoadProximity)> = None;
-        for (road, (center, half_arc)) in self.roads.iter().zip(&self.road_caps) {
+        for index in candidates {
+            let road = &self.roads[index];
+            let (center, half_arc) = &self.road_caps[index];
             let reach = ((road.half_width_m + extra_m) / self.radius_m + half_arc)
                 .min(std::f64::consts::PI);
             if q.dot(*center) < reach.cos() - 1e-12 {
@@ -450,9 +600,14 @@ impl ForestLayout {
         if !extra_m.is_finite() || extra_m < 0. {
             return None;
         }
-        self.villages
-            .iter()
-            .filter_map(|v| {
+        self.village_near_candidates(q, extra_m,
+            self.village_candidates(q, extra_m / self.radius_m))
+    }
+    fn village_near_candidates(&self, q: DVec3, extra_m: f64,
+        candidates: impl IntoIterator<Item = usize>) -> Option<VillageId> {
+        candidates.into_iter()
+            .filter_map(|index| {
+                let v = &self.villages[index];
                 let d = arc_angle(q, v.direction) * self.radius_m;
                 (d <= v.clearing_radius_m + extra_m).then_some((d, v.id))
             })
@@ -474,7 +629,11 @@ impl ForestLayout {
             && self.road_near(direction, clearance_m).is_none()
     }
     pub fn forest_density(&self, sample: &TerrainSample) -> f64 {
-        if sample.water != WaterKind::Dry || !self.allows_vegetation(sample.direction, 2.0) {
+        self.forest_density_using(sample, |q, clearance| self.allows_vegetation(q, clearance))
+    }
+    fn forest_density_using(&self, sample: &TerrainSample,
+        allowed: impl Fn(DVec3, f64) -> bool) -> f64 {
+        if sample.water != WaterKind::Dry || !allowed(sample.direction, 2.0) {
             return 0.;
         }
         let p = sample.direction * self.radius_m;
@@ -490,12 +649,39 @@ impl ForestLayout {
         terrain: &ForestTerrain,
         cell: NodeId,
     ) -> Vec<VegetationAnchor> {
+        self.vegetation_for_cell_impl(terrain, cell, true)
+    }
+    fn vegetation_for_cell_impl(&self, terrain: &ForestTerrain, cell: NodeId,
+        use_index: bool) -> Vec<VegetationAnchor> {
         if !self.matches_terrain(terrain) || cell.0 as usize >= self.coarse_cell_count() {
             return Vec::new();
         }
         let n = self.settings.graph_face_side as usize;
         let (face, i, j) = unpack(cell.0 as usize, n);
         let sub = self.settings.vegetation_subdivisions as usize;
+        // Every raw jittered slot lies inside this cube-cell rectangle. Along
+        // a straight raw-coordinate segment, normalization has angular speed
+        // <= |raw derivative| because the fixed face coordinate has abs=1.
+        // Thus sqrt(2)/n bounds its angular distance from the cell center.
+        // Both density (2m) and every existing kind margin (<=3m) share one
+        // conservative candidate query per cell instead of a world scan/slot.
+        let center = face_dir(face, center_coord(i as f64, n), center_coord(j as f64, n));
+        let cell_angle = 2.0_f64.sqrt() / n as f64;
+        let reach = cell_angle + 3. / self.radius_m;
+        let road_candidates = if use_index { self.road_candidates(center, reach) }
+            else { (0..self.roads.len()).collect() };
+        let village_candidates = if use_index { self.village_candidates(center, reach) }
+            else { (0..self.villages.len()).collect() };
+        let cell_chord = angular_chord(cell_angle) + INDEX_CHORD_PAD;
+        let allowed = |direction: DVec3, clearance_m: f64| {
+            let Some(q) = unit(direction) else { return false; };
+            if !clearance_m.is_finite() || clearance_m < 0. { return false; }
+            if clearance_m > 3. || q.distance_squared(center) > cell_chord * cell_chord {
+                return self.allows_vegetation(direction, clearance_m);
+            }
+            self.village_near_candidates(q, clearance_m, village_candidates.iter().copied()).is_none()
+                && self.road_near_candidates(q, clearance_m, road_candidates.iter().copied()).is_none()
+        };
 // E290_LAYOUT_EXTENSION_BEGIN
         // The only possible arch is the central slot of an even interior
         // coarse cell. Predetermine it with the very same immutable recipe,
@@ -512,11 +698,11 @@ impl ForestLayout {
             let q=face_dir(face,u,v);
             terrain.sample(q).and_then(|sample|{
                 let biome=crate::terrain::biome::mix(self.seed,self.radius_m,terrain.settings().lake_level_m,&sample).select(rand01(key^0xe290_101));
-                let density=self.forest_density(&sample);
+                let density=self.forest_density_using(&sample,&allowed);
                 (sample.water==WaterKind::Dry&&sample.slope_radians().to_degrees()<=24.
                     && rand01(key^0xc3a7)<=((density*0.72+0.10)*biome.density_factor()).min(0.96)
                     && habitat_kind(biome.flora(rand01(key^0x423e)))==VegetationKind::Arid
-                    && rand01(key^0xe290_a2c)<0.35&&self.allows_vegetation(q,2.8)
+                    && rand01(key^0xe290_a2c)<0.35&&allowed(q,2.8)
                     && valid_arch_footing(terrain,&sample,rand01(key^0xb468)*std::f64::consts::TAU,
                         f64::from(((0.80+0.45*rand01(key^0xa5a5)) as f32).min(0.9_f32))))
                     .then_some((id,q))
@@ -557,7 +743,7 @@ impl ForestLayout {
                 } else if let Some(biome) = selected_biome {
                     // Occupied-slot density follows the drawn habitat. A
                     // dense forest transitions naturally to sparse dry tufts.
-                    let density = self.forest_density(&s);
+                    let density = self.forest_density_using(&s, &allowed);
                     if choose > ((density * 0.72 + 0.10) * biome.density_factor()).min(0.96) {
                         continue;
                     }
@@ -565,7 +751,7 @@ impl ForestLayout {
                     if arch_candidate.is_some_and(|(anchor,_)|anchor==id) {VegetationKind::AridRock} else {role}
 // E290_LAYOUT_EXTENSION_END
                 } else {
-                    let density = self.forest_density(&s);
+                    let density = self.forest_density_using(&s, &allowed);
                     if choose > density * 0.72 + 0.10 {
                         continue;
                     }
@@ -603,7 +789,7 @@ impl ForestLayout {
                     continue;
                 }
 // E290_LAYOUT_EXTENSION_END
-                if !self.allows_vegetation(q, clearance) {
+                if !allowed(q, clearance) {
                     continue;
                 }
                 result.push(VegetationAnchor {
@@ -1321,6 +1507,84 @@ fn add_loops(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spatial_caps_preserve_full_exact_queries_and_vegetation_all_selected_sizes() {
+        use crate::terrain::SelectedPlanetRecipe;
+        for (size_id,radius,raster,n,villages,links,sub) in [
+            (0,1000.,131_072,28,6,2,8),
+            (1,2000.,262_144,56,24,5,8),
+            (2,6250.,1_048_576,128,120,16,11),
+        ] {
+            let settings=ForestLayoutSettings {
+                graph_face_side:n,village_count:villages,additional_links:links,
+                vegetation_subdivisions:sub,..Default::default()
+            };
+            let terrain=ForestTerrain::with_selected_recipe(42,radius,ForestTerrainSettings::default(),
+                SelectedPlanetRecipe {size_id,version:1,face_resolution:raster,graph_face_side:n,
+                    village_count:villages,additional_links:links,vegetation_subdivisions:sub,
+                    biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION}).unwrap();
+            let layout=ForestLayout::new(&terrain,settings).unwrap();
+            assert!(layout.road_index.root.is_some() && layout.village_index.root.is_some());
+            let mut directions=vec![DVec3::Y,DVec3::NEG_Y,DVec3::X,DVec3::NEG_Z,
+                DVec3::new(1.,1.,0.).normalize(),DVec3::new(1.,-1.,1.).normalize()];
+            directions.extend(layout.villages.iter().take(2).map(|v|v.direction));
+            let road_count=layout.roads.len();
+            for road in layout.roads.iter().step_by((road_count/8).max(1))
+                .chain(layout.roads.iter().find(|r|face_uv(r.start).0!=face_uv(r.end).0)) {
+                let mid=point_on_arc(road.start,road.end,0.5);
+                let across=road.start.cross(road.end).normalize();
+                directions.extend([road.start,road.end,mid,
+                    offset(mid,across,road.half_width_m,radius),
+                    offset(mid,across,road.half_width_m+3.,radius)]);
+            }
+            let mut cells=BTreeSet::new();
+            for q in directions {
+                let q=unit(q*12345.).unwrap();
+                for extra in [0.,0.9,3.,140.,f64::MAX] {
+                    let actual=layout.road_near(q,extra);
+                    let exact=layout.road_near_candidates(unit(q).unwrap(),extra,0..road_count);
+                    assert_eq!(actual,exact);
+                    let actual=layout.village_near(q,extra);
+                    let exact=layout.village_near_candidates(unit(q).unwrap(),extra,0..layout.villages.len());
+                    assert_eq!(actual,exact);
+                }
+                // Compare exact stable ID, ground, role, scale, and yaw.
+                cells.insert(layout.cell_for(q).unwrap());
+            }
+            for cell in cells.into_iter().take(18) {
+                assert_eq!(layout.vegetation_for_cell(&terrain,cell),
+                    layout.vegetation_for_cell_impl(&terrain,cell,false));
+            }
+            let home=layout.villages[0].direction;
+            assert!(layout.road_candidates(home,3./radius).len()<road_count);
+            assert!(layout.village_candidates(home,3./radius).len()<layout.villages.len());
+            assert_eq!(layout.road_candidates(home,f64::MAX).len(),road_count);
+        }
+    }
+
+    #[test]
+    fn spatial_cap_tree_is_conservative_at_poles_seams_and_invalid_bounds() {
+        let centers=[DVec3::Y,DVec3::NEG_Y,DVec3::X,DVec3::NEG_X,DVec3::Z,DVec3::NEG_Z,
+            DVec3::new(1.,1.,1.).normalize(), DVec3::new(1.,-1.,-1.).normalize(),
+            DVec3::new(-1.,1.,-1.).normalize(), DVec3::new(-1.,-1.,1.).normalize()];
+        let angles=[0.0001,0.001,0.1,0.02,0.01,0.3,0.004,0.07,0.19,0.2];
+        let index=SpatialCapIndex::new(centers.into_iter().zip(angles).enumerate()
+            .map(|(i,(q,a))|CapEntry::new(i,q,a)));
+        for center in centers {
+            for reach in [0.,0.01,0.3,0.7] {
+                let got=index.candidates(center,reach,centers.len());
+                for (i,(q,a)) in centers.into_iter().zip(angles).enumerate() {
+                    if arc_angle(center,q)<=reach+a {
+                        assert!(got.contains(&i));
+                    }
+                }
+            }
+        }
+        let invalid=SpatialCapIndex::new([None,CapEntry::new(1,DVec3::Y,0.1)].into_iter());
+        assert_eq!(invalid.candidates(DVec3::X,0.01,2),vec![0,1]);
+        assert_eq!(index.candidates(DVec3::ZERO,0.01,centers.len()).len(),centers.len());
+    }
 // E290_LAYOUT_EXTENSION_BEGIN
     #[test]
     fn selected_nearest_cache_exact_after_successful_routes_preserves_ties_and_skips(){

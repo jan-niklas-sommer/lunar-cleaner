@@ -3,7 +3,7 @@
 //! authority. The owner alone purchases/loads buildings; residents are views.
 use super::*;
 use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
-    mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::{AssetId,RenderAssetUsages},
+    mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::{Asset,AssetId,RenderAssetUsages},ecs::message::{Messages,MessageCursor},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
 use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::{StationBounds,StationAuthorityRead},robot_contact_plane::FrozenRobotTrackProfile};
@@ -13,7 +13,7 @@ use global_session_bridge::{TopologyMutationTarget,MutationProgress};
 use global_supply::{Building,BuildingId,BuildKind,BuildLinks,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,
     gas_generator::FrozenGasGeneratorTerms};
 use thaw::{FrostCell,FrostTileKey};
-use std::collections::BTreeMap;
+use std::{collections::{BTreeMap,BTreeSet},sync::Mutex};
 // The optional V14 read still cannot activate any root/collider. Mandatory
 // V15 uses the same original renderer and an opaque native root witness.
 #[path="forest_session_industry_topology.rs"]
@@ -41,9 +41,9 @@ pub(super) fn install_generator_source(app:&mut App,actual_root:&Path,expected:F
     Ok(())
 }
 fn refresh_generator_source(world:&mut World){
-    if !world.get_resource::<GeneratorOriginal>().is_some_and(GeneratorOriginal::pending){return;}
+    if world.get_resource::<GeneratorOriginal>().is_none_or(GeneratorOriginal::invalid){return;}
     world.resource_scope(|w,mut source:Mut<GeneratorOriginal>|{
-        if let Err(e)=source.refresh(w){warn!("selected original generator source: {e}");}
+        if let Err(e)=source.refresh_for_frame(w){warn!("selected original generator source: {e}");}
     });
 }
 pub(super) fn generator_source_ready(world:&World,actual_root:&Path,expected:FrozenGasGeneratorTerms)->bool{
@@ -353,21 +353,32 @@ fn ground_frame_for(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,gas:Optio
             ||live&&(view.support.blocked(earth)||view.support.support_radius(&view.terrain,direction).is_none_or(|r|(r-earth.length()).abs()>0.025)){return None;}
     }}Some(frame)
 }
-fn all_frost_clear(frost:&FrostSurface,frame:LocalFrame,bounds:Bounds)->bool{
-    // Conservative whole tile clearance for the projected footprint. On a
-    // cube face boundary reject rather than skip a sliver of retained snow.
-    let mut cells=Vec::new();
+// Keep the identical conservative four-corner/padded tile predicate.
+// The rectangle is also the read-set retained by a prepared static route.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct FrostRect{face:thaw::FrostFace,x0:u32,x1:u32,y0:u32,y1:u32}
+impl FrostRect{
+    fn clear(self,frost:&FrostSurface)->bool{
+        (self.x0..=self.x1).all(|x|(self.y0..=self.y1).all(|y|
+            frost.tile_is_clear(FrostTileKey{face:self.face,x,y})==Some(true)))
+    }
+}
+fn frost_rect(frost:&FrostSurface,frame:LocalFrame,bounds:Bounds)->Option<FrostRect>{
+    // On a cube face boundary reject rather than skip a sliver of retained snow.
+    let mut cells=Vec::with_capacity(4);
     for x in [bounds.min.x,bounds.max.x]{for z in [bounds.min.z,bounds.max.z]{
-        let Some(c)=frost.cell_at(frame.local_to_body(DVec3::new(x as f64,0.,z as f64)).normalize()) else{return false;};cells.push(c);
+        cells.push(frost.cell_at(frame.local_to_body(DVec3::new(x as f64,0.,z as f64)).normalize())?);
     }}
-    let face=cells[0].face;if cells.iter().any(|c|c.face!=face){return false;}
+    let face=cells[0].face;if cells.iter().any(|c|c.face!=face){return None;}
     let edge=frost.tile_edge();let max=frost.face_resolution()-1;
-    let x0=cells.iter().map(|c|c.x).min().unwrap().saturating_sub(1)/edge;
-    let x1=cells.iter().map(|c|c.x).max().unwrap().saturating_add(1).min(max)/edge;
-    let y0=cells.iter().map(|c|c.y).min().unwrap().saturating_sub(1)/edge;
-    let y1=cells.iter().map(|c|c.y).max().unwrap().saturating_add(1).min(max)/edge;
-    if (x1-x0+1).saturating_mul(y1-y0+1)>MAX_FROST_TILES{return false;}
-    (x0..=x1).all(|x|(y0..=y1).all(|y|frost.tile_is_clear(FrostTileKey{face,x,y})==Some(true)))
+    let x0=cells.iter().map(|c|c.x).min()?.saturating_sub(1)/edge;
+    let x1=cells.iter().map(|c|c.x).max()?.saturating_add(1).min(max)/edge;
+    let y0=cells.iter().map(|c|c.y).min()?.saturating_sub(1)/edge;
+    let y1=cells.iter().map(|c|c.y).max()?.saturating_add(1).min(max)/edge;
+    ((x1-x0+1).saturating_mul(y1-y0+1)<=MAX_FROST_TILES).then_some(FrostRect{face,x0,x1,y0,y1})
+}
+fn all_frost_clear(frost:&FrostSurface,frame:LocalFrame,bounds:Bounds)->bool{
+    frost_rect(frost,frame,bounds).is_some_and(|r|r.clear(frost))
 }
 #[derive(Component,Clone,Copy)]
 struct IndustryResident(BuildingId);
@@ -705,6 +716,32 @@ fn plan_generator_links_with_read(world:&World,actual:&generator_geometry::Gener
     // immutable paid ledger and new BuildingId allocation remain in the
     // existing owner/capture/restore transaction, not this geometry helper.
     Some(GeneratorSitePlan{scene:actual.scene(),frame,bounds:model,gas_from,storage,pipe,cable})
+}
+/// Retain the actual Frost read-set of the exact accepted two-link plan.
+/// These are the same cabinet, pipe-part, intermediate cable and whole
+/// cable-box rectangles checked by plan_generator_links_with_read. The
+/// separately authenticated feed field is still read from live Frost.
+fn generator_route_rects(world:&World,frost:&FrostSurface,plan:&GeneratorSitePlan)->Option<Vec<FrostRect>>{
+    let view=world.get_resource::<WorldView>()?;
+    let frame=plan.frame;
+    let mut rects=vec![frost_rect(frost,frame,plan.bounds)?];
+    for part in &plan.pipe{
+        let center=frame.local_to_body(part.bounds.center().as_dvec3());
+        let local=model_frame(view.terrain.sample(center.try_normalize()?)?.ground_position())?;
+        rects.push(frost_rect(frost,local,conservative(mapped_bounds(frame,part.bounds,local)))?);
+    }
+    for &point in plan.cable.iter().skip(1).take(plan.cable.len().saturating_sub(2)){
+        rects.push(frost_rect(frost,model_frame(point)?,Bounds{min:Vec3::splat(-0.15),max:Vec3::splat(0.15)})?);
+    }
+    for bounds in cable_boxes(frame,&plan.cable){
+        let center=frame.local_to_body(bounds.center().as_dvec3());
+        let local=model_frame(view.terrain.sample(center.try_normalize()?)?.ground_position())?;
+        rects.push(frost_rect(frost,local,mapped_bounds(frame,bounds,local))?);
+    }
+    // Never truncate the checked set; equivalent rectangles may be shared.
+    rects.sort_unstable_by_key(|r|(r.face,r.x0,r.x1,r.y0,r.y1));
+    rects.dedup();
+    rects.iter().all(|r|r.clear(frost)).then_some(rects)
 }
 fn same_ground(a:DVec3,b:DVec3)->bool{a.to_array().map(f64::to_bits)==b.to_array().map(f64::to_bits)}
 fn same_links(a:BuildLinks,b:BuildLinks)->bool{match (a,b){
@@ -1354,15 +1391,127 @@ fn connector_pose(world:&World,root:Entity,mut e:Entity,name:&str)->Option<Affin
     }None
 }
 struct GeneratorPresentationContext<'a>{root:&'a Path,expected:FrozenGasGeneratorTerms,frost:&'a FrostSurface,station:&'a NormalHomebasePlan}
-type GeneratorSourceWitness=(Handle<WorldAsset>,Vec3,Vec3);
+struct GeneratorSourceWitness{scene:Handle<WorldAsset>,min:Vec3,max:Vec3,generation:Arc<()>}
+impl GeneratorSourceWitness{
+    fn matches(&self,read:&generator_geometry::GeneratorRead<'_>)->bool{
+        let bounds=read.bounds();
+        self.scene==read.scene()&&self.min==bounds.min&&self.max==bounds.max&&Arc::ptr_eq(&self.generation,read.generation())
+    }
+}
 fn generator_source_witness(world:&World,root:&Path,expected:Option<FrozenGasGeneratorTerms>)->Option<Option<GeneratorSourceWitness>>{
     match expected{
         None=>(!world.contains_resource::<GeneratorOriginal>()).then_some(None),
         Some(terms)=>{
             let actual=world.get_resource::<GeneratorOriginal>()?.read(world,root)?;
             if actual.terms()!=terms{return None;}let bounds=actual.bounds();
-            Some(Some((actual.scene(),bounds.min,bounds.max)))
+            Some(Some(GeneratorSourceWitness{scene:actual.scene(),min:bounds.min,max:bounds.max,generation:actual.generation().clone()}))
         },
+    }
+}
+
+/// Immutable spatial plans only. Never cache a current scene permission,
+/// a frame stamp, visibility, a mutable Frost value or a live actor.
+enum PreparedRoute{
+    Cable(Vec<Bounds>),
+    Pipe(Vec<PipePiece>),
+    Generator{plan:GeneratorSitePlan,rects:Vec<FrostRect>,cable_boxes:Vec<Bounds>},
+}
+struct PreparedRoutes{
+    rows:BTreeMap<BuildingId,PreparedRoute>,sources:RouteSourceWatch,
+}
+struct RouteEventCursor{
+    worlds:MessageCursor<AssetEvent<WorldAsset>>,meshes:MessageCursor<AssetEvent<Mesh>>,
+    materials:MessageCursor<AssetEvent<StandardMaterial>>,invalid:bool,
+}
+struct RouteSourceWatch{
+    worlds:BTreeSet<AssetId<WorldAsset>>,meshes:BTreeSet<AssetId<Mesh>>,
+    materials:BTreeSet<AssetId<StandardMaterial>>,cursor:Mutex<RouteEventCursor>,
+}
+fn read_source_events<A:Asset>(events:&Messages<AssetEvent<A>>,ids:&BTreeSet<AssetId<A>>,
+    cursor:&mut MessageCursor<AssetEvent<A>>,path_known:impl Fn(AssetId<A>)->bool)->bool{
+    if cursor.missed_messages(events)>0||cursor.len(events)>65_536{return true;}
+    // Consume every event, including unrelated transient terrain/FX assets.
+    // A changed source invalidates reuse even if the handle is unchanged.
+    let mut changed=false;
+    for event in cursor.read(events){
+        if let AssetEvent::Modified{id}|AssetEvent::Removed{id}=*event{
+            changed|=ids.contains(&id)||path_known(id);
+        }
+    }
+    changed
+}
+fn source_events_changed<A:Asset>(world:&World,server:&AssetServer,ids:&BTreeSet<AssetId<A>>,cursor:&mut MessageCursor<AssetEvent<A>>)->bool{
+    world.get_resource::<Messages<AssetEvent<A>>>().is_none_or(|events|
+        read_source_events(events,ids,cursor,|id|server.get_path(id).is_some_and(|p|p.path().starts_with("models/supply"))))
+}
+impl RouteSourceWatch{
+    fn capture(world:&World,gas:&Handle<WorldAsset>,generator:Option<&GeneratorSourceWitness>)->Option<Self>{
+        let bank=world.get_resource::<IndustryModels>()?;
+        let mut worlds:BTreeSet<_>=bank.models.values().map(|m|m.scene.id()).collect();
+        worlds.insert(gas.id());if let Some(source)=generator{worlds.insert(source.scene.id());}
+        let mut meshes=BTreeSet::new();let mut materials=BTreeSet::new();
+        let assets=world.get_resource::<Assets<WorldAsset>>()?;
+        for &id in &worlds{
+            let scene=&assets.get(id)?.world;
+            let mut query=scene.try_query::<(&Mesh3d,&MeshMaterial3d<StandardMaterial>)>()?;
+            for (mesh,material) in query.iter(scene){
+                meshes.insert(mesh.0.id());materials.insert(material.0.id());
+                if meshes.len()>65_536||materials.len()>65_536{return None;}
+            }
+        }
+        let cursor=RouteEventCursor{
+            worlds:world.get_resource::<Messages<AssetEvent<WorldAsset>>>()?.get_cursor_current(),
+            meshes:world.get_resource::<Messages<AssetEvent<Mesh>>>()?.get_cursor_current(),
+            materials:world.get_resource::<Messages<AssetEvent<StandardMaterial>>>()?.get_cursor_current(),invalid:false,
+        };
+        Some(Self{worlds,meshes,materials,cursor:Mutex::new(cursor)})
+    }
+    fn current(&self,world:&World)->bool{
+        let Some(server)=world.get_resource::<AssetServer>()else{return false;};
+        let Ok(mut cursor)=self.cursor.lock()else{return false;};
+        if cursor.invalid{return false;}
+        let changed=source_events_changed(world,server,&self.worlds,&mut cursor.worlds)
+            |source_events_changed(world,server,&self.meshes,&mut cursor.meshes)
+            |source_events_changed(world,server,&self.materials,&mut cursor.materials);
+        cursor.invalid=changed;
+        !changed
+    }
+}
+impl PreparedRoutes{
+    fn prepare(world:&World,root:&Path,home:DVec3,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface,
+        station:&NormalHomebasePlan,expected:Option<FrozenGasGeneratorTerms>,gas:&Handle<WorldAsset>,
+        generator:Option<&GeneratorSourceWitness>)->Option<Self>{
+        let actual=match expected{
+            None=>None,
+            Some(terms)=>{
+                let read=world.get_resource::<GeneratorOriginal>()?.read(world,root)?;
+                if read.terms()!=terms||!generator?.matches(&read){return None;}Some(read)
+            },
+        };
+        let mut rows=BTreeMap::new();
+        for (&id,b) in buildings{
+            let frame=model_frame(b.ground)?;
+            let route=match b.kind{
+                BuildKind::Solarzelle{speicher}=>{
+                    let link=buildings.get(&speicher).filter(|q|q.kind==BuildKind::Speicher)?;
+                    PreparedRoute::Cable(cable_boxes(frame,&cable_path(world,home,b.ground,b.kind,link.ground,Some(id),None,false,false)?))
+                },
+                BuildKind::Pipeline{from}=>{
+                    let link=buildings.get(&from).filter(|q|matches!(q.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))?;
+                    PreparedRoute::Pipe(pipe_geometry(world,frame,b.ground,link.ground)?)
+                },
+                BuildKind::GasGenerator{from,speicher}=>{
+                    let plan=plan_generator_links_with_read(world,actual.as_ref()?,home,b.ground,from,speicher,buildings,Some(id),frost,false,false,Some(station))?;
+                    let rects=generator_route_rects(world,frost,&plan)?;
+                    let cable_boxes=cable_boxes(plan.frame,&plan.cable);
+                    PreparedRoute::Generator{plan,rects,cable_boxes}
+                },
+                _=>continue,
+            };
+            rows.insert(id,route);
+        }
+        let sources=RouteSourceWatch::capture(world,gas,generator)?;
+        Some(Self{rows,sources})
     }
 }
 enum ResidentGeometry{
@@ -1399,7 +1548,7 @@ impl IndustryPresentation{
     /// cable or pipe geometry. Mutable storage amounts are not copied as
     /// pose identity; stable BuildingId/kind/ground/link are exact.
     pub(super) fn combined_rows_current(&self,world:&World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,deep:bool)->bool{
-        self.rows_current_inner(world,home,pilot,buildings,deep,None)
+        self.rows_current_inner(world,home,pilot,buildings,deep,None,None)
     }
     /// Exact actual selected canonical combined station witness. The typed
     /// checkpoint/activation read conveys the immutable generator terms,
@@ -1408,27 +1557,33 @@ impl IndustryPresentation{
         read:&CombinedStationIndustryRead<'_>,station:&NormalHomebasePlan,deep:bool)->bool{
         let Some(expected)=read.generator_terms else{return self.combined_rows_current(world,home,pilot,read.buildings,deep);};
         let Some(actual)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).filter(|r|r.terms()==expected)else{return false;};
-        self.rows_current_inner(world,home,pilot,read.buildings,deep,Some((&actual,read.frost,station)))
+        self.rows_current_inner(world,home,pilot,read.buildings,deep,Some((&actual,read.frost,station)),None)
     }
     /// The actual combined scene has already matched its typed owner / peer
     /// and exact topology frontier. Keep the same single renderer, checking
     /// the original source witness even when no generator has been bought.
     fn combined_network_rows_current(&self,world:&World,root:&Path,home:DVec3,pilot:LocalFrame,
         buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface,station:&NormalHomebasePlan,
-        expected:Option<FrozenGasGeneratorTerms>,original:Option<&GeneratorSourceWitness>)->bool{
+        expected:Option<FrozenGasGeneratorTerms>,original:Option<&GeneratorSourceWitness>,prepared:Option<&PreparedRoutes>)->bool{
+        // If a source event has been missed, or a relevant asset changed,
+        // abandon the cached spatial plans and repeat the complete old
+        // physical read. Root/child/visibility/asset checks remain deep in
+        // BOTH branches. Full callers explicitly pass None.
+        let prepared=prepared.filter(|p|p.sources.current(world));
         match expected{
             None=>original.is_none()&&!world.contains_resource::<GeneratorOriginal>()
-                &&self.combined_rows_current(world,home,pilot,buildings,true),
+                &&self.rows_current_inner(world,home,pilot,buildings,true,None,prepared),
             Some(terms)=>{
-                let Some(read)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read(world,root)).filter(|r|r.terms()==terms)else{return false;};
-                let bounds=read.bounds();
-                if original!=Some(&(read.scene(),bounds.min,bounds.max)){return false;}
-                self.rows_current_inner(world,home,pilot,buildings,true,Some((&read,frost,station)))
+                let Some(read)=world.get_resource::<GeneratorOriginal>().and_then(|s|
+                    if prepared.is_some(){s.read_loaded(world,root,terms)}else{s.read(world,root)})
+                    .filter(|r|r.terms()==terms)else{return false;};
+                if !original.is_some_and(|o|o.matches(&read)){return false;}
+                self.rows_current_inner(world,home,pilot,buildings,true,Some((&read,frost,station)),prepared)
             },
         }
     }
     fn rows_current_inner(&self,world:&World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,deep:bool,
-        generator:Option<(&generator_geometry::GeneratorRead<'_>,&FrostSurface,&NormalHomebasePlan)>)->bool{
+        generator:Option<(&generator_geometry::GeneratorRead<'_>,&FrostSurface,&NormalHomebasePlan)>,prepared:Option<&PreparedRoutes>)->bool{
         if !IndustryModels::ready(world)||self.rows.len()!=buildings.len(){return false;}
         let Some(bank)=world.get_resource::<IndustryModels>()else{return false;};
         for (&id,b) in buildings{
@@ -1456,9 +1611,23 @@ impl IndustryPresentation{
                     ||world.get::<InheritedVisibility>(*entity)!=Some(&InheritedVisibility::VISIBLE)
                     ||!world.get::<GlobalTransform>(*entity).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected)){return false;}
                 if deep{
-                    let Some(plan)=plan_generator_links_with_read(world,actual,home,b.ground,from,speicher,buildings,Some(id),frost,false,false,Some(station))else{return false;};
-                    let boxes=cable_boxes(frame,&plan.cable);
-                    if plan.scene!=*scene||plan.frame!=frame||plan.pipe.len()!=pipe.len()
+                    let fresh_plan;let fresh_boxes;
+                    let (plan,boxes)=match prepared.map(|p|p.rows.get(&id)){
+                        Some(Some(PreparedRoute::Generator{plan,rects,cable_boxes}))=>{
+                            // The identical live Frost predicate is still
+                            // evaluated; restore/regression cannot reuse a
+                            // previously clear cell as a current permission.
+                            if generator_feed_root(world,buildings,from,frost).is_none()||rects.iter().any(|r|!r.clear(frost)){return false;}
+                            (plan,cable_boxes)
+                        },
+                        Some(_)=>return false,
+                        None=>{
+                            let Some(plan)=plan_generator_links_with_read(world,actual,home,b.ground,from,speicher,buildings,Some(id),frost,false,false,Some(station))else{return false;};
+                            fresh_plan=plan;fresh_boxes=cable_boxes(frame,&fresh_plan.cable);
+                            (&fresh_plan,&fresh_boxes)
+                        },
+                    };
+                    if plan.scene!=*scene||plan.gas_from!=from||plan.storage!=speicher||plan.frame!=frame||plan.pipe.len()!=pipe.len()
                         ||plan.pipe.iter().zip(pipe).any(|(a,b)|a.model!=b.model||a.local!=b.local||a.bounds.min!=b.bounds.min||a.bounds.max!=b.bounds.max)
                         ||boxes.len()!=r.route_bounds.len()-pipe.len()||boxes.iter().zip(&r.route_bounds[pipe.len()..]).any(|(a,b)|a.min!=b.min||a.max!=b.max){return false;}
                 }
@@ -1484,8 +1653,15 @@ impl IndustryPresentation{
                         ||world.get::<Visibility>(*entity)!=Some(&Visibility::Inherited)||world.get::<InheritedVisibility>(*entity)!=Some(&InheritedVisibility::VISIBLE)
                         ||!world.get::<GlobalTransform>(*entity).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected)){return false;}
                     if deep{
-                        let Some(path)=cable_path(world,home,b.ground,b.kind,link.ground,Some(id),None,false,false)else{return false;};
-                        let boxes=cable_boxes(frame,&path);
+                        let fresh;
+                        let boxes=match prepared.map(|p|p.rows.get(&id)){
+                            Some(Some(PreparedRoute::Cable(v)))=>v,
+                            Some(_)=>return false,
+                            None=>{
+                                let Some(path)=cable_path(world,home,b.ground,b.kind,link.ground,Some(id),None,false,false)else{return false;};
+                                fresh=cable_boxes(frame,&path);&fresh
+                            },
+                        };
                         if boxes.len()!=r.route_bounds.len()||boxes.iter().zip(&r.route_bounds).any(|(a,b)|a.min!=b.min||a.max!=b.max){return false;}
                     }
                 },
@@ -1493,7 +1669,15 @@ impl IndustryPresentation{
                     let Some(link)=buildings.get(&from).filter(|q|matches!(q.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))else{return false;};
                     if r.cable.is_some()||r.route_parts.is_empty()||r.route_parts.len()!=r.route_bounds.len(){return false;}
                     if deep{
-                        let Some(parts)=pipe_geometry(world,frame,b.ground,link.ground)else{return false;};
+                        let fresh;
+                        let parts=match prepared.map(|p|p.rows.get(&id)){
+                            Some(Some(PreparedRoute::Pipe(v)))=>v,
+                            Some(_)=>return false,
+                            None=>{
+                                let Some(parts)=pipe_geometry(world,frame,b.ground,link.ground)else{return false;};
+                                fresh=parts;&fresh
+                            },
+                        };
                         if parts.len()!=r.route_parts.len(){return false;}
                         for (i,p) in parts.iter().enumerate(){
                             let e=r.route_parts[i];let b=conservative(p.bounds);let Some(source)=bank.part(world,p.model)else{return false;};
@@ -1774,5 +1958,44 @@ impl IndustryPresentation{
         let mat=self.material.get_or_insert_with(||world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial{base_color:Color::srgb(0.12,0.17,0.18),perceptual_roughness:0.7,..default()})).clone();
         let entity=world.spawn((Mesh3d(handle.clone()),MeshMaterial3d(mat),global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot),Visibility::Hidden)).id();
         Ok((entity,handle))
+    }
+}
+
+
+#[cfg(test)]
+mod prepared_route_tests{
+    use super::*;
+    #[test]
+    fn retained_frost_rectangle_rechecks_exact_live_clear_tiles(){
+        let mut frost=FrostSurface::new(12.,64).unwrap();
+        let frame=model_frame(DVec3::Y*12.).unwrap();
+        let bounds=Bounds{min:Vec3::splat(-0.15),max:Vec3::splat(0.15)};
+        let rect=frost_rect(&frost,frame,bounds).unwrap();
+        assert!(!rect.clear(&frost));
+        frost.apply_disc(DVec3::Y,12.*std::f64::consts::PI,255).unwrap();
+        assert!(rect.clear(&frost)&&all_frost_clear(&frost,frame,bounds));
+        // A rejoin/restore with identical raster geometry but colder values
+        // must never inherit the old true result.
+        let restored=FrostSurface::new(12.,64).unwrap();
+        assert_eq!(frost_rect(&restored,frame,bounds),Some(rect));
+        assert!(!rect.clear(&restored)&&!all_frost_clear(&restored,frame,bounds));
+    }
+    #[test]
+    fn route_source_event_cursor_ignores_unrelated_assets_but_rejects_known_edits_and_gaps(){
+        let mut assets=Assets::<Mesh>::default();
+        let make=||Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::default());
+        let known=assets.add(make());let other=assets.add(make());
+        let ids=BTreeSet::from([known.id()]);
+        let mut events=Messages::<AssetEvent<Mesh>>::default();
+        let mut cursor=events.get_cursor_current();
+        events.write(AssetEvent::Modified{id:other.id()});
+        assert!(!read_source_events(&events,&ids,&mut cursor,|_|false));
+        events.write(AssetEvent::Modified{id:known.id()});
+        assert!(read_source_events(&events,&ids,&mut cursor,|_|false));
+        events.write(AssetEvent::Removed{id:other.id()});
+        assert!(read_source_events(&events,&ids,&mut cursor,|id|id==other.id()));
+        events.write(AssetEvent::Modified{id:other.id()});
+        events.update();events.update();
+        assert!(read_source_events(&events,&ids,&mut cursor,|_|false));
     }
 }

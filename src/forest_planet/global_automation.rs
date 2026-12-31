@@ -3,7 +3,7 @@
 //! canonical Heat/Story/Wallet authority consumes each resulting work intent.
 use crate::{
     global_supply::{OrderId, PaidOrder, bounded_rows, surface_distance},
-    thaw::{FINE_FROST_VERSION, FROST_VERSION, FrostCell, FrostSurface, ThawDelta},
+    thaw::{FINE_FROST_VERSION, FROST_VERSION, FrostCell, FrostFace, FrostTileKey, FrostSurface, ThawDelta},
 };
 use bevy::math::DVec3;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -14,6 +14,186 @@ pub(crate) const MAX_ROUTE_CELLS: usize = 2048;
 const SCANS_PER_TICK: usize = 16;
 pub(crate) const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
 const DISTANCE_EPS_M: f64 = 1e-7;
+// AreaMissionV1 is explicitly selected only by the actual compact native
+// original-track request. The input markers are impossible canonical cells;
+// they never enter traversal or the legacy persisted waypoint route.
+const AREA_MISSION_REQUEST_V1:FrostCell=FrostCell{face:FrostFace::PosX,x:u32::MAX,y:1};
+const AREA_MISSION_SEPARATOR:FrostCell=FrostCell{face:FrostFace::PosX,x:u32::MAX,y:2};
+const AREA_MISSION_CURSOR_V1:u32=1<<31; // old valid cursors are <2048
+pub(crate) const MAX_AREA_MISSION_CAPS:usize=1024;
+const MAX_AREA_MISSION_WAYPOINTS:usize=100;
+const MISSION_QUERY_NODES:usize=32_768;
+const MISSION_QUERY_CELLS:usize=262_144;
+/// Explicit native request envelope. Caller independently reproduces the
+/// same immutable original work-cap centres before admitting the command.
+pub(crate) fn area_mission_request(route:&[FrostCell],centres:&[FrostCell])->Result<Vec<FrostCell>,String>{
+    if !(2..=MAX_AREA_MISSION_WAYPOINTS).contains(&route.len())||!(1..=MAX_AREA_MISSION_CAPS).contains(&centres.len())
+        ||route.len()+centres.len()+2>MAX_ROUTE_CELLS{return Err("bounded area mission request exceeded".into());}
+    let mut request=Vec::with_capacity(route.len()+centres.len()+2);
+    request.push(AREA_MISSION_REQUEST_V1);request.extend_from_slice(route);
+    request.push(AREA_MISSION_SEPARATOR);request.extend_from_slice(centres);Ok(request)
+}
+pub(crate) fn split_area_mission_request(request:&[FrostCell])->Result<Option<(&[FrostCell],&[FrostCell])>,String>{
+    if request.first()!=Some(&AREA_MISSION_REQUEST_V1){
+        if request.iter().any(|c|*c==AREA_MISSION_REQUEST_V1||*c==AREA_MISSION_SEPARATOR){return Err("invalid mission request marker".into());}
+        return Ok(None);
+    }
+    let rest=&request[1..];let at=rest.iter().position(|c|*c==AREA_MISSION_SEPARATOR).ok_or("missing area mission separator")?;
+    let (route,tail)=rest.split_at(at);let centres=&tail[1..];
+    if !(2..=MAX_AREA_MISSION_WAYPOINTS).contains(&route.len())||!(1..=MAX_AREA_MISSION_CAPS).contains(&centres.len())
+        ||request.len()>MAX_ROUTE_CELLS||rest.iter().filter(|c|**c==AREA_MISSION_SEPARATOR).count()!=1
+        ||rest.contains(&AREA_MISSION_REQUEST_V1){return Err("invalid bounded area mission request".into());}
+    Ok(Some((route,centres)))
+}
+#[derive(Clone,Copy)]
+struct MissionCap{center:DVec3,chord:f64}
+impl MissionCap{
+    fn new(center:DVec3,radius_m:f64,planet_m:f64)->Option<Self>{
+        if !radius_m.is_finite()||radius_m<=0.||!planet_m.is_finite()||planet_m<=0.||radius_m>=planet_m*std::f64::consts::FRAC_PI_2{return None;}
+        Some(Self{center:center.try_normalize()?,chord:2.*(radius_m/planet_m*0.5).sin()})
+    }
+    fn contains(self,p:DVec3)->bool{self.center.distance_squared(p)<=self.chord*self.chord}
+}
+/// Exact remaining scalar witness in the *defined* mission region: each
+/// canonical cell centre within a cap belongs to that cap, and all its actual
+/// scalar frost must be zero. Not `cap_has_thawable` (which can report false
+/// at a partial-brush edge while a positive scalar remains). A second cap,
+/// when supplied, intersects with the genuine current physical work brush.
+/// Conservative spherical quadtree rejection and clear-tile checks ensure
+/// only local regions are visited, with one explicit shared query budget.
+fn mission_cold(frost:&FrostSurface,cap:MissionCap,work:Option<MissionCap>)->Result<bool,String>{
+    let(mut nodes,mut cells)=(MISSION_QUERY_NODES,MISSION_QUERY_CELLS);
+    mission_cold_limited(frost,cap,work,&mut nodes,&mut cells)
+}
+fn mission_cold_limited(frost:&FrostSurface,cap:MissionCap,work:Option<MissionCap>,nodes:&mut usize,cells:&mut usize)->Result<bool,String>{
+    *cells=cells.checked_sub(1).ok_or("mission local centre bound")?;
+    let accepts=|p:DVec3|cap.contains(p)&&work.is_none_or(|w|w.contains(p));
+    if let Some(c)=frost.cell_at(cap.center){
+        let p=frost.cell_direction(c).ok_or("invalid mission centre")?;
+        if accepts(p)&&frost.frost_cell(c).ok_or("invalid mission scalar")?>0{return Ok(true);}
+    }
+    for face in FrostFace::ALL{
+        if mission_cold_node(frost,face,0,0,frost.face_resolution(),cap,work,nodes,cells)?{return Ok(true);}
+    }
+    Ok(false)
+}
+#[allow(clippy::too_many_arguments)]
+fn mission_cold_node(frost:&FrostSurface,face:FrostFace,x:u32,y:u32,size:u32,cap:MissionCap,
+    work:Option<MissionCap>,nodes:&mut usize,cells:&mut usize)->Result<bool,String>{
+    *nodes=nodes.checked_sub(1).ok_or("mission local node bound")?;
+    let res=f64::from(frost.face_resolution());let uv=|index:f64|-1.+2.*index/res;
+    let p=face.direction(uv(f64::from(x)+f64::from(size)*0.5),uv(f64::from(y)+f64::from(size)*0.5));
+    // Same 1-Lipschitz normalized cube-chart bound as canonical FrostSurface.
+    let bound=2.0_f64.sqrt()*f64::from(size)/res;
+    let outside=|c:MissionCap|p.distance(c.center)>c.chord+bound+1e-14;
+    if outside(cap)||work.is_some_and(outside){return Ok(false);}
+    let edge=frost.tile_edge();
+    if size==edge{
+        let tile=FrostTileKey{face,x:x/edge,y:y/edge};
+        if frost.tile_is_clear(tile).ok_or("invalid mission tile")?{return Ok(false);}
+        let full=|c:MissionCap|p.distance(c.center)+bound<=c.chord-1e-14;
+        // A non-clear canonical tile contains a real positive scalar; here
+        // every cell centre is strictly inside both requested caps.
+        if full(cap)&&work.is_none_or(full){return Ok(true);}
+        for cy in y..y+edge{for cx in x..x+edge{
+            *cells=cells.checked_sub(1).ok_or("mission local cell bound")?;
+            let c=FrostCell{face,x:cx,y:cy};
+            if frost.frost_cell(c).ok_or("invalid mission cell")?==0{continue;}
+            let p=frost.cell_direction(c).ok_or("invalid mission cell direction")?;
+            if cap.contains(p)&&work.is_none_or(|w|w.contains(p)){return Ok(true);}
+        }}return Ok(false);
+    }
+    let half=size/2;
+    for(dx,dy)in [(0,0),(half,0),(0,half),(half,half)]{
+        if mission_cold_node(frost,face,x+dx,y+dy,half,cap,work,nodes,cells)?{return Ok(true);}
+    }
+    Ok(false)
+}
+struct AreaMission{
+    centres:Vec<FrostCell>, // full immutable V1 recipe, incl already cleared
+    caps:Vec<MissionCap>,
+    pending:VecDeque<usize>, // verified-clear retirement, rebuild on restore
+    radius_m:f64,
+    enclosing:MissionCap,
+    failed:bool,
+}
+impl AreaMission{
+    fn new(frost:&FrostSurface,route:&[FrostCell],centres:Vec<FrostCell>,width_m:f64)->Result<Self,String>{
+        if !frost.is_compact()||!(2..=MAX_AREA_MISSION_WAYPOINTS).contains(&route.len())
+            ||!(1..=MAX_AREA_MISSION_CAPS).contains(&centres.len())||route.len()+centres.len()+2>MAX_ROUTE_CELLS{
+            return Err("area mission needs explicit bounded compact original route".into());
+        }
+        // V1 target area is the union of interior discs, radius .4 of the
+        // frozen configured width, centred on every sampled original heater
+        // path point. The real work disc remains .5 width, providing margin
+        // for sub-cell centre quantization, snow and contact-plane changes.
+        let radius_m=width_m*0.4;
+        if !radius_m.is_finite()||radius_m<=0.||radius_m>4.{return Err("area mission local brush bound".into());}
+        let planet=frost.radius_m();
+        let route_dirs=route.iter().map(|&c|frost.cell_direction(c).ok_or("invalid mission route cell".to_string())).collect::<Result<Vec<_>,_>>()?;
+        let mut unique=BTreeSet::new();let mut caps=Vec::with_capacity(centres.len());
+        for &c in &centres{
+            if !unique.insert(c){return Err("duplicate area mission centre".into());}
+            let center=frost.cell_direction(c).ok_or("invalid area mission centre")?;
+            // Native verifies the exact authored path; this independent
+            // local bound prevents foreign remote targets even before that
+            // complete actual geometry witness is installed on restore.
+            if !route_dirs.iter().any(|&p|surface_distance(center,p,planet).is_some_and(|d|d<=24.)){
+                return Err("mission target outside verified local route".into());
+            }
+            caps.push(MissionCap::new(center,radius_m,planet).ok_or("invalid mission cap")?);
+        }
+        let first=caps[0].center;
+        let enclosing_m=caps.iter().map(|c|surface_distance(first,c.center,planet).unwrap_or(f64::INFINITY))
+            .fold(0.,f64::max)+radius_m;
+        let enclosing=MissionCap::new(first,enclosing_m,planet).ok_or("invalid bounded mission extent")?;
+        let pending=(0..caps.len()).collect();
+        Ok(Self{centres,caps,pending,radius_m,enclosing,failed:false})
+    }
+    fn any_cold(&self,frost:&FrostSurface)->Result<bool,String>{
+        // Bounded one-off assignment audit even for a wholly cleared path.
+        // If a valid local recipe is too fragmented to certify, no false
+        // clear result or unbounded main-thread work is permitted.
+        let(mut nodes,mut cells)=(MISSION_QUERY_NODES*64,MISSION_QUERY_CELLS*16);
+        for &cap in &self.caps{if mission_cold_limited(frost,cap,None,&mut nodes,&mut cells)?{return Ok(true);}}Ok(false)
+    }
+    fn has_power_demand(&self,frost:&FrostSurface)->bool{
+        !self.failed&&self.pending.front().is_some_and(|&i|mission_cold(frost,self.caps[i],None)==Ok(true))
+    }
+    fn retire_one(&mut self,frost:&FrostSurface)->Result<(),String>{
+        if let Some(i)=self.pending.pop_front(){match mission_cold(frost,self.caps[i],None){
+            Ok(false)=>{},Ok(true)=>self.pending.push_back(i),Err(e)=>{self.pending.push_front(i);self.failed=true;return Err(e);}
+        }}Ok(())
+    }
+    fn overlaps(&self,other:&Self,planet:f64)->bool{
+        if self.enclosing.center.distance(other.enclosing.center)>self.enclosing.chord+other.enclosing.chord+1e-14{return false;}
+        let chord=2.*((self.radius_m+other.radius_m)/planet*0.5).sin();let limit=(chord+1e-14).powi(2);
+        self.caps.iter().any(|a|other.caps.iter().any(|b|a.center.distance_squared(b.center)<=limit))
+    }
+    fn contains_cell(&self,frost:&FrostSurface,c:FrostCell)->bool{
+        // Unknown/invalid saved coordinates are never an overlap clearance.
+        frost.cell_direction(c).is_none_or(|p|self.caps.iter().any(|cap|cap.contains(p)))
+    }
+    fn accepts_contact(&self,frost:&FrostSurface,center:DVec3,radius_m:f64)->bool{
+        if self.failed{return false;}
+        let Some(work)=MissionCap::new(center,radius_m,frost.radius_m())else{return false;};
+        let sum=2.*((radius_m+self.radius_m)/frost.radius_m()*0.5).sin();let limit=(sum+1e-14).powi(2);
+        // Only one or a few nearby pending caps normally reach this expensive
+        // actual local intersection query. Never use guessed target frost as
+        // a positive receipt, nor scan the entire planet.
+        let mut eligible=None;
+        // Shared upper bound across all intersecting pending work caps (not
+        // an independent full budget for each of up to 1024 overlapping caps).
+        let(mut nodes,mut cells)=(MISSION_QUERY_NODES,MISSION_QUERY_CELLS);
+        for &i in &self.pending{
+            let cap=self.caps[i];if cap.center.distance_squared(work.center)>limit{continue;}
+            if !*eligible.get_or_insert_with(||frost.cap_has_thawable(center,radius_m).is_ok_and(|yes|yes)){return false;}
+            match mission_cold_limited(frost,cap,Some(work),&mut nodes,&mut cells){Ok(true)=>return true,Ok(false)=>{},Err(_)=>return false,}
+        }
+        false
+    }
+}
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct RobotId(pub u32);
@@ -65,10 +245,14 @@ pub enum RobotActivity { Idle, Paused, WaitingSupply, Blocked, Travelling, Worki
 struct Job {
     id: JobId,
     route: Vec<FrostCell>,
-    remaining: VecDeque<FrostCell>,
+    remaining: VecDeque<FrostCell>, // historical unmarked route only
+    mission:Option<AreaMission>,
     cursor: usize,
     reached_route: bool,
     paused: bool,
+}
+impl Job {
+    fn pending(&self)->bool{match &self.mission{Some(m)=>!m.pending.is_empty(),None=>!self.remaining.is_empty()}}
 }
 pub struct Robot {
     pub id: RobotId,
@@ -85,13 +269,15 @@ pub struct Robot {
 impl Robot {
     pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
     pub(crate) fn route(&self)->Option<&[FrostCell]>{self.job.as_ref().map(|j|j.route.as_slice())}
+    /// Immutable persisted original work-cap centres, never a renderer guess.
+    pub(crate) fn mission_centres(&self)->Option<&[FrostCell]>{self.job.as_ref()?.mission.as_ref().map(|m|m.centres.as_slice())}
     pub(crate) fn heading_body(&self)->Option<DVec3>{self.heading_body}
     /// Exact same one-step proposal used by actual advance, for a native
     /// geometric/power-coverage preflight before drawing any source kWh.
     pub(crate) fn planned_direction(&self,frost:&FrostSurface,profile:&RobotProfile,
         seconds:f64,route_factor:f64)->Option<DVec3>{
         if !seconds.is_finite()||seconds<=0.||!route_factor.is_finite()||route_factor<1.{return None;}
-        let job=self.job.as_ref().filter(|j|!j.paused&&!j.remaining.is_empty())?;
+        let job=self.job.as_ref().filter(|j|!j.paused&&j.pending()&&j.mission.as_ref().is_none_or(|m|!m.failed))?;
         let (_,working,target,distance)=next_job_target(job,self.ground,frost,frost.radius_m())?;
         let speed=if working{profile.tempo_m_pro_s}else{profile.tempo_m_pro_s*route_factor};
         suggested_step(self.ground,target,distance,speed,seconds,frost.radius_m()).map(|(d,_)|d)
@@ -99,8 +285,10 @@ impl Robot {
     /// Paid operating request only for a live unpaused job. When the same
     /// bounded retirement scan will complete the route, no power is drawn.
     pub(crate) fn needs_operating_power(&self,frost:&FrostSurface)->bool{
-        self.job.as_ref().is_some_and(|job|!job.paused&&!job.remaining.is_empty()&&
-            (job.remaining.len()>SCANS_PER_TICK||job.remaining.iter().any(|&cell|frost.frost_cell(cell)!=Some(0))))
+        self.job.as_ref().is_some_and(|job|!job.paused&&job.pending()&&match &job.mission{
+            Some(m)=>m.has_power_demand(frost),
+            None=>job.remaining.len()>SCANS_PER_TICK||job.remaining.iter().any(|&cell|frost.frost_cell(cell)!=Some(0)),
+        })
     }
 }
 /// Read-only current frozen price and exact proposed spawn; cannot authorize
@@ -368,18 +556,31 @@ impl GlobalAutomation {
         {
             return Err("invalid robot area order".into());
         }
-        let unique: BTreeSet<_> = route.iter().copied().collect();
-        if unique.len() != route.len() || route.iter().any(|c| frost.frost_cell(*c).is_none())
-            || self.robots.values().any(|r| r.id != id && r.job.as_ref().is_some_and(|j| {
-                j.remaining.iter().any(|c| unique.contains(c))
-            }))
-        {
-            return Err("invalid or already assigned frost cells".into());
+        let request=split_area_mission_request(&route)?;
+        let (route,mission)=match request{
+            Some((waypoints,centres))=>{
+                let kind=self.robots.get(&id).ok_or("unknown actual robot")?.kind;
+                let mission=AreaMission::new(frost,waypoints,centres.to_vec(),self.settings.profile(kind).breite_m)?;
+                if !mission.any_cold(frost)?{return Err("area mission is already exactly clear".into());}
+                (waypoints.to_vec(),Some(mission))
+            },None=>(route.clone(),None),
+        };
+        let unique:BTreeSet<_>=route.iter().copied().collect();
+        if unique.len()!=route.len()||route.iter().any(|c|frost.frost_cell(*c).is_none()){
+            return Err("invalid robot route cells".into());
         }
-        let remaining: VecDeque<_> = route.iter().copied().filter(|c| {
-            frost.frost_cell(*c).is_some_and(|v| v > 0)
-        }).collect();
-        if remaining.is_empty() { return Err("job is already clear".into()); }
+        // Outstanding new area reservations exclude other jobs' actual
+        // region, rather than only testing whether two waypoints coincide.
+        if self.robots.values().any(|r|r.id!=id&&r.job.as_ref().is_some_and(|j|match (&mission,&j.mission){
+            (Some(a),Some(b))=>a.overlaps(b,frost.radius_m()),
+            (Some(a),None)=>j.remaining.iter().any(|&c|a.contains_cell(frost,c)),
+            (None,Some(b))=>unique.iter().any(|&c|b.contains_cell(frost,c)),
+            (None,None)=>j.remaining.iter().any(|c|unique.contains(c)),
+        })){return Err("robot mission already reserved".into());}
+        let remaining:VecDeque<_>=if mission.is_some(){VecDeque::new()}else{
+            route.iter().copied().filter(|c|frost.frost_cell(*c).is_some_and(|v|v>0)).collect()
+        };
+        if mission.is_none()&&remaining.is_empty(){return Err("job is already clear".into());}
         // Reject literal antipodal route legs: their great circle is ambiguous.
         for n in 0..route.len() {
             let a = frost.cell_direction(route[n]).ok_or("bad route cell")?;
@@ -389,8 +590,9 @@ impl GlobalAutomation {
         let job = JobId(self.next_job);
         self.next_job = self.next_job.checked_add(1).ok_or("job id exhausted")?;
         let robot = self.robots.get_mut(&id).expect("checked robot");
-        robot.job = Some(Job { id: job, route, remaining, cursor: 0, reached_route: false, paused: false });
+        robot.job = Some(Job { id: job, route, remaining, mission, cursor: 0, reached_route: false, paused: false });
         robot.activity = RobotActivity::Travelling;
+        if robot.job.as_ref().is_some_and(|j|j.mission.is_some()){robot.last_confirmed_m2=0.;}
         Ok(job)
     }
     pub fn pause(&mut self, id: RobotId, paused: bool) -> Result<(), String> {
@@ -399,6 +601,7 @@ impl GlobalAutomation {
         let job = robot.job.as_mut().ok_or("no current robot job")?;
         job.paused = paused;
         robot.activity = if paused { RobotActivity::Paused } else { RobotActivity::Travelling };
+        if job.mission.is_some(){robot.last_confirmed_m2=0.;}
         Ok(())
     }
     pub fn cancel(&mut self, id: RobotId) -> Result<(), String> {
@@ -464,17 +667,17 @@ impl GlobalAutomation {
         for robot in self.robots.values_mut() {
             robot.last_confirmed_m2 = 0.0;
             let Some(job) = robot.job.as_mut() else { continue; };
-            // Only confirmed frost can retire a remaining cell; scan a small
-            // rotating slice per frame instead of enumerating entire regions.
-            for _ in 0..job.remaining.len().min(SCANS_PER_TICK) {
-                let cell = job.remaining.pop_front().expect("bounded queue");
-                if frost.frost_cell(cell) != Some(0) { job.remaining.push_back(cell); }
+            // V1: retire exactly one bounded geometrical cap per frame.
+            // Historical unmarked routes retain their original scalar queue.
+            if let Some(mission)=job.mission.as_mut(){
+                if mission.failed||mission.retire_one(frost).is_err(){robot.activity=RobotActivity::Blocked;continue;}
+            }else{
+                for _ in 0..job.remaining.len().min(SCANS_PER_TICK){
+                    let cell=job.remaining.pop_front().expect("bounded queue");
+                    if frost.frost_cell(cell)!=Some(0){job.remaining.push_back(cell);}
+                }
             }
-            if job.remaining.is_empty() {
-                robot.job = None;
-                robot.activity = RobotActivity::Complete;
-                continue;
-            }
+            if !job.pending(){robot.job=None;robot.activity=RobotActivity::Complete;continue;}
             if job.paused { robot.activity = RobotActivity::Paused; continue; }
             let seconds = allowed.get(&robot.id).copied().unwrap_or(0.0);
             if seconds <= 0.0 { robot.activity = RobotActivity::WaitingSupply; continue; }
@@ -515,7 +718,10 @@ impl GlobalAutomation {
             let radius_m=0.5*p.breite_m;
             let Some(center)=contact(robot.id,robot.kind,old,reached,frost).filter(|d|
                 d.is_finite()&&(d.length_squared()-1.0).abs()<=1e-6
-                    &&brush_has_work(frost,*d,radius_m,&job.remaining))
+                    &&match &job.mission{
+                        Some(m)=>m.accepts_contact(frost,*d,radius_m),
+                        None=>brush_has_work(frost,*d,radius_m,&job.remaining),
+                    })
                 else{continue;};
             let budget_m2 = traveled * p.breite_m;
             if !budget_m2.is_finite() || budget_m2 <= 0.0 { continue; }
@@ -582,8 +788,11 @@ impl GlobalAutomation {
             robots: self.paid_rows().map(|(r,paid)| RobotRow {
                 id: r.id, kind: r.kind, ground: r.ground, paid,
                 job: r.job.as_ref().map(|j| JobRow {
-                    id: j.id, route: j.route.clone(), remaining: j.remaining.iter().copied().collect(),
-                    cursor: j.cursor as u32, reached_route: j.reached_route, paused: j.paused,
+                    id: j.id, route: j.route.clone(), remaining: match &j.mission{
+                        Some(m)=>m.centres.clone(),None=>j.remaining.iter().copied().collect(),
+                    },
+                    cursor: j.cursor as u32|if j.mission.is_some(){AREA_MISSION_CURSOR_V1}else{0},
+                    reached_route: j.reached_route, paused: j.paused,
                 }),
             }).collect(),
             next_robot: self.next_robot, next_job: self.next_job,
@@ -619,35 +828,43 @@ impl GlobalAutomation {
                 return Err("invalid restored robot identity/order/ground".into());
             }
             let job = if let Some(j) = row.job {
-                if j.id.0 >= snap.next_job || !jobs.insert(j.id)
-                    || !(2..=MAX_ROUTE_CELLS).contains(&j.route.len())
-                    || j.remaining.is_empty() || j.remaining.len() > j.route.len()
-                    || j.cursor as usize >= j.route.len()
-                    || (!j.reached_route && j.cursor != 0)
-                {
-                    return Err("invalid restored job frontier".into());
+                // Explicit persisted recipe bit in private JobRow cursor.
+                // No valid historical cursor can contain it. The V1 centre
+                // list is immutable, never interpreted as legacy remaining
+                // cells. Detached read rebuilds all local pending caps from
+                // actual Frost; old rows retain exactly the old decoding.
+                let area_v1=j.cursor&AREA_MISSION_CURSOR_V1!=0;
+                let cursor=j.cursor&!AREA_MISSION_CURSOR_V1;
+                if j.id.0>=snap.next_job||!jobs.insert(j.id)||!(2..=MAX_ROUTE_CELLS).contains(&j.route.len())
+                    ||cursor as usize>=j.route.len()||(!j.reached_route&&cursor!=0){return Err("invalid restored job frontier".into());}
+                let route:BTreeSet<_>=j.route.iter().copied().collect();
+                if route.len()!=j.route.len()||j.route.iter().any(|c|frost.frost_cell(*c).is_none()){
+                    return Err("invalid restored physical route".into());
                 }
-                let route: BTreeSet<_> = j.route.iter().copied().collect();
-                let remaining: BTreeSet<_> = j.remaining.iter().copied().collect();
-                if route.len() != j.route.len() || remaining.len() != j.remaining.len()
-                    || !remaining.is_subset(&route)
-                    || j.route.iter().any(|c| frost.frost_cell(*c).is_none())
-                    // The bounded scan may leave already-clear cells queued,
-                    // but no still-frozen route cell may have disappeared.
-                    || j.route.iter().any(|c| !remaining.contains(c) && frost.frost_cell(*c) != Some(0))
-                    || remaining.iter().any(|c| !reserved.insert(*c))
-                {
-                    return Err("invalid restored job frost cells/reservations".into());
-                }
-                for n in 0..j.route.len() {
-                    let a = frost.cell_direction(j.route[n]).ok_or("bad restored route cell")?;
-                    let b = frost.cell_direction(j.route[(n+1)%j.route.len()]).ok_or("bad restored route cell")?;
-                    if a.dot(b) <= -1.0 + f64::EPSILON {
-                        return Err("antipodal restored route".into());
+                let (remaining,mission)=if area_v1{
+                    let mission=AreaMission::new(frost,&j.route,j.remaining,expected.profile(row.kind).breite_m)?;
+                    if state.robots.values().any(|r|r.job.as_ref().is_some_and(|job|match &job.mission{
+                        Some(other)=>mission.overlaps(other,frost.radius_m()),
+                        None=>job.remaining.iter().any(|&c|mission.contains_cell(frost,c)),
+                    })){return Err("overlapping restored area mission".into());}
+                    (VecDeque::new(),Some(mission))
+                }else{
+                    let remaining:BTreeSet<_>=j.remaining.iter().copied().collect();
+                    if j.remaining.is_empty()||j.remaining.len()>j.route.len()||remaining.len()!=j.remaining.len()
+                        ||!remaining.is_subset(&route)||j.route.iter().any(|c|!remaining.contains(c)&&frost.frost_cell(*c)!=Some(0))
+                        ||remaining.iter().any(|c|!reserved.insert(*c))
+                        ||state.robots.values().any(|r|r.job.as_ref().and_then(|job|job.mission.as_ref()).is_some_and(|m|
+                            remaining.iter().any(|&c|m.contains_cell(frost,c)))){
+                        return Err("invalid restored historical job cells/reservations".into());
                     }
+                    (j.remaining.into(),None)
+                };
+                for n in 0..j.route.len(){
+                    let a=frost.cell_direction(j.route[n]).ok_or("bad restored route cell")?;
+                    let b=frost.cell_direction(j.route[(n+1)%j.route.len()]).ok_or("bad restored route cell")?;
+                    if a.dot(b)<=-1.0+f64::EPSILON{return Err("antipodal restored route".into());}
                 }
-                Some(Job { id: j.id, route: j.route, remaining: j.remaining.into(),
-                    cursor: j.cursor as usize, reached_route: j.reached_route, paused: j.paused })
+                Some(Job{id:j.id,route:j.route,remaining,mission,cursor:cursor as usize,reached_route:j.reached_route,paused:j.paused})
             } else { None };
             let activity = match &job {
                 Some(j) if j.paused => RobotActivity::Paused,
@@ -765,5 +982,76 @@ mod e288_robot_operating_sources{
         assert_eq!(robots.robots()[&id].activity,RobotActivity::Travelling);
         robots.pause(id,true).unwrap();
         assert!(!robots.robots()[&id].needs_operating_power(&frost));
+    }
+}
+
+
+#[cfg(test)]
+mod area_mission_regressions{
+    use super::*;
+    fn settings()->RobotSettings{RobotSettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap()}
+    fn actual_cell(frost:&FrostSurface,x_m:f64,z_m:f64)->FrostCell{
+        frost.cell_at((DVec3::Y+(DVec3::X*x_m+DVec3::Z*z_m)/frost.radius_m()).normalize()).unwrap()
+    }
+    fn buy(state:&mut GlobalAutomation,frost:&FrostSurface,cell:FrostCell)->RobotId{
+        state.buy_robot(RobotKind::Small,frost.cell_direction(cell).unwrap()*frost.radius_m(),OrderId{player:0,seq:1},|_,_|true,|_,_|Ok(())).unwrap()
+    }
+    #[test]
+    fn sparse_dry_waypoints_and_centres_do_not_retire_cold_band_or_suppress_work(){
+        let mut frost=FrostSurface::new_compact(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let route=[actual_cell(&frost,-0.5,0.),actual_cell(&frost,0.5,0.)];
+        let middle=actual_cell(&frost,0.,0.);let between=actual_cell(&frost,0.25,0.15);
+        let centres=[route[0],middle,route[1]];
+        for &c in &centres{
+            frost.apply_budgeted_disc(frost.cell_direction(c).unwrap(),0.07,1.).unwrap();
+            assert_eq!(frost.frost_cell(c),Some(0));
+        }
+        assert!(frost.frost_cell(between).unwrap()>0);
+        let settings=settings();let mut state=GlobalAutomation::new(settings.clone(),&frost).unwrap();
+        let id=buy(&mut state,&frost,route[0]);
+        assert!(state.assign(id,&frost,route.to_vec()).is_err()); // old sparse order regards it as clear
+        let request=area_mission_request(&route,&centres).unwrap();
+        state.assign(id,&frost,request).unwrap();
+        assert_eq!(state.robots()[&id].mission_centres(),Some(centres.as_slice()));
+        assert!(state.robots()[&id].needs_operating_power(&frost));
+        // Clear *contact centre* but still-cold actual cap. The fixture
+        // supplies a grounded 0.5m swept movement and real canonical cap
+        // mutation. No area/payment is minted by the mission mask itself.
+        let middle_dir=frost.cell_direction(middle).unwrap();let radius=frost.radius_m();
+        let intents=state.advance_with_contact(1,0.25,&frost,&[WorkPermit{robot:id,seconds:0.25}],1.,
+            |_,_,_,towards,_|Some(towards*radius),|_,_,_,_,_|Some(middle_dir)).unwrap();
+        assert_eq!(intents.len(),1);
+        let receipt=state.dispatch_once(intents.into_iter().next().unwrap(),|work|
+            frost.apply_budgeted_disc(work.center(),work.radius_m(),work.budget_m2())).unwrap();
+        assert!(receipt.newly_thawed_m2>0.);assert!(state.robots()[&id].job().is_some());
+        // Store/restore all immutable mission centres; no pending-progress
+        // or false completion replay. Exact bytes at the same actual cut.
+        let bytes=postcard::to_stdvec(&state.snapshot().unwrap()).unwrap();
+        let snapshot:AutomationSnapshot=postcard::from_bytes(&bytes).unwrap();
+        let mut restored=GlobalAutomation::restore_snapshot(snapshot,&settings,&frost,|_,_,_|true).unwrap();
+        assert_eq!(postcard::to_stdvec(&restored.snapshot().unwrap()).unwrap(),bytes);
+        assert!(restored.robots()[&id].job().is_some());
+        // Player/other owner clears the actual whole region. A bounded
+        // retirement pass per frame completes without any heat intent.
+        frost.apply_budgeted_disc(middle_dir,2.,100.).unwrap();
+        for tick in 2..=4{
+            let intents=restored.advance_with_contact(tick,0.25,&frost,&[],1.,
+                |_,_,_,_,_|panic!("fully cleared mission cannot spend fresh power"),|_,_,_,_,_|None).unwrap();
+            assert!(intents.is_empty());
+        }
+        assert!(restored.robots()[&id].job().is_none());assert_eq!(restored.robots()[&id].activity,RobotActivity::Complete);
+    }
+    #[test]
+    fn mission_region_exact_cold_scalar_at_both_sides_of_cube_edge(){
+        let mut frost=FrostSurface::new_compact(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let direction=DVec3::new(1.,1.,0.).normalize();let tangent=DVec3::new(1.,-1.,0.).normalize();
+        let a=frost.cell_at((direction+tangent*0.00006).normalize()).unwrap();
+        let b=frost.cell_at((direction-tangent*0.00006).normalize()).unwrap();assert_ne!(a.face,b.face);
+        let centre=frost.cell_direction(a).unwrap();let cap=MissionCap::new(centre,0.38,2000.).unwrap();
+        assert!(cap.contains(frost.cell_direction(b).unwrap()));
+        frost.apply_budgeted_disc(centre,0.05,1.).unwrap();assert_eq!(frost.frost_cell(a),Some(0));
+        assert!(mission_cold(&frost,cap,None).unwrap());
+        frost.apply_budgeted_disc(direction,1.,10.).unwrap();
+        assert!(!mission_cold(&frost,cap,None).unwrap());
     }
 }

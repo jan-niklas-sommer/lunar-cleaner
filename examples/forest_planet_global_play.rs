@@ -3525,15 +3525,14 @@ fn native_session_input(
             cursor.grab_mode=CursorGrabMode::None;
             play.shop=false;
             let guest=play.bridge.role()==SessionRole::Guest;
-            let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&(!guest||window.focused){book.take_purchase(&play)}else{
-                if state.page!=cozy_menu::Page::Shop||guest&&!window.focused{book.cancel_unsent_guest_purchase();}None
+            let shop=if guest&&scene_ready&&!fleet_owns&&!state.is_hidden()&&state.page==cozy_menu::Page::Shop&&window.focused{book.take_purchase(&play)}else{
+                if state.is_hidden()||state.page!=cozy_menu::Page::Shop||guest&&!window.focused{book.cancel_unsent_guest_purchase();}None
             };
-            let jetpack_purchase=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&window.focused&&!guest{
-                book.take_jetpack_purchase(&play)
-            }else{
-                if state.page!=cozy_menu::Page::Shop||!window.focused||fleet_owns{book.cancel_unsent_jetpack_purchase();}false
-            };
-            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some()||jetpack_purchase,shop,..default()};
+            // A local menu click only advertises eligibility here. The exact
+            // pending offer stays owned by the book until canonical dispatch.
+            let local_offer_ready=!guest&&scene_ready&&!fleet_owns&&!state.is_hidden()
+                &&state.page==cozy_menu::Page::Shop&&window.focused&&book.any_local_purchase_pending();
+            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some()||local_offer_ready,shop,..default()};
             play.queued=Some((ControlFrame {local,simulation_paused:!scene_ready},time.delta_secs_f64()));
             return;
         }
@@ -3782,6 +3781,17 @@ fn native_session_dispatch(
                 // The selected path borrows only the actual paid reserve for
                 // this same scene tick; all other roles execute once with None.
                 let mut run_tick=|world:&mut World,play:&mut NativeSessionPlay,owner:Option<&mut global_extended_owner::ExtendedSessionOwner>|->Result<ControlsTick,String>{
+                    let local_offer=input.local.shop_open&&input.local.shop_allowed&&input.local.shop.is_none()
+                        &&play.bridge.role()!=SessionRole::Guest&&world.get_resource::<native_book::NativeBookController>().is_some_and(|b|b.any_local_purchase_pending());
+                    // Read the real terms before the selected owner supplies
+                    // its potentially borrowed JetpackStep. No second owner.
+                    let (ordinary_local_offer,jetpack_offer,extended_ok,jetpack_ok)=if local_offer{
+                        if let Some(b)=world.get_resource::<native_book::NativeBookController>(){
+                            let actual=owner.as_deref().or_else(||world.get_resource::<global_extended_owner::ExtendedSessionOwner>());
+                            (b.local_purchase_pending(),b.jetpack_purchase_pending(),b.local_purchase_owner_ready(actual),
+                                b.jetpack_purchase_preflight(play,actual))
+                        }else{(false,false,false,false)}
+                    }else{(false,false,false,false)};
                     let token=if selected_jetpack{
                         let owner=owner.ok_or("actual selected local Jetpack owner unavailable")?;
                         if seated{owner.stop_jetpack();None}else{
@@ -3789,6 +3799,30 @@ fn native_session_dispatch(
                             owner.jetpack_step(&play.bridge,ready,play.jetpack_held)?
                         }
                     }else{None};
+                    if local_offer{
+                        // All early station/HD/fleet/scene gates above have
+                        // resolved; recheck the actual visible page, focus,
+                        // owner and exact offer immediately before the single
+                        // synchronous authority tick. No queued action is
+                        // lost by a preceding return or simulated pause.
+                        let visible_shop=world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden()&&s.page==cozy_menu::Page::Shop);
+                        let focused=world.query_filtered::<&Window,With<PrimaryWindow>>().single(world).is_ok_and(|w|w.focused);
+                        let host_near=!(selected_hd_network&&play.bridge.role()==SessionRole::Host)
+                            ||hd_view.is_some()&&hd_network_plan.is_some()&&world.contains_resource::<native_owner_trees::NativeOwnerTreeCollision>();
+                        let ready=scene_before&&combined_dynamic_current&&!input.simulation_paused&&!seated&&visible_shop&&focused&&host_near;
+                        input.local.shop=if ready&&ordinary_local_offer{world.get_resource_mut::<native_book::NativeBookController>()
+                            .and_then(|mut b|b.take_local_purchase(play,extended_ok))}else{None};
+                        // The paid Jetpack has no synthetic tool index. It
+                        // keeps its real post-tick witness and sole debit;
+                        // only reserve this in-flight request after the same
+                        // final local scene gate as the ordinary purchase.
+                        let jetpack_dispatch=ready&&jetpack_offer&&jetpack_ok&&selected_jetpack
+                            &&!play.bridge.hd_network_quarantined()&&!play.bridge.station_solo_pending()
+                            &&!play.bridge.station_solo_seated()&&play.bridge.runtime().movement().grounded()
+                            &&!play.bridge.runtime().movement().swimming()
+                            &&world.get_resource_mut::<native_book::NativeBookController>().is_some_and(|mut b|b.take_jetpack_purchase(true));
+                        input.local.shop_allowed=input.local.shop.is_some()||jetpack_dispatch;
+                    }
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
                     let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
