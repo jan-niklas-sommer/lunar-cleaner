@@ -1919,6 +1919,14 @@
       "text": "Lasse asks current commit status; exact 3f810c7a isolated Windows build started with 4e7e4dc6 baseline, will reproduce fresh proof with FOREST_START_TRACE=1; ALW deltas cbfc9255/e2cb40cb pending until urgent trace result. No duplicate test or unapproved visual claim.",
       "commit": "3f810c7a",
       "at": "2026-12-31T16:18:59+00:00"
+    },
+    {
+      "id": "kernteam-fa17ab275a20",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 3f810c7a Windows build Exit0 (1m43s) SHA256 2A7383FB85B2C843D81087EA08B052AB84300FADEE02984E37E9FEE0AA7D95CB; fresh proof passed previous stack overflow markers 44..52, 25 then 26..28, native resource insertion 11, finish_started16, ambient survey 40/41 and 43 complete. No panic at time of observation; actual runtime proving continued frost/tool/actor still underway. Proof integrated-shallow-3f810c7a-20261231-172039581. This is verified crossing of prior blocker, not full native acceptance. First individually approved icon received for combined UI batch.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:21:17+00:00"
     }
   ],
   "claims": [
@@ -2425,9 +2433,10 @@
     "doti-4f34960d2043",
     "doti-25390542b9e1",
     "doti-6235ce6117b2",
-    "doti-a90ea28d7570"
+    "doti-a90ea28d7570",
+    "doti-fc70fe11ed05"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:19:00+00:00"
+  "reported_at": "2026-12-31T16:21:18+00:00"
 }
