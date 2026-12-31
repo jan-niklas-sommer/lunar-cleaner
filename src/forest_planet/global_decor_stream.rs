@@ -264,47 +264,95 @@ fn ranked_with_cover<T: Copy + Ord>(
     let mut rows = rows
         .filter(|(_, d, old)| d.is_finite() && *d <= band.limit(*old))
         .collect::<Vec<_>>();
-    rows.sort_by(|(a, d, old), (b, e, prior)| {
+    let compare = |(a, d, old): &(T, f64, bool), (b, e, prior): &(T, f64, bool)| {
         band.rank(*d, *old)
             .total_cmp(&band.rank(*e, *prior))
             .then(a.cmp(b))
+    };
+    // The rank/ID ordering is total for unique source IDs. Only the admitted
+    // prefix and the exact first omitted row matter; no need to sort all
+    // eligible vegetation, roads or villages in a dense candidate disk.
+    if rows.len() > band.max_resident {
+        rows.select_nth_unstable_by(band.max_resident, compare);
+    }
+    let cover = rows.get(band.max_resident).map_or(band.enter_m, |(_, d, old)| {
+        band.rank(*d, *old).clamp(0., band.enter_m)
     });
-    // Every omitted eligible row has actual distance >= its rank, which is
-    // never smaller than the first omitted rank. Other absent rows begin at
-    // enter_m. Equality is intentionally not certified by the later reader.
-    let cover=rows.get(band.max_resident).map_or(band.enter_m,|(_,d,old)|band.rank(*d,*old).clamp(0.,band.enter_m));
     rows.truncate(band.max_resident);
-    (rows.into_iter().map(|(id, d, _)| (id, d)).collect(),cover)
+    rows.sort_unstable_by(compare);
+    (rows.into_iter().map(|(id, d, _)| (id, d)).collect(), cover)
 }
 /// One bounded global cap. Reserve a symmetric nearest prefix for both
 /// observers, deduplicate identical IDs, then fill leftover slots by the
 /// original deterministic minimum-distance/hysteresis rank. Separate
 /// complete cover witnesses use the first actual omitted distance for each
 /// observer; a dense primary can no longer consume the other's entire cap.
-fn ranked_for_views<T:Copy+Ord>(rows:impl Iterator<Item=(T,[f64;2],bool)>,band:DecorBand,split:bool)
-    ->(Vec<(T,f64)>,[f64;2]){
-    if !split{
-        let (ranked,cover)=ranked_with_cover(rows.map(|(id,d,old)|(id,d[0],old)),band);
-        return (ranked,[cover,0.]);
+fn ranked_for_views<T: Copy + Ord>(
+    rows: impl Iterator<Item = (T, [f64; 2], bool)>,
+    band: DecorBand,
+    split: bool,
+) -> (Vec<(T, f64)>, [f64; 2]) {
+    if !split {
+        let (ranked, cover) = ranked_with_cover(rows.map(|(id, d, old)| (id, d[0], old)), band);
+        return (ranked, [cover, 0.]);
     }
-    let mut rows=rows.filter(|(_,d,old)|d.iter().all(|v|v.is_finite()&&*v>=0.)
-        &&d[0].min(d[1])<=band.limit(*old)).collect::<Vec<_>>();
-    let rank=|d:f64,old:bool|band.rank(d,old);
-    let mut selected=BTreeSet::new();
-    for i in 0..2{
-        let mut own=rows.iter().filter(|(_,d,old)|d[i]<=band.limit(*old)).collect::<Vec<_>>();
-        own.sort_by(|(a,d,old),(b,e,prior)|rank(d[i],*old).total_cmp(&rank(e[i],*prior)).then(a.cmp(b)));
-        selected.extend(own.into_iter().take(band.max_resident/2).map(|row|row.0));
+    let mut rows = rows
+        .filter(|(_, d, old)| {
+            d.iter().all(|v| v.is_finite() && *v >= 0.) && d[0].min(d[1]) <= band.limit(*old)
+        })
+        .collect::<Vec<_>>();
+    let rank = |d: f64, old: bool| band.rank(d, old);
+    let mut selected = BTreeSet::new();
+    let half = band.max_resident / 2;
+    if half > 0 {
+        for i in 0..2 {
+            let mut own = rows
+                .iter()
+                .filter(|(_, d, old)| d[i] <= band.limit(*old))
+                .collect::<Vec<_>>();
+            // Membership alone matters here; selected IDs are ordered below.
+            if own.len() > half {
+                own.select_nth_unstable_by(half, |a, b| {
+                    rank(a.1[i], a.2).total_cmp(&rank(b.1[i], b.2)).then(a.0.cmp(&b.0))
+                });
+            }
+            selected.extend(own.into_iter().take(half).map(|row| row.0));
+        }
     }
-    rows.sort_by(|(a,d,old),(b,e,prior)|rank(d[0].min(d[1]),*old)
-        .total_cmp(&rank(e[0].min(e[1]),*prior)).then(a.cmp(b)));
-    for (id,_,_) in &rows{if selected.len()==band.max_resident{break;}selected.insert(*id);}
-    let mut cover=[band.enter_m;2];let mut out=Vec::with_capacity(selected.len());
-    for (id,d,_) in rows{
-        if selected.contains(&id){out.push((id,d[0].min(d[1])));}
-        else{for i in 0..2{cover[i]=cover[i].min(d[i]);}}
+    let compare = |(a, d, old): &(T, [f64; 2], bool), (b, e, prior): &(T, [f64; 2], bool)| {
+        rank(d[0].min(d[1]), *old)
+            .total_cmp(&rank(e[0].min(e[1]), *prior))
+            .then(a.cmp(b))
+    };
+    if selected.len() < band.max_resident {
+        let prefix_len = rows.len().min(band.max_resident);
+        if prefix_len < rows.len() {
+            rows.select_nth_unstable_by(prefix_len, compare);
+        }
+        // Every global fill ID is within the first cap rows, because those
+        // rows alone suffice to fill the cap even if all already selected IDs
+        // are in that prefix. Input IDs are unique by the stable anchor maps.
+        rows[..prefix_len].sort_unstable_by(compare);
+        for (id, _, _) in &rows[..prefix_len] {
+            if selected.len() == band.max_resident {
+                break;
+            }
+            selected.insert(*id);
+        }
     }
-    (out,cover)
+    let mut cover = [band.enter_m; 2];
+    let mut out = Vec::with_capacity(selected.len());
+    for row @ (id, d, _) in rows {
+        if selected.contains(&id) {
+            out.push(row);
+        } else {
+            for i in 0..2 {
+                cover[i] = cover[i].min(d[i]);
+            }
+        }
+    }
+    out.sort_unstable_by(compare);
+    (out.into_iter().map(|(id, d, _)| (id, d[0].min(d[1]))).collect(), cover)
 }
 impl GlobalDecorStream {
     pub fn new(
@@ -565,6 +613,62 @@ mod tests {
                 ..band
             },
             refresh_distance_m: 1.,
+        }
+    }
+    #[test]
+    fn bounded_prefix_is_exactly_equivalent_to_full_sort_in_dense_disks() {
+        // Keep a deliberately straightforward full-sort reference so changes
+        // cannot silently change the fair cap, distance, tie or cover witness.
+        fn reference(rows: &[(u32, [f64; 2], bool)], band: DecorBand, split: bool)
+            -> (Vec<(u32, f64)>, [f64; 2]) {
+            if !split {
+                let mut v = rows.iter().copied().filter(|(_, d, old)| d[0].is_finite()
+                    && d[0] <= band.limit(*old)).collect::<Vec<_>>();
+                v.sort_by(|(a,d,old),(b,e,prior)| band.rank(d[0],*old)
+                    .total_cmp(&band.rank(e[0],*prior)).then(a.cmp(b)));
+                let cover = v.get(band.max_resident).map_or(band.enter_m, |(_,d,old)|
+                    band.rank(d[0],*old).clamp(0.,band.enter_m));
+                v.truncate(band.max_resident);
+                return (v.into_iter().map(|(id,d,_)|(id,d[0])).collect(),[cover,0.]);
+            }
+            let mut v = rows.iter().copied().filter(|(_,d,old)|d.iter().all(|n|n.is_finite()&&*n>=0.)
+                &&d[0].min(d[1])<=band.limit(*old)).collect::<Vec<_>>();
+            let mut selected = BTreeSet::new();
+            for i in 0..2 {
+                let mut own = v.iter().filter(|(_, d, old)|d[i]<=band.limit(*old)).collect::<Vec<_>>();
+                own.sort_by(|a,b|band.rank(a.1[i],a.2).total_cmp(&band.rank(b.1[i],b.2)).then(a.0.cmp(&b.0)));
+                selected.extend(own.into_iter().take(band.max_resident/2).map(|row|row.0));
+            }
+            v.sort_by(|(a,d,old),(b,e,prior)|band.rank(d[0].min(d[1]),*old)
+                .total_cmp(&band.rank(e[0].min(e[1]),*prior)).then(a.cmp(b)));
+            for (id,_,_) in &v {
+                if selected.len()==band.max_resident { break; }
+                selected.insert(*id);
+            }
+            let mut cover = [band.enter_m;2];
+            let mut out = Vec::new();
+            for (id,d,_) in v {
+                if selected.contains(&id) { out.push((id,d[0].min(d[1]))); }
+                else { for i in 0..2 { cover[i]=cover[i].min(d[i]); } }
+            }
+            (out,cover)
+        }
+        let mut rows = (0..4096u32).map(|id| {
+            let a = ((id*3571)%177) as f64;
+            let b = ((id*2579)%193) as f64;
+            (id, [a,b], id%3==0)
+        }).collect::<Vec<_>>();
+        rows.push((4096,[f64::NAN,0.],false));
+        rows.push((4097,[0.,f64::INFINITY],true));
+        rows.push((4098,[-1.,3.],false));
+        rows.push((4099,[0.,0.],true));
+        for &cap in &[1,2,3,7,100,500,4096,8192] {
+            let band=DecorBand{max_resident:cap,..settings().vegetation};
+            for split in [false,true] {
+                let expected=reference(&rows,band,split);
+                assert_eq!(ranked_for_views(rows.iter().copied(),band,split),expected);
+                assert_eq!(ranked_for_views(rows.iter().rev().copied(),band,split),expected);
+            }
         }
     }
     #[test]
