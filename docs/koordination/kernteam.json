@@ -2528,14 +2528,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "d9293a16+ba3e656f pushed actual Rust top probe metadata Exit0, 1/1 cutoff helper and 33/33 Python; explicit short trace native graceful cutoff + streaming complete array. Actual native trace pending",
-      "updated": "2026-12-31T20:14:03+00:00"
+      "note": "Actual bounded E353 capture reached high-water before Play, 146273817 bytes complete candidate; analyze real startup trace and exact event frequency, implement explicit targeted Bevy RUST_LOG scope via wrapper to preserve frame/system/pulse and suppress over-detailed draw spam (no arbitrary filter/default change). No GPU/launch.",
+      "updated": "2026-12-31T20:34:42+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2883,24 +2883,24 @@
     },
     {
       "task": "WORLD-STATION-AUTOPROOF-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station_autoproof.rs"
       ],
-      "note": "Actual Medium caf14a85 run failed guarded startup at 420004ms, logged missing original UI ALW and village audio in limited HD stage. Diagnose actual runtime gate and distinguish stage closure vs genuine code bug; no bypass/no duplicate native.",
-      "updated": "2026-12-31T20:25:50+00:00"
+      "note": "4a941547 full actual metadata Exit0 51.57s; exact complete stage 984/51 paths + actual release and loading gate reporting; 18/18 launcher+3/3 Rust; native retry pending",
+      "updated": "2026-12-31T20:34:48+00:00"
     },
     {
       "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet_stage/",
         "docs/world-design/fleet-stage-closure.md"
       ],
-      "note": "Build exact new isolated canonical full HD station V2 asset stage with existing package verifier and original UI/life audio/GLBs. No foreign packager changes, no existing stage mutations; new private staged 500k after verification and source-pinned manifest.",
-      "updated": "2026-12-31T20:25:53+00:00"
+      "note": "5d0b69e2 actual full caf stage 984 rows, 51/51 missing paths resolved, both verifiers Exit0; exact isolated 500k, old stages unchanged",
+      "updated": "2026-12-31T20:34:45+00:00"
     }
   ],
   "acks": [
@@ -3122,5 +3122,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:25:55+00:00"
+  "reported_at": "2026-12-31T20:34:50+00:00"
 }
