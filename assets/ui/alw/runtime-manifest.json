@@ -536,6 +536,21 @@
       "sha256": "b5490ff98ffe222413c8ad70e267a72b0e11a594fd443413d269a49fc30a51ec",
       "bytes": 12116
     },
+    "assets/ui/alw/icons/raster/grosser_flammenwerfer-192.png": {
+      "git_blob": "6377d39457433fe5484e5084944e60fc14cd9de0",
+      "sha256": "3444fee3ffec60780cc490a3b365d932872e9533c7f55d81753201628a830d94",
+      "bytes": 38534
+    },
+    "assets/ui/alw/icons/raster/grosser_flammenwerfer-64.png": {
+      "git_blob": "021b888c1aaaa61e9602d90f3b37fab631311336",
+      "sha256": "34e27cfa1f6d8728e0888243f16a4882a04772b6382da5a3cdef55b73ca32ca1",
+      "bytes": 6277
+    },
+    "assets/ui/alw/icons/raster/grosser_flammenwerfer-96.png": {
+      "git_blob": "f6153bc2259b5acc04626965f3bf55af58e90a82",
+      "sha256": "75b9d2cec1e87a727cc6700d1be9b296d5c2ae7e226491bc8c86536d59144e0b",
+      "bytes": 12225
+    },
     "assets/ui/alw/icons/raster/sturmfeuerzeug-192.png": {
       "git_blob": "51be3a9c5826cd395343b6f974e328c3c991ea3e",
       "sha256": "baf2a9397b86e76a3d8649495d8e98532c53df14eef80d509f11cfc26bcf3ab1",

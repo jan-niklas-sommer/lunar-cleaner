@@ -8,3 +8,4 @@ bunsenbrenner=bunsenbrenner
 unkrautbrenner=unkrautbrenner
 doppel_unkrautbrenner=doppel_unkrautbrenner
 flammenwerfer=flammenwerfer
+grosser_flammenwerfer=grosser_flammenwerfer
