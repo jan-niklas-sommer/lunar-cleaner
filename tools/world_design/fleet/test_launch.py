@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,73 @@ class FleetLaunchTests(unittest.TestCase):
         self.assertEqual(env["KEEP"], "yes")
         self.assertEqual(env["FOREST_BOOK_PAGED_SOLO_SLOT"], str(slot))
         self.assertEqual(env["FOREST_SESSION_NETWORK_SCOPE"], "local")
+
+    def test_explicit_v2_flags_all_sizes_and_distinct_slot(self):
+        root = Path("E:/stage")
+        for size in ("small", "medium", "large"):
+            slot = Path("C:/private/v2") / launch.V2_SLOT_NAME
+            env = launch.frozen_env({"KEEP":"yes"}, root, slot, size, generation_v2=True)
+            expected = {"FOREST_" + flag for flag in launch.FLAGS} | {
+                "FOREST_ASSET_ROOT", "FOREST_PLANET_SIZE", "FOREST_SESSION_NETWORK_SCOPE",
+                "FOREST_PLANET_GENERATION_V2", launch.V2_SLOT_KEY}
+            self.assertEqual({k for k in env if k.startswith("FOREST_")}, expected)
+            self.assertEqual(len(expected), 20)
+            self.assertEqual(env[launch.V2_SLOT_KEY], str(slot))
+            self.assertNotIn(launch.V1_SLOT_KEY, env)
+            self.assertEqual(env["FOREST_PLANET_GENERATION_V2"], "1")
+            self.assertEqual(env["FOREST_PLANET_SIZE"], size)
+            self.assertEqual(env["FOREST_SESSION_NETWORK_SCOPE"], "local")
+        with self.assertRaisesRegex(ValueError, "slot filename"):
+            launch.frozen_env({}, root, slot.with_name(launch.SLOT_NAME), "medium", True)
+        with self.assertRaisesRegex(ValueError, "slot filename"):
+            launch.frozen_env({}, root, slot, "medium", False)
+
+    def test_v2_rejects_protected_inherited_roles_network_and_slots(self):
+        root, slot = Path("E:/stage"), Path("C:/private/v2") / launch.V2_SLOT_NAME
+        for key,value in (("Forest_Book_Paged_Solo_Slot","old"), (launch.V2_SLOT_KEY,"wrong"),
+                          ("FOREST_SESSION_ROLE","host"), ("FOREST_SESSION_NETWORK_SCOPE","trusted_lan"),
+                          ("FOREST_FIELDBOOK_COMPACT_SOLO","1"), ("FOREST_FIELDBOOK_HD_COMBINED_V17","1"),
+                          ("FOREST_PLANET_JOIN_FILE","ticket"), ("FOREST_GLOBAL_GAMEPLAY_PROOF","0"),
+                          ("FOREST_PRODUCT_ROOT","product"), ("FOREST_PLANET_GENERATION_V2","0")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                launch.frozen_env({key:value},root,slot,"medium",True)
+        # Equal reviewed V2 input is fine; explicitly disabled historical
+        # mode is removed, never reintroduced into the actual child.
+        env=launch.frozen_env({launch.V2_SLOT_KEY:str(slot),"FOREST_FIELDBOOK_COMPACT_SOLO":"0"},root,slot,"medium",True)
+        self.assertNotIn("FOREST_FIELDBOOK_COMPACT_SOLO",env)
+
+    def test_v2_build_pin_requires_reviewed_new_source_and_measured_exe(self):
+        repo=Path(__file__).resolve().parents[3]
+        with tempfile.TemporaryDirectory() as work:
+            exe=Path(work)/"test.exe";exe.write_bytes(b"mock-new-build")
+            actual_hash=launch.sha(exe)
+            with self.assertRaisesRegex(ValueError,"requires explicit full reviewed"):
+                launch.build_pin(repo,exe,True,None,None)
+            with self.assertRaisesRegex(ValueError,"old measured V1"):
+                launch.build_pin(repo,exe,True,launch.REV,actual_hash)
+            with self.assertRaisesRegex(ValueError,"old measured V1"):
+                launch.build_pin(repo,exe,True,"a"*40,launch.EXE_HASH)
+            with self.assertRaisesRegex(ValueError,"require explicit --generation-v2"):
+                launch.build_pin(repo,exe,False,"a"*40,actual_hash)
+            revision="a"*40
+            def source(_repo,*args):
+                if args[0]=="rev-parse":return (revision+"\n").encode()
+                return (b"FOREST_PLANET_GENERATION_V2 with_curated_layout" if "forest_planet_global_play" in args[1]
+                        else b"FOREST_BOOK_PAGED_V2_SOLO_SLOT")
+            with patch.object(launch,"git",side_effect=source), patch.object(launch.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+                self.assertEqual(launch.build_pin(repo,exe,True,revision,actual_hash),(revision,actual_hash))
+                with self.assertRaisesRegex(ValueError,"differs from measured reviewed build"):
+                    launch.build_pin(repo,exe,True,revision,"b"*64)
+
+    def test_v2_stage_source_rows_match_reviewed_tree_not_alias_guess(self):
+        tree=b"100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tassets/balancing.toml\0"
+        manifest={"files":{"assets/balancing.toml":{"git_blob":"a"*40},
+                           "art/original_alias":{"git_blob":"b"*40,"source_commit":launch.TREE}}}
+        with patch.object(launch,"git",return_value=tree):
+            self.assertEqual(launch.v2_stage_compatibility(Path("E:/repo"),"c"*40,manifest),1)
+            manifest["files"]["assets/balancing.toml"]["git_blob"]="d"*40
+            with self.assertRaisesRegex(ValueError,"differs from verified runtime asset"):
+                launch.v2_stage_compatibility(Path("E:/repo"),"c"*40,manifest)
 
     def test_budget_is_exact_one_literal(self):
         repo = Path(__file__).resolve().parents[3]
@@ -109,6 +177,30 @@ class FleetLaunchTests(unittest.TestCase):
             self.assertEqual(result["status"], "process_exited")
             self.assertFalse(result["window_ready_verified"])
             self.assertFalse(result["native_gameplay_proof"])
+
+    def test_v2_launch_receipt_exact_selection_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();home=root/"home";home.mkdir();assets=root/"assets";assets.mkdir()
+            manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"actual mock pinned manifest")
+            run=home/"private-v2";exe=root/"game.exe";exe.write_bytes(b"mock V2 binary")
+            slot=run/launch.V2_SLOT_NAME
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True)
+            selected={"generation":"v2","planet_size":"medium","rev":"a"*40,"exe_sha256":launch.sha(exe),
+                      "asset_stage_rev":launch.REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot)}
+            with patch.object(launch.subprocess,"Popen") as popen:
+                popen.return_value.pid=765;popen.return_value.wait.return_value=101
+                # Cannot forward a V1 slot key or substitute selection in the post-preflight gap.
+                wrong=dict(env);wrong[launch.V1_SLOT_KEY]=str(run/launch.SLOT_NAME)
+                with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
+                    launch.launch_native(exe,run,wrong,True,selected)
+                popen.assert_not_called();self.assertFalse(run.exists())
+                self.assertEqual(launch.launch_native(exe,run,env,True,selected),101)
+                self.assertEqual(json.loads((run/"exit.json").read_text())["selection"],selected)
+                self.assertFalse(json.loads((run/"exit.json").read_text())["native_gameplay_proof"])
+                # A second launch cannot overwrite the exact prior run/log/private slot.
+                with self.assertRaisesRegex(ValueError,"must be absent"):
+                    launch.launch_native(exe,run,env,True,selected)
+                self.assertEqual(popen.call_count,1)
 
     def test_detach_never_fabricates_exit_or_window(self):
         with tempfile.TemporaryDirectory() as work:
