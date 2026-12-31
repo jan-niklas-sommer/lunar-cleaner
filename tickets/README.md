@@ -146,6 +146,7 @@ Separates Folgepaket E330–E339, produktive Waldplanet-Integration: [verbindlic
 | [E341 · Waldplanet: hochwertiger Welt-Ladebildschirm und nahtloser Spielstart](E341.md) | E265 |
 | [E342 · Waldplanet: Objektfrost zählt als echte Schmelzfläche, Verdienst und Weltfortschritt (dringend)](E342.md) | E243 E245 E248 E281 |
 | [E343 · Waldplanet: Microstutter beim Schmelzen beseitigen und Schmelze kontinuierlich animieren (Playtest)](E343.md) | E245 E276 |
+| [E353 - Waldplanet: Bevy Chrome Trace - echte Systemkosten und Frame-Pacing](E353.md) | E245 E276 |
 | [E344 · Waldplanet: VSync frei wählbar und flexibler FPS-Limiter mit Slider](E344.md) | E293 |
 
 
