@@ -85,10 +85,57 @@ impl WalkCount {
         Ok(changed)
     }
 }
+#[derive(Clone, Copy, Debug)]
+struct PhysicalOffer {
+    forward: f64,
+    right: f64,
+    yaw: f64,
+    pitch: f64,
+    sprint: bool,
+    crouch: bool,
+    jump: bool,
+    heat: bool,
+}
+impl PhysicalOffer {
+    fn from_input(i: &RuntimeInput) -> Self {
+        let m = &i.movement;
+        Self {
+            forward: m.forward,
+            right: m.right,
+            yaw: m.yaw_rad,
+            pitch: m.pitch_rad,
+            sprint: m.sprint,
+            crouch: m.crouch,
+            jump: m.jump_pressed,
+            heat: i.heat_held,
+        }
+    }
+    fn interactive(self) -> bool {
+        self.forward != 0.
+            || self.right != 0.
+            || self.yaw != 0.
+            || self.pitch != 0.
+            || self.sprint
+            || self.crouch
+            || self.jump
+            || self.heat
+    }
+    fn walk(self) -> bool {
+        self.forward != 0. || self.right != 0.
+    }
+}
 #[derive(Resource)]
 struct WalkProof {
     start: Instant,
+    observed_start: Option<Instant>,
     walk_start: Option<Instant>,
+    last_ready_report: Instant,
+    manual_frames: u64,
+    manual_interaction: bool,
+    queued_this: bool,
+    script_this: bool,
+    physical_this: Option<PhysicalOffer>,
+    raw_this: (bool, Vec2, bool),
     finished: bool,
     asked: bool,
     slot: PathBuf,
@@ -98,7 +145,6 @@ struct WalkProof {
     route: Vec<DVec3>,
     at: usize,
     counts: WalkCount,
-    stable: u8,
     capture_press: bool,
     offered_this: bool,
     enabled_this: bool,
@@ -191,10 +237,19 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
             .open(out.join("walk-frames.tsv"))
             .map_err(|e| e.to_string())?,
     );
-    writeln!(log,"frame\telapsed_ms\tconfirmed_body\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
+    writeln!(log,"frame\telapsed_ms\tconfirmed_body\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tqueue_present\tphysical_pre_script\traw_wasd_mouse_heat\tmanual_interaction\tscripted_this\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
+    log.flush().map_err(|e| e.to_string())?;
     app.insert_resource(WalkProof {
         start: Instant::now(),
+        observed_start: None,
         walk_start: None,
+        last_ready_report: Instant::now(),
+        manual_frames: 0,
+        manual_interaction: false,
+        queued_this: false,
+        script_this: false,
+        physical_this: None,
+        raw_this: (false, Vec2::ZERO, false),
         finished: false,
         asked: false,
         slot,
@@ -204,7 +259,6 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
         route: Vec::new(),
         at: 0,
         counts: default(),
-        stable: 0,
         capture_press: false,
         offered_this: false,
         enabled_this: false,
@@ -315,7 +369,7 @@ fn capture_input(world: &mut World) {
     let Some(proof) = world.get_resource::<WalkProof>() else {
         return;
     };
-    if proof.walk_start.is_none() || proof.finishing.is_some() {
+    if proof.walk_start.is_none() || proof.finishing.is_some() || proof.manual_interaction {
         return;
     }
     if world.get_resource::<Pilot>().is_none_or(|p| p.captured) {
@@ -344,23 +398,88 @@ fn steer(world: &mut World) {
         return;
     };
     let was_press = proof.capture_press;
-    let active = proof.walk_start.is_some() && proof.finishing.is_none();
+    let observed = proof.observed_start.is_some() && proof.finishing.is_none();
+    let raw_keys = world
+        .get_resource::<ButtonInput<KeyCode>>()
+        .is_some_and(|k| {
+            [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD]
+                .into_iter()
+                .any(|key| k.pressed(key))
+        });
+    let raw_motion = world
+        .get_resource::<AccumulatedMouseMotion>()
+        .map_or(Vec2::ZERO, |m| m.delta);
+    let raw_heat = !was_press
+        && world
+            .get_resource::<ButtonInput<MouseButton>>()
+            .is_some_and(|m| m.pressed(MouseButton::Left));
     if was_press {
         world
             .resource_mut::<ButtonInput<MouseButton>>()
             .release(MouseButton::Left);
     }
     let body = confirmed_body(world);
-    let pilot = world.get_resource::<Pilot>().map(|p| (p.dir, p.heading));
+    let pilot = world
+        .get_resource::<Pilot>()
+        .map(|p| (p.dir, p.heading, p.captured));
     world.resource_scope(|world, mut proof: Mut<WalkProof>| {
         proof.capture_press = false;
         proof.offered_this = false;
         proof.enabled_this = false;
         proof.paused_this = true;
-        if !active {
+        proof.queued_this = false;
+        proof.script_this = false;
+        proof.physical_this = None;
+        proof.raw_this = (raw_keys, raw_motion, raw_heat);
+        let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>() else {
+            return;
+        };
+        let Some((frame, dt)) = play.queued.as_mut() else {
+            if observed && (raw_keys || raw_heat) {
+                proof.manual_interaction = true;
+                proof.manual_frames += 1;
+            }
+            if observed {
+                proof.counts.blocked += 1;
+            }
+            return;
+        };
+        proof.queued_this = true;
+        proof.enabled_this = frame.local.controls_enabled;
+        proof.paused_this = frame.simulation_paused;
+        let physical = PhysicalOffer::from_input(&frame.local);
+        proof.physical_this = Some(physical);
+        if !observed {
             return;
         }
-        let (Some(body), Some((dir, ahead))) = (body, pilot) else {
+        // A real queued physical offer or raw held key/heat indicates user
+        // interaction. Raw mouse alone may be OS capture-settle motion; keep
+        // it in the evidence and never claim that it proves human input.
+        if physical.interactive() || raw_keys || raw_heat {
+            proof.manual_interaction = true;
+            proof.manual_frames += 1;
+        }
+        let allowed = frame.local.controls_enabled
+            && !frame.simulation_paused
+            && !frame.local.shop_open
+            && frame.local.shop.is_none();
+        if !allowed {
+            proof.counts.blocked += 1;
+            return;
+        }
+        if proof.manual_interaction {
+            proof.offered_this = physical.walk();
+            if proof.offered_this {
+                proof.counts.offered += 1;
+            }
+            return;
+        }
+        if proof.walk_start.is_none()
+            || (!was_press && raw_motion.length_squared() > 0. && pilot.is_some_and(|p| p.2))
+        {
+            return;
+        }
+        let (Some(body), Some((dir, ahead, _))) = (body, pilot) else {
             return;
         };
         while proof
@@ -377,30 +496,16 @@ fn steer(world: &mut World) {
             return;
         };
         let off = ahead.cross(to).dot(-dir).atan2(ahead.dot(to));
-        if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>()
-            && let Some((frame, dt)) = play.queued.as_mut()
-        {
-            proof.enabled_this = frame.local.controls_enabled;
-            proof.paused_this = frame.simulation_paused;
-            if frame.local.controls_enabled
-                && !frame.simulation_paused
-                && !frame.local.shop_open
-                && frame.local.shop.is_none()
-            {
-                // No vehicle, teleport, sprint or override of any permission.
-                frame.local.movement = MovementInput {
-                    forward: if off.abs() < 0.22 { 0.65 } else { 0. },
-                    yaw_rad: off.clamp(-1.5 * *dt, 1.5 * *dt),
-                    ..default()
-                };
-                frame.local.heat_held = false;
-                proof.offered_this = frame.local.movement.forward > 0.;
-                if proof.offered_this {
-                    proof.counts.offered += 1;
-                }
-            } else {
-                proof.counts.blocked += 1;
-            }
+        frame.local.movement = MovementInput {
+            forward: if off.abs() < 0.22 { 0.65 } else { 0. },
+            yaw_rad: off.clamp(-1.5 * *dt, 1.5 * *dt),
+            ..default()
+        };
+        frame.local.heat_held = false;
+        proof.script_this = true;
+        proof.offered_this = frame.local.movement.forward > 0.;
+        if proof.offered_this {
+            proof.counts.offered += 1;
         }
     });
 }
@@ -441,7 +546,7 @@ fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
     }
     let c = &proof.counts;
     println!(
-        "ROAD_WALK RESULT sufficient={ok} reason={reason:?} frames={} distance_m={:.3} net_m={:.3} input_offered={} blocked={} gate_changes={} inactive_world_frames={} road_key_changes={} screenshot_completed={} (visual inspection pending)",
+        "ROAD_WALK RESULT sufficient={ok} reason={reason:?} frames={} distance_m={:.3} net_m={:.3} input_offered={} blocked={} gate_changes={} inactive_world_frames={} road_key_changes={} screenshot_completed={} manual_frames={} manual_interaction={} (visual inspection pending)",
         c.frames,
         c.distance,
         c.net,
@@ -450,7 +555,9 @@ fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
         c.transitions,
         c.inactive,
         c.road_revisions,
-        proof.complete.load(Ordering::Acquire)
+        proof.complete.load(Ordering::Acquire),
+        proof.manual_frames,
+        proof.manual_interaction
     );
     let _ = proof.log.flush();
     proof.finishing = Some((Instant::now(), ok));
@@ -475,14 +582,35 @@ fn observe(world: &mut World) {
             &&world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden())&&!native_loading::input_blocked(world){
             proof.asked=true;println!("ROAD_WALK actual_start_solo_intent=true");world.write_message(FieldIntent::StartSolo);return;
         }
-        if proof.walk_start.is_none(){
-            let ready=native_book::autoproof_current(world,&proof.slot,&proof.size)&&!native_loading::input_blocked(world)
-                &&world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden);
-            proof.stable=if ready{proof.stable.saturating_add(1)}else{0};
-            if proof.stable<3{return;}
-            let Some(body)=confirmed_body(world)else{return;};
-            match route(world,body){Ok(r)=>proof.route=r,Err(e)=>{finish(world,&mut proof,false,&e);return;}}
-            proof.walk_start=Some(Instant::now());println!("ROAD_WALK real_walk_begin");capture(world,&mut proof,"before");return;
+        let (phase,loading_epoch,active_slot)=native_book::autoproof_phase(world);
+        let play=world.get_resource::<NativeSessionPlay>();
+        let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
+        let body=confirmed_body(world);
+        let hidden=world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden);
+        let cover=native_loading::input_blocked(world);
+        let exact_solo=play.zip(owner).is_some_and(|(p,o)|p.bridge.role()==SessionRole::Solo&&p.normal_tree_tag.is_some()
+            &&p.bridge.profile().selected_size().is_some_and(|s|s.version()==2&&s.size().key()==proof.size.as_str())
+            &&p.bridge.station_solo_world()==Some(o.world_identity())&&!p.bridge.station_solo_pending());
+        let released=phase=="released_slot"&&active_slot&&!loading_epoch&&exact_solo&&hidden&&!cover&&body.is_some();
+        if proof.last_ready_report.elapsed()>Duration::from_secs(2){
+            let save_ready=native_book::autoproof_current(world,&proof.slot,&proof.size);
+            println!("ROAD_WALK readiness phase={phase} active_slot={active_slot} loading_epoch={loading_epoch} cover={cover} hidden={hidden} exact_solo={exact_solo} body={} save_ready={save_ready} observed={} scripted_route={} manual={} elapsed_ms={}",body.is_some(),proof.observed_start.is_some(),proof.walk_start.is_some(),proof.manual_interaction,proof.start.elapsed().as_millis());
+            proof.last_ready_report=Instant::now();
+        }
+        if proof.observed_start.is_none(){
+            if !released{return;}
+            proof.observed_start=Some(Instant::now());
+            if proof.physical_this.is_some_and(PhysicalOffer::interactive)||proof.raw_this.0||proof.raw_this.2{
+                proof.manual_interaction=true;proof.manual_frames+=1;
+            }
+            println!("ROAD_WALK passive_frame_observation_begin");capture(world,&mut proof,"before");
+        }
+        // Diagnostic observation continues through the very gates under test.
+        if !exact_solo {finish(world,&mut proof,false,"selected Solo owner changed");return;}
+        if proof.walk_start.is_none()&&!proof.manual_interaction&&released {
+            if let Some(body)=body&&native_homebase::ready_plan(world,&world.resource::<NativeSessionPlay>().bridge).is_some(){
+                match route(world,body){Ok(r)=>{proof.route=r;proof.walk_start=Some(Instant::now());println!("ROAD_WALK verified_route_auto_offer_begin");},Err(e)=>{if proof.counts.frames%120==0{println!("ROAD_WALK route_wait reason={e:?}");}}}
+            }
         }
         let (Some(play),Some(stream),Some(pilot),Some(view),Some(decor),Some(road))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<GlobalStreamRender>(),world.get_resource::<Pilot>(),world.get_resource::<WorldView>(),world.get_resource::<GlobalDecorBridge>(),world.get_resource::<NativeDecorRoad>())else{finish(world,&mut proof,false,"walking owner removed");return;};
         let body=confirmed_body(world);
@@ -497,18 +625,20 @@ fn observe(world: &mut World) {
             objects:play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp()).is_some_and(|stamp|Some(stamp)==play.object_stamp)&&play.object_scene_frame==Some(pilot.frame)&&play.object_guest_session==play.bridge.guest_session(),
             foot:normal_foot_is_current(play,pilot,stream,Some(decor),world.get_resource(),world.get_resource()),road_ack:key.is_some()&&key==applied&&key==road.applied};
         let changed=match proof.counts.frame(body,gates.clone(),key){Ok(v)=>v,Err(e)=>{finish(world,&mut proof,false,&e);return;}};
-        let c=&proof.counts;let (frame,distance,net)=(c.frames,c.distance,c.net);let elapsed=proof.walk_start.unwrap().elapsed().as_millis();
+        let c=&proof.counts;let (frame,distance,net)=(c.frames,c.distance,c.net);let elapsed=proof.observed_start.unwrap().elapsed().as_millis();
         let (enabled,paused,offered)=(proof.enabled_this,proof.paused_this,proof.offered_this);
-        let write=writeln!(proof.log,"{frame}\t{elapsed}\t{body:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
+        let (queued,physical,raw,manual,scripted)=(proof.queued_this,proof.physical_this,proof.raw_this,proof.manual_interaction,proof.script_this);
+        let write=writeln!(proof.log,"{frame}\t{elapsed}\t{body:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
         if write.is_err(){finish(world,&mut proof,false,"walk evidence write failed");return;}
+        if frame<=10||frame%30==0{if proof.log.flush().is_err(){finish(world,&mut proof,false,"walk evidence flush failed");return;}}
         if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;capture(world,&mut proof,"gate-change");let _=proof.log.flush();}
         else if (frame%12==0||distance-proof.last_sample_distance>=1.5)&&proof.sample_shots<MAX_SAMPLE_SHOTS{
             proof.sample_shots+=1;proof.last_sample_distance=distance;capture(world,&mut proof,"sample");
         }
         let c=&proof.counts;
-        if c.distance>=WALK_LIMIT||proof.at>=proof.route.len()||proof.walk_start.unwrap().elapsed()>Duration::from_secs(100){
+        if c.distance>=WALK_LIMIT||(!proof.manual_interaction&&proof.walk_start.is_some()&&proof.at>=proof.route.len())||proof.observed_start.unwrap().elapsed()>Duration::from_secs(100){
             let sufficient=c.distance>=MIN_WALK&&c.net>=MIN_WALK&&c.offered>=20&&c.road_revisions>=2;
-            finish(world,&mut proof,sufficient,if sufficient{"actual walk and multiple road keys observed"}else{"insufficient real walk or road-key crossings"});
+            finish(world,&mut proof,sufficient,if sufficient&&manual{"actual manual/mixed walk; not scripted A/B"}else if sufficient{"actual scripted walk and multiple road keys observed"}else{"insufficient real walk or road-key crossings"});
         }
     });
 }
@@ -527,6 +657,19 @@ mod tests {
             foot: active,
             road_ack: active,
         }
+    }
+    #[test]
+    fn queued_physical_offer_detects_look_independently_of_walk() {
+        let mut i = RuntimeInput::default();
+        let neutral = PhysicalOffer::from_input(&i);
+        assert!(!neutral.interactive());
+        assert!(!neutral.walk());
+        i.movement.yaw_rad = 0.1;
+        let look = PhysicalOffer::from_input(&i);
+        assert!(look.interactive());
+        assert!(!look.walk());
+        i.movement.right = 0.5;
+        assert!(PhysicalOffer::from_input(&i).walk());
     }
     #[test]
     fn only_actual_body_steps_count_distance_and_gate_edges() {
