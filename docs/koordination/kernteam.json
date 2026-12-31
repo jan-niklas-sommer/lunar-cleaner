@@ -2710,14 +2710,14 @@
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "docs/world-design/homebase-v2.md"
       ],
-      "note": "Canonical new V2 construction-site clearance against actual village and detail anchors; exact V1 unchanged, no new world activation",
-      "updated": "2026-12-31T18:43:40+00:00"
+      "note": "caa0ea58 real Medium V2 global Base, exact39 vegetation IDs and stable actual RoadId, 4/4 direct tests; native paid station strict authored fit false; no standard activation",
+      "updated": "2026-12-31T19:14:31+00:00"
     },
     {
       "task": "WORLD-DETAIL-SUPPORT-CORE",
@@ -2755,15 +2755,15 @@
     },
     {
       "task": "WORLD-V2-BOOTSTRAP-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_station_activation.rs",
         "docs/world-design/v2-bootstrap.md"
       ],
-      "note": "Explicit new V2 standalone actual Homebase/yard and selected/fresh slot bootstrap, no default enable/old save migration; coordinate root central entry and exact physical proof",
-      "updated": "2026-12-31T19:05:16+00:00"
+      "note": "f6e0d68b pushed separate V2 private slot and exact Fleet actual access-road bind, 2/2 focused helper tests, central flag/foundation/native gates remain",
+      "updated": "2026-12-31T19:14:33+00:00"
     },
     {
       "task": "WORLD-STATION-FOOTINGS-CORE",
@@ -2776,6 +2776,28 @@
       ],
       "note": "Explicit V2-only real bounded shallow terrain-adaptive workshop/hangar foundation and collision geometry for measured global Medium site, source verified and no tolerance bypass. Native render/support binding separately",
       "updated": "2026-12-31T19:09:04+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station.rs",
+        "docs/world-design/station-native.md"
+      ],
+      "note": "Bind separately proven V2 actual foundation model geometry into real station verification/render/support and Fleet markers, preserve strict old path, no hidden pad/no fake paid state; coordinate physical agent",
+      "updated": "2026-12-31T19:14:35+00:00"
+    },
+    {
+      "task": "WORLD-STATION-PROOF-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/station/",
+        "docs/world-design/station-proof.md"
+      ],
+      "note": "Actual measured Medium V2 global plan plus original station assets fixture for independent real foundation and native geometry support proof; no GPU or second owner",
+      "updated": "2026-12-31T19:14:36+00:00"
     }
   ],
   "acks": [
@@ -2997,5 +3019,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:11:00+00:00"
+  "reported_at": "2026-12-31T19:14:38+00:00"
 }
