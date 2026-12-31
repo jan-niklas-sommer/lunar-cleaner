@@ -2,6 +2,44 @@ use super::{ChunkId, ChunkMeshRequest, Entity, PendingSnowRefinement, SnowCandid
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+use crate::forest_perf_probe::{self,TracePulseId,TraceJob,TracePulseStage};
+
+// A diagnostic-only receipt association, bounded to current live rows. It
+// carries the exact active Earth parent/request and actual local frontier,
+// never a guessed latest input or a second history/authority.
+const TRACE_LIVE_ROWS_CAP:usize=1024;
+#[derive(Clone,Copy)]
+struct TraceSnowRow<P>{parent:Entity,request:ChunkMeshRequest,frontier:u64,pulse:P}
+struct TraceSnowRows<P>{rows:BTreeMap<ChunkId,TraceSnowRow<P>>}
+impl<P:Copy> Default for TraceSnowRows<P>{fn default()->Self{Self{rows:BTreeMap::new()}}}
+impl<P:Copy> TraceSnowRows<P>{
+    fn record(&mut self,id:ChunkId,parent:Entity,request:ChunkMeshRequest,frontier:u64,pulse:P){
+        if frontier==0{return;}
+        if !self.rows.contains_key(&id)&&self.rows.len()>=TRACE_LIVE_ROWS_CAP{return;}
+        self.rows.insert(id,TraceSnowRow{parent,request,frontier,pulse});
+    }
+    fn pulse_for(&self,key:SnowJobKey)->Option<P>{
+        if key.staged{return None;}
+        self.rows.get(&key.id).filter(|r|r.parent==key.parent&&r.request==key.request&&r.frontier==key.frontier).map(|r|r.pulse)
+    }
+    fn published(&mut self,key:SnowJobKey){
+        if self.pulse_for(key).is_some(){self.rows.remove(&key.id);}
+    }
+    fn retain(&mut self,mut live:impl FnMut(ChunkId,Entity,ChunkMeshRequest,u64)->bool){
+        self.rows.retain(|&id,r|live(id,r.parent,r.request,r.frontier));
+    }
+}
+/// Real live associations are created only after the actual dirty receipt
+/// routes successfully. Generic implementation permits isolated pure tests.
+pub(super) struct TraceSnowPending(TraceSnowRows<TracePulseId>);
+impl Default for TraceSnowPending{fn default()->Self{Self(TraceSnowRows::default())}}
+impl TraceSnowPending{
+    pub(super) fn record(&mut self,id:ChunkId,parent:Entity,request:ChunkMeshRequest,frontier:u64,pulse:TracePulseId){self.0.record(id,parent,request,frontier,pulse);}
+    pub(super) fn pulse_for(&self,key:SnowJobKey)->Option<TracePulseId>{self.0.pulse_for(key)}
+    pub(super) fn published(&mut self,key:SnowJobKey){self.0.published(key);}
+    pub(super) fn retain(&mut self,live:impl FnMut(ChunkId,Entity,ChunkMeshRequest,u64)->bool){self.0.retain(live);}
+}
+
 
 /// A completion from a retired source, lane, parent or local receipt can
 /// never grant an asset/visibility permit. Camera heading and rebasing are
@@ -44,6 +82,8 @@ pub(super) struct SnowAsyncResult {
     pub(super) key: SnowJobKey,
     pub(super) candidate: Result<SnowCandidate, String>,
     pub(super) retry: PendingSnowRefinement,
+    pub(super) trace_pulse: Option<TracePulseId>,
+    pub(super) trace_job: Option<TraceJob>,
     worker: Duration,
     submitted: Instant,
     snapshot: Duration,
@@ -116,11 +156,16 @@ impl SnowAsync {
         key: SnowJobKey,
         snapshot: Duration,
         mut retry: PendingSnowRefinement,
+        trace_pulse: Option<TracePulseId>,
         work: impl FnOnce(&mut PendingSnowRefinement) -> Result<SnowCandidate, String> + Send + 'static,
     ) {
         assert!(self.task.is_none() && key.epoch == self.epoch);
         let submitted = Instant::now();
+        // Exact admission boundary, not candidate selection. None keeps the
+        // ordinary path and unbound jobs completely free of trace allocations.
+        let trace_job=forest_perf_probe::trace_enqueue(trace_pulse,key.frontier);
         self.task = Some(AsyncComputeTaskPool::get().spawn(async move {
+            if trace_job.is_some(){forest_perf_probe::trace_pulse(trace_pulse,TracePulseStage::WorkerBegin,trace_job);}
             let start = Instant::now();
             let candidate =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut retry)))
@@ -130,11 +175,15 @@ impl SnowAsync {
                         retry.cache.clear();
                         Err("detached exact snow build panicked".into())
                     });
+            let worker=start.elapsed();
+            if trace_job.is_some(){forest_perf_probe::trace_pulse(trace_pulse,TracePulseStage::WorkerEnd,trace_job);}
             SnowAsyncResult {
                 key,
                 candidate,
                 retry,
-                worker: start.elapsed(),
+                trace_pulse,
+                trace_job,
+                worker,
                 submitted,
                 snapshot,
             }
@@ -187,6 +236,33 @@ mod tests {
                 edge_segments: [8; 4],
             },
         }
+    }
+    #[test]
+    fn trace_receipt_binding_rejects_staged_replaced_parent_ticket_and_frontier(){
+        let id=ChunkId(1);let parent=Entity::PLACEHOLDER;let old=request(id,1,1,16);
+        let mut rows=TraceSnowRows::<u64>::default();
+        let key=SnowJobKey{epoch:1,staged:false,id,parent,request:old,frontier:5};
+        rows.record(id,parent,old,0,9);assert!(rows.pulse_for(key).is_none());
+        rows.record(id,parent,old,5,11);assert_eq!(rows.pulse_for(key),Some(11));
+        assert_eq!(rows.pulse_for(SnowJobKey{staged:true,..key}),None);
+        assert_eq!(rows.pulse_for(SnowJobKey{frontier:6,..key}),None);
+        assert_eq!(rows.pulse_for(SnowJobKey{request:request(id,1,2,16),..key}),None);
+        let different=bevy::prelude::World::new().spawn_empty().id();
+        assert_eq!(rows.pulse_for(SnowJobKey{parent:different,..key}),None);
+        // A genuine newer local receipt supersedes the older exact frontier.
+        rows.record(id,parent,old,6,12);
+        rows.published(key);assert_eq!(rows.pulse_for(SnowJobKey{frontier:6,..key}),Some(12));
+        rows.published(SnowJobKey{frontier:6,..key});assert!(rows.rows.is_empty());
+    }
+    #[test]
+    fn trace_live_rows_are_bounded_and_pruned_without_authority(){
+        let mut rows=TraceSnowRows::<u64>::default();let parent=Entity::PLACEHOLDER;
+        for i in 0..(TRACE_LIVE_ROWS_CAP as u32+10){let id=ChunkId(i);rows.record(id,parent,request(id,1,1,16),3,11);}
+        assert_eq!(rows.rows.len(),TRACE_LIVE_ROWS_CAP);
+        rows.retain(|id,_,_,frontier|id==ChunkId(0)&&frontier==3);
+        assert_eq!(rows.rows.len(),1);
+        let id=ChunkId(2000);rows.record(id,parent,request(id,1,1,16),4,42);
+        assert_eq!(rows.rows.len(),2);
     }
     #[test]
     fn completion_requires_source_parent_lane_ticket_and_local_frontier() {
@@ -290,7 +366,7 @@ mod tests {
         };
         let retry = PendingSnowRefinement::take(None, parent, request, 1);
         let (send, receive) = std::sync::mpsc::channel();
-        scheduler.submit(key, Duration::ZERO, retry, move |_| {
+        scheduler.submit(key, Duration::ZERO, retry, None, move |_| {
             receive
                 .recv_timeout(Duration::from_secs(2))
                 .map_err(|e| e.to_string())?;
