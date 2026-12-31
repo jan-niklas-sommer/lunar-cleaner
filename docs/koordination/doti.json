@@ -2275,20 +2275,6 @@
       "updated": "2026-12-31T13:52:27+00:00"
     },
     {
-      "task": "ROUND3-C13-ROBOT-MISSION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_automation.rs",
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_homebase.rs",
-        "examples/forest_global_homebase_cpu.rs"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:28+00:00"
-    },
-    {
       "task": "ROUND3-C15-LEDGER",
       "slot": null,
       "state": "ready",
@@ -2315,18 +2301,6 @@
       "updated": "2026-12-31T13:52:30+00:00"
     },
     {
-      "task": "ROUND3-C16-SPATIAL-INDEX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/preview_global_layout.rs"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:31+00:00"
-    },
-    {
       "task": "ROUND3-C19-PURCHASE",
       "slot": null,
       "state": "ready",
@@ -2337,6 +2311,40 @@
       ],
       "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
       "updated": "2026-12-31T13:52:31+00:00"
+    },
+    {
+      "task": "ROUND4-ECONOMY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_generator_power.rs"
+      ],
+      "note": "Derived spatial source query and exact one-pass power aggregation; source only.",
+      "updated": "2026-12-31T14:31:28+00:00"
+    },
+    {
+      "task": "ROUND4-STREAM",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/layout.rs"
+      ],
+      "note": "One-shot score keys, delta traversal, reused A* scratch; exact deterministic parity.",
+      "updated": "2026-12-31T14:31:30+00:00"
+    },
+    {
+      "task": "ROUND4-NET-SAVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_compact_checkpoint.rs"
+      ],
+      "note": "Canonical sorted checkpoint comparisons, legacy bytes unchanged.",
+      "updated": "2026-12-31T14:31:30+00:00"
     }
   ],
   "acks": [
@@ -2414,5 +2422,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:30:52+00:00"
+  "reported_at": "2026-12-31T14:31:31+00:00"
 }
