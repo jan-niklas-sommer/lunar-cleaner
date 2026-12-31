@@ -51,3 +51,13 @@ class WalkAnalyzer(unittest.TestCase):
             with self.assertRaises(ValueError):compare(a,c)
             meta=json.loads((b/'walk-launch.json').read_text());meta['stage_sha']='3'*64;(b/'walk-launch.json').write_text(json.dumps(meta))
             with self.assertRaises(ValueError):compare(a,b)
+
+    def test_explicit_new_exit_contract(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'run';self.fixture(p,0);log=p/'native.log';base=log.read_text().replace('path="fixture"','path="fixture" native_frame=44')
+            for tail,eligible in [(' requested=1 final_saved=true',True),(' requested=1 final_saved=false',False),(' requested=2 final_saved=true',False)]:
+                log.write_text(base.replace('complete=1 missing=0','complete=1 missing=0'+tail))
+                self.assertEqual(run_report(p)['automatic_comparison_eligible'],eligible)
+            for tail in ('',' requested=1',' final_saved=true',' requested=1 final_saved='):
+                log.write_text(base.replace('complete=1 missing=0','complete=1 missing=0'+tail))
+                with self.assertRaises(ValueError):run_report(p)
