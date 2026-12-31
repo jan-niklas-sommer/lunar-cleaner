@@ -2801,15 +2801,15 @@
     },
     {
       "task": "E353-BUILD-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "Cargo.toml",
         "Cargo.lock",
         "docs/abnahme/E353.md"
       ],
-      "note": "Separate optional Bevy Chrome trace feature and exact dependency lock, metadata-only; no parallel Cargo compilation",
-      "updated": "2026-12-31T19:20:15+00:00"
+      "note": "bceed8eb pushed opt-in 3 trace deps; all six locked offline GNU/MSVC normal/shipping/diagnostic graphs verified; native build remains",
+      "updated": "2026-12-31T19:23:53+00:00"
     },
     {
       "task": "PERF-SNOW-PAGES-NATIVE-CORE",
@@ -2821,6 +2821,16 @@
       ],
       "note": "Isolated bounded native page staging/publish transaction adapter with strict current canonical and neighbor seam proof, no central callsite edits or GPU",
       "updated": "2026-12-31T19:23:21+00:00"
+    },
+    {
+      "task": "E353-HUD-AUDIT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/hud-causality-audit.md"
+      ],
+      "note": "Read-only existing native UI/held-tool continuity audit and minimal safe hook proposal; Doti interface remains reserved, no code changes or extra compiler",
+      "updated": "2026-12-31T19:23:55+00:00"
     }
   ],
   "acks": [
@@ -3042,5 +3052,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:23:22+00:00"
+  "reported_at": "2026-12-31T19:23:56+00:00"
 }
