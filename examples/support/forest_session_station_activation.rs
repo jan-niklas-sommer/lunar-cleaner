@@ -11,7 +11,8 @@ use crate::native_station::{CombinedDetachedStationCheckpointWitness,CombinedLiv
 use crate::preview_world_support::NormalHomebasePlan;
 
 pub(super) struct PendingStationSource{profile:PreparedStationProfile,sources:DetachedStationSources,home:native_homebase::PreparedNormalHomebase,
-    resume:Option<(PathBuf,u64)>,compact_station:bool,combined_industry:bool,expected_forest:save::ForestWorldIdentity}
+    resume:Option<(PathBuf,u64)>,compact_station:bool,combined_industry:bool,
+    expected_save:global_save_adapter::GlobalSaveProfile,expected_start:(DVec3,DVec3)}
 fn generator_sources_ready(world:&World,root:&Path,forest:&save::ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{
     native_industry_scene::generator_profile_matches(world,forest,expected)
         &&expected.is_none_or(|terms|native_industry_scene::generator_source_ready(world,root,terms))
@@ -66,9 +67,12 @@ impl PendingStationSource{
         }
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
-        let profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
+        let expected_save=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
         let story=global_story_settings::load(root)?;
-        let start=SessionStart{profile:&profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
+        // Historical frozen start is the plan identity, not the physical V2
+        // fresh foot or parked-car position. The actual owner places a fresh
+        // foot at the proven entrance; restored movement is never relocated.
+        let start=SessionStart{profile:&expected_save,terrain:&view.terrain,layout:&view.layout,support:&view.support,
             spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story,asset_root:root,sandbox:false};
         let select=ExtendedSelection{industry:combined_industry,research:Some(ResearchProfileSource::Balancing),fleet:true,progress_stats:true,world_time:true,configured_heat};
         let profile=if combined_industry{ExtendedSessionOwner::prepare_combined_station_profile(&start,select,plan,bank,fleet_bank)?}
@@ -84,14 +88,15 @@ impl PendingStationSource{
         }else{profile};
         let profile=if expected_generator.is_some(){profile.with_generator_selected(&start)?}else{profile};
         let profile=if paged_ground{profile.with_paged_ground_selected(&start)?}else{profile};
-        let expected_forest=start.profile.identity().clone();
+        let expected_forest=start.profile.identity();
         if profile.combined_station_industry_enabled()!=combined_industry||profile.robot_track_profile()!=expected_tracks||profile.generator_terms()!=expected_generator
-            ||expected_generator.is_none()&&!native_industry_scene::generator_profile_matches(world,&expected_forest,None){
+            ||expected_generator.is_none()&&!native_industry_scene::generator_profile_matches(world,expected_forest,None){
             return Err("selected original station/industry/robot tracks/generator profile differs".into());}
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;
-        Ok(Self{profile,sources,home,resume,compact_station,combined_industry,expected_forest})
+        Ok(Self{profile,sources,home,resume,compact_station,combined_industry,expected_save,expected_start:(direction,heading)})
     }
+    pub(super) fn save_profile(&self)->&global_save_adapter::GlobalSaveProfile{&self.expected_save}
     pub(super) fn robot_power_enabled(&self)->bool{self.profile.robot_power_enabled()}
     pub(super) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profile.robot_track_profile()}
     pub(super) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profile.generator_terms()}
@@ -101,9 +106,9 @@ impl PendingStationSource{
             if world.get_resource::<native_robots::RobotModels>().and_then(native_robots::RobotModels::selected_source).is_none_or(|s|s.profile()!=expected){
                 return Err("selected actual original robot track source invalid or replaced".into());}
         }else if !native_robots::RobotModels::matches_support_profile(world,None){return Err("foreign selected robot track bank in legacy Station".into());}
-        if self.generator_terms().is_none()&&!native_industry_scene::generator_profile_matches(world,&self.expected_forest,None){
+        if self.generator_terms().is_none()&&!native_industry_scene::generator_profile_matches(world,self.expected_save.identity(),None){
             return Err("foreign selected generator in historical Station".into());}
-        let generator_ready=generator_sources_ready(world,root,&self.expected_forest,self.generator_terms());
+        let generator_ready=generator_sources_ready(world,root,self.expected_save.identity(),self.generator_terms());
         let view=world.resource::<WorldView>();
         // Preload both immutable originals. Unsuitable unpurchased wing
         // terrain remains a later genuine denied quote, not a Base save veto.
@@ -112,17 +117,18 @@ impl PendingStationSource{
             &&(!self.combined_industry||native_station::combined_sources_ready(world,self.home.plan())))
     }
     pub(super) fn finish(self,world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3)->Result<PreparedNativeStation,String>{
-        let Self{profile,sources,home,resume,compact_station,combined_industry,expected_forest}=self;
+        let Self{profile,sources,home,resume,compact_station,combined_industry,expected_save,expected_start}=self;
         let expected_tracks=profile.robot_track_profile().cloned();let expected_generator=profile.generator_terms();
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
         if !native_fleet::originals_ready(world,root)?||!bank.matches_root(root)||home.plan()!=plan
             ||profile.combined_station_industry_enabled()!=combined_industry
             ||!native_robots::RobotModels::matches_support_profile(world,expected_tracks.as_ref())
-            ||!generator_sources_ready(world,root,&expected_forest,expected_generator)
+            ||!generator_sources_ready(world,root,expected_save.identity(),expected_generator)
             ||combined_industry&&!native_station::combined_sources_ready(world,plan){return Err("actual selected station sources differ".into());}
         let save_profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
-        if save_profile.identity()!=&expected_forest{return Err("actual prepared station forest changed".into());}
+        if save_profile!=expected_save||(direction,heading)!=expected_start{
+            return Err("actual prepared station world recipe or frozen start changed".into());}
         let story=global_story_settings::load(root)?;
         let start=SessionStart{profile:&save_profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
             spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story,asset_root:root,sandbox:false};
@@ -141,7 +147,13 @@ impl PendingStationSource{
             None if compact_station=>ExtendedSessionOwner::fresh_compact_station_solo_prepared(&start,profile,bank,fleet_bank)?,
             None=>ExtendedSessionOwner::fresh_station_solo_prepared(&start,profile,bank,fleet_bank)?,
         };
-        let fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("actual station Fleet profile missing")?,direction,heading)?;
+        let fleet_profile=prepared.fleet_profile().ok_or("actual station Fleet profile missing")?;
+        let generation_v2=save_profile.selected_size().is_some_and(|size|size.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION);
+        let fleet=if generation_v2{
+            // Actual site access from the exact selected plan; keep the
+            // historical SessionStart intact for owner/checkpoint matching.
+            fleet::Fleet::new_unified_station_v2(fleet_profile.clone(),direction,heading,&view.terrain,&view.layout,plan)?
+        }else{native_fleet::prepare_for_profile(fleet_profile,direction,heading)?};
         let (bridge,owner,fleet,guard)=prepared.finish_station(fleet,root,fleet_bank)?.into_quarantined();
         let identity=owner.world_identity();let tree_tag=owner.normal_tree_profile_tag().ok_or("actual station HD tree profile missing")?;
         let bytes=owner.normal_homebase_selection().ok_or("actual station original Homebase profile missing")?;

@@ -105,6 +105,7 @@ pub(super) struct Fleet {
     // user settings. Old Fleet remains None; missing HD reads fail closed.
     hd_wood_world:Option<replica::WorldIdentity>,
     field_pad: Option<service::FieldPad>,
+    station_v2_access:Option<service::SelectedStationAccess>,
     garage:Garage,
     research_machine:FleetResearchFactors,
     work:Work,
@@ -148,6 +149,7 @@ impl Fleet {
             unified: false,
             hd_wood_world:None,
             field_pad: None,
+            station_v2_access:None,
             garage:Garage::new(&profiles,sandbox),
             research_machine:FleetResearchFactors::default(),
             profiles,
@@ -299,6 +301,20 @@ impl Fleet {
         Ok(fleet)
     }
 
+    /// Only the actual verified curated V2 Originalstation can move Fleet's
+    /// service origin away from the historical frozen Home road. The old
+    /// spawn remains the owner identity and dormant catalogue anchor.
+    pub(super) fn new_unified_station_v2(profiles:FleetProfiles,home:DVec3,heading:DVec3,
+        terrain:&crate::terrain::ForestTerrain,layout:&crate::layout::ForestLayout,
+        plan:&crate::preview_world_support::NormalHomebasePlan)->Result<Self,String>{
+        let mut fleet=Self::new_unified(profiles,home,heading,false)?;
+        let access=service::SelectedStationAccess::verified(terrain,layout,plan,home,heading)?;
+        fleet.home=access.home;fleet.dir=access.home;
+        fleet.home_heading=access.heading;fleet.heading=access.heading;
+        fleet.station_v2_access=Some(access);
+        Ok(fleet)
+    }
+
     /// Bind exactly once during actual selected normal owner installation,
     /// before any rig/seat exists. Restored Garage ownership is still allowed:
     /// the detached prepared Fleet intentionally has no selected body.
@@ -346,11 +362,16 @@ impl Fleet {
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
     pub fn selected_profile(&self)->Option<&VehicleProfile>{self.index.and_then(|i|self.profiles.tiers.get(i))}
     pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
+    /// A closed actual V2 station must not leak its relocated service pose
+    /// into the separately installed dormant historical catalogue.
+    pub(super) fn dormant_home_pose(&self)->(DVec3,DVec3){
+        self.station_v2_access.as_ref().map_or_else(||self.home_pose(),|a|a.historical)
+    }
     /// Inactive catalogue-only native shell, never a paid or restored owner.
     /// The Guest transition may remove only this exact empty state.
     pub(super) fn pristine_unified_catalog(&self)->bool{
         self.unified&&!self.restore_pending&&!self.unified_garage_restored&&self.hd_wood_world.is_none()
-            &&self.field_pad.is_none()&&self.index.is_none()&&!self.driven&&!self.menu&&!self.charging
+            &&self.field_pad.is_none()&&self.station_v2_access.is_none()&&self.index.is_none()&&!self.driven&&!self.menu&&!self.charging
             &&self.demo.is_none()&&!self.dirty&&self.research_machine==FleetResearchFactors::default()
             &&!self.garage.owned.iter().any(|&v|v)&&self.garage.battery.iter().all(|&v|v==0.)
             &&self.garage.paid==0.&&self.garage.charge_cost==0.
