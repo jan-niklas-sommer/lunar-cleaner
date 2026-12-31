@@ -2006,6 +2006,13 @@ fn run_approved_product()->Result<AppExit,String>{
     Ok(run_native(Some(sources)))
 }
 fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit{
+    // Opt-in wall times include expensive generation before any Bevy schedule
+    // or the in-App native proof timeout. Do not initialize a clock normally.
+    let startup_clock=(std::env::var_os("FOREST_STARTUP_PROFILE").as_deref()==Some(std::ffi::OsStr::new("1"))).then(std::time::Instant::now);
+    let startup_stage=|stage:&str|if let Some(clock)=startup_clock.as_ref(){
+        println!("WORLD_STARTUP_STAGE stage={stage} elapsed_ms={}",clock.elapsed().as_millis());
+    };
+    startup_stage("entry");
     let product_selected=product.is_some();
     if product_selected { check_product_launch_isolation().expect("isolated normal product entry"); }
     let requested_root=if let Some(source)=&product{source.startup.asset_root().to_owned()}else{
@@ -2038,9 +2045,11 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     assert!(generation_v2||std::env::var_os("FOREST_BOOK_PAGED_V2_SOLO_SLOT").is_none(),"V2 private slot requires explicit curated generation");
     assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
         "V19 generator-inclusive HD network requires explicit typed selected planet size");
+    startup_stage("before_world_source");
     let native_product::NativeWorldSource{terrain,mut layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
         else if let Some(selected)=selected_planet.as_ref(){native_product::world_source_for_size(selected.selected,selected.seed).expect("actual selected native world source")}
         else{native_product::world_source().expect("actual native world source")};
+    startup_stage("world_source_ready");
     if let Some(source)=product.as_ref(){
         let actual=global_save_adapter::global_save_profile(&terrain,&layout,SNOW_M).expect("actual approved product size profile");
         source.roles.check_world_selection(actual.selected_size().expect("actual approved product typed size"),actual.identity().seed)
@@ -2217,8 +2226,10 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator,s.launch)))
     }else{(VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank"),None)};
     assert_eq!(owner_bank.is_some(),normal_world,"normal Homebase and verified HD tree bank must be selected together");
+    startup_stage("before_normal_homebase");
     let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place_and_reserve(std::sync::Arc::get_mut(&mut layout).expect("new selected normal layout must not yet be shared"),&terrain,start)
         .expect("no actual deterministic dry normal Homebase/yard on this frozen world"))};
+    startup_stage("normal_homebase_ready");
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
         _ => panic!("FOREST_SESSION_ROLE must be solo, host or guest"),
@@ -2561,6 +2572,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
             .expect("Waldplanet: Restscanner konnte nicht geladen werden");
     }
     forest_perf_probe::install(&mut app);
+    startup_stage("native_app_run");
     app.run()
 }
 fn setup_complete_homebase(
