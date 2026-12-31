@@ -175,15 +175,16 @@ fn proof_mode(
     value: &std::ffi::OsStr,
     product: bool,
     shipping: bool,
-    trace_build: bool,
+    _trace_build: bool,
 ) -> Result<WalkProofMode, String> {
     if product || shipping {
         return Err("road walk proof is explicit development-only".into());
     }
     match value.to_str() {
         Some("1") => Ok(WalkProofMode::Visual),
-        Some("trace") if trace_build => Ok(WalkProofMode::Trace),
-        _ => Err("road walk proof requires 1 or trace on explicit trace build".into()),
+        // The same low-overhead walk route works in normal and diagnostic builds.
+        Some("trace") => Ok(WalkProofMode::Trace),
+        _ => Err("road walk proof requires explicit 1 or trace".into()),
     }
 }
 #[derive(Resource)]
@@ -616,7 +617,6 @@ fn steer(world: &mut World) {
                 );
                 // The perf owner records its exact CSV frame index on Last;
                 // Bevy FrameCount itself is not that CSV index.
-                #[cfg(feature = "perf-chrome-trace")]
                 crate::forest_perf_probe::arm_hd_walk_capture();
             }
         }
@@ -845,20 +845,23 @@ mod tests {
         }
     }
     #[test]
-    fn trace_mode_requires_explicit_development_trace_build() {
+    fn trace_mode_accepts_both_normal_and_diagnostic_development_builds() {
         use std::ffi::OsStr;
         assert_eq!(
             proof_mode(OsStr::new("1"), false, false, false).unwrap(),
             WalkProofMode::Visual
         );
-        assert_eq!(
-            proof_mode(OsStr::new("trace"), false, false, true).unwrap(),
-            WalkProofMode::Trace
-        );
+        for trace_build in [false, true] {
+            assert_eq!(
+                proof_mode(OsStr::new("trace"), false, false, trace_build).unwrap(),
+                WalkProofMode::Trace
+            );
+        }
         for (product, shipping, trace_build) in [
             (true, false, true),
+            (true, false, false),
             (false, true, true),
-            (false, false, false),
+            (false, true, false),
         ] {
             assert!(proof_mode(OsStr::new("trace"), product, shipping, trace_build).is_err());
         }
