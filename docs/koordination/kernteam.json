@@ -1951,6 +1951,14 @@
       "text": "Native 3f810c7a isolated proof responded through actual frame1950 with no panic/stack overflow; 500 loaded caps, real world and partial thaw. Intentional own process stop after E330_REAL place not completely reachable, 16 survey points left (full habitat proof NOT accepted; snow refinement ChunkId353 still relevant). Core 182601d1 combined typecheck green, package inventory fix awaited. Log integrated-shallow-3f810c7a-20261231-172039581. No native full gameplay/Koop/Save gate claimed.",
       "commit": "3f810c7a",
       "at": "2026-12-31T16:24:42+00:00"
+    },
+    {
+      "id": "kernteam-3aded48a7e23",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "3f810c7a actual proof standard stage assets-48a8d132, no sandbox (ForestEconomy::load false), actual tool audio tool=atem mode=impulse, FOREST_MELT_CUE tool=0; survey 17->16 frozen points, transient status refinements chunk353. Actual contour latest complete true, requested/exact 16/16, zero complexity/mesh/unknown, transient work deferrals recovered after attempt1, vertices60017 indices325950; no fatal. Actual target far during step1 0.23..1.21; no exact receipt amount/target world coordinates or rank printed, so no additional authoritative assertion. Agreed E330 timeout not proof unreachable; no source changes. 8a7d70db merged as e5fc3eb2, staging now running.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T16:36:00+00:00"
     }
   ],
   "claims": [
@@ -2458,9 +2466,11 @@
     "doti-25390542b9e1",
     "doti-6235ce6117b2",
     "doti-a90ea28d7570",
-    "doti-fc70fe11ed05"
+    "doti-fc70fe11ed05",
+    "doti-f9e5d5d94fd1",
+    "doti-069efbc06433"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:24:43+00:00"
+  "reported_at": "2026-12-31T16:36:01+00:00"
 }
