@@ -367,6 +367,113 @@ impl ForestTerrain {
     }
 }
 
+// TERRAIN_WATER_QUERY_BEGIN
+impl ForestTerrain {
+    /// Exact classification from `sample`, but no normal probes. This is a
+    /// read-only shortcut for callers that require neither position nor normal.
+    /// Keep the original sample body intact for its frozen source identity.
+    pub fn water_kind(&self, direction: DVec3) -> Option<WaterKind> {
+        let direction = unit(direction)?;
+        let (elevation_m,moisture)=if self.selected_recipe.is_some(){
+            let moisture=self.moisture_unit(direction);
+            (self.elevation_unit_with_moisture(direction,Some(moisture)),moisture)
+        }else{
+            let elevation_m=self.elevation_unit(direction);
+            (elevation_m,self.moisture_unit(direction))
+        };
+        Some(if elevation_m < self.settings.lake_level_m {
+            WaterKind::Lake
+        } else if elevation_m <= self.settings.lake_level_m + self.settings.wetland_height_m
+            && moisture >= self.settings.wetland_min_moisture
+        {
+            WaterKind::Wetland
+        } else {
+            WaterKind::Dry
+        })
+    }
+}
+
+#[cfg(test)]
+mod water_query_tests {
+    use super::*;
+
+    fn recipe(radius:f64,version:u32)->SelectedPlanetRecipe{
+        let (size_id,face_resolution,graph_face_side,village_count,additional_links,vegetation_subdivisions)=match radius as u32{
+            1000=>(0,131072,28,6,2,8),
+            2000=>(1,262144,56,24,5,8),
+            6250=>(2,1048576,128,120,16,11),
+            _=>panic!("fixture radius"),
+        };
+        SelectedPlanetRecipe{size_id,version,face_resolution,graph_face_side,village_count,
+            additional_links,vegetation_subdivisions,biome_version:biome::BIOME_RECIPE_VERSION}
+    }
+
+    fn terrain(seed:u64,radius:f64,version:u32,settings:ForestTerrainSettings)->ForestTerrain{
+        if version==0 {ForestTerrain::with_settings(seed,radius,settings).unwrap()}
+        else{ForestTerrain::with_selected_recipe(seed,radius,settings,recipe(radius,version)).unwrap()}
+    }
+
+    #[test]
+    fn water_kind_matches_complete_actual_samples_all_recipes_sizes_seeds(){
+        let mut totals=[0_usize;3];
+        let fixed=[DVec3::X,DVec3::Y,DVec3::Z,-DVec3::X,-DVec3::Y,-DVec3::Z,
+            DVec3::new(1.,1.,0.),DVec3::new(1.,1.,1.),DVec3::new(-1.,1.,-1.),
+            DVec3::new(f64::MAX,f64::MAX,f64::MAX/2.),
+            DVec3::new(f64::MIN_POSITIVE,2.*f64::MIN_POSITIVE,f64::MIN_POSITIVE),
+            DVec3::new(3.,-4.,5.),DVec3::new(1.,1_f64.next_down(),1_f64.next_up())];
+        for radius in [1000.,2000.,6250.] {
+            for seed in [42,95,237] {
+                for version in [0,1,2] {
+                    let t=terrain(seed,radius,version,ForestTerrainSettings::default());
+                    for d in (0..2048).map(|i|{
+                        let y=1.-2.*(i as f64+0.5)/2048.;
+                        let theta=i as f64*2.399_963_229_728_653;
+                        let r=(1.-y*y).sqrt();DVec3::new(r*theta.cos(),y,r*theta.sin())
+                    }).chain(fixed){
+                        let expected=t.sample(d).unwrap().water;
+                        assert_eq!(t.water_kind(d),Some(expected),"{radius} {seed} {version} {d:?}");
+                        totals[match expected{WaterKind::Dry=>0,WaterKind::Wetland=>1,WaterKind::Lake=>2}]+=1;
+                    }
+                    for d in [DVec3::ZERO,DVec3::new(f64::NAN,0.,0.),DVec3::new(1.,f64::INFINITY,0.),DVec3::new(0.,0.,f64::NEG_INFINITY)]{
+                        assert_eq!(t.water_kind(d),None);assert_eq!(t.sample(d),None);
+                    }
+                }
+            }
+        }
+        assert!(totals.into_iter().all(|n|n>0));
+        println!("EXACT_WATER_KINDS dry={} wetland={} lake={}",totals[0],totals[1],totals[2]);
+    }
+
+    #[test]
+    fn water_kind_preserves_exact_elevation_and_moisture_threshold_edges(){
+        let direction=DVec3::new(1.,2.,3.);
+        for version in [0,1,2] {
+            let mut s=ForestTerrainSettings{mean_elevation_m:1.,broad_amplitude_m:0.,hill_amplitude_m:0.,detail_amplitude_m:0.,
+                lake_level_m:1.,wetland_height_m:2.,wetland_min_moisture:0.,..ForestTerrainSettings::default()};
+            for (height,expected) in [(1_f64.next_down(),WaterKind::Lake),(1.,WaterKind::Wetland),
+                (1_f64.next_up(),WaterKind::Wetland),(3_f64.next_down(),WaterKind::Wetland),(3.,WaterKind::Wetland),
+                (3_f64.next_up(),WaterKind::Dry)]{
+                s.mean_elevation_m=height;
+                let t=terrain(42,2000.,version,s);
+                let original=t.sample(direction).unwrap();
+                assert_eq!(original.elevation_m.to_bits(),height.to_bits());
+                assert_eq!(original.water,expected);assert_eq!(t.water_kind(direction),Some(expected));
+            }
+            s.mean_elevation_m=2.;
+            let moisture=terrain(42,2000.,version,s).sample(direction).unwrap().moisture;
+            assert!(moisture>0.&&moisture<1.);
+            for (threshold,expected) in [(moisture.next_down(),WaterKind::Wetland),(moisture,WaterKind::Wetland),
+                (moisture.next_up(),WaterKind::Dry)]{
+                s.wetland_min_moisture=threshold;
+                let t=terrain(42,2000.,version,s);
+                let original=t.sample(direction).unwrap();
+                assert_eq!(original.moisture.to_bits(),moisture.to_bits());
+                assert_eq!(original.water,expected);assert_eq!(t.water_kind(direction),Some(expected));
+            }
+        }
+    }
+}
+// TERRAIN_WATER_QUERY_END
 fn unit(d: DVec3) -> Option<DVec3> {
     if !d.is_finite() {
         return None;
