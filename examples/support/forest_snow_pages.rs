@@ -1066,6 +1066,157 @@ impl SnowPageStager {
     }
 }
 
+/// On an actual monolithic capacity overflow, prove the exact candidate
+/// through the same page staging adapter in PRIVATE CPU-only Assets. No
+/// current World, render extraction, entity, pairing permit or publication
+/// enters this diagnostic. The central worker must report its currentness.
+#[derive(Debug)]
+pub struct PageOverflowReport {
+    pub selected: usize,
+    pub staged: usize,
+    pub scanned_cells: usize,
+    pub vertices: usize,
+    pub indices: usize,
+    pub mesh_payload_bytes: usize,
+    pub witness_bytes: usize,
+    pub peak_held_cpu_bytes: usize,
+    pub outer_required: usize,
+    pub local_group_complete: bool,
+    pub private_assets_remaining: usize,
+    pub status: String,
+    pub elapsed_us: u128,
+}
+impl PageOverflowReport {
+    pub fn failed(reason: impl Into<String>) -> Self {
+        Self {
+            selected: 0,
+            staged: 0,
+            scanned_cells: 0,
+            vertices: 0,
+            indices: 0,
+            mesh_payload_bytes: 0,
+            witness_bytes: 0,
+            peak_held_cpu_bytes: 0,
+            outer_required: 0,
+            local_group_complete: false,
+            private_assets_remaining: 0,
+            status: reason.into(),
+            elapsed_us: 0,
+        }
+    }
+}
+/// A deliberately bounded one-shot diagnostic, not another background pool
+/// or a replacement for the existing runtime FrameBudget. Even successful
+/// local staging leaves all outer edges and the actual native multi-part
+/// permit unproven; the caller must keep the original Deferred result.
+pub fn diagnose_capacity_overflow(
+    key: SnowPageKey,
+    plan: &ExactFrostPagePlan<'_>,
+    appearance: &SnowPageAppearance<'_>,
+) -> PageOverflowReport {
+    const MAX_PAGES: usize = 512;
+    const MAX_TOTAL_CELLS: usize = 8 * 1024 * 1024;
+    const DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
+    let start = std::time::Instant::now();
+    let mut report = PageOverflowReport::failed("diagnostic not started");
+    report.selected = plan.selected_pages().count();
+    if report.selected == 0
+        || report.selected > MAX_PAGES
+        || plan.unresolved_pages().next().is_some()
+    {
+        report.status = "unresolved selection or diagnostic page bound".into();
+        return report;
+    }
+    let mut stager = SnowPageStager::new(SnowPageLimits {
+        max_pending_chunks: 1,
+        max_live_pages: MAX_PAGES,
+        max_live_mesh_payload_bytes: 64 * 1024 * 1024,
+        max_retained_witness_bytes: 32 * 1024 * 1024,
+        max_held_cpu_mesh_bytes: 32 * 1024 * 1024,
+    });
+    // Real Bevy CPU asset semantics, but not the game's Assets resource:
+    // nothing can extract these meshes or put them in the visible scene.
+    let mut assets = Assets::<Mesh>::default();
+    let run = (|| -> Result<(), String> {
+        stager.begin(key, plan, &mut assets)?;
+        let mut remaining = MAX_TOTAL_CELLS;
+        while report.staged < report.selected {
+            if start.elapsed() > DEADLINE {
+                return Err("bounded diagnostic deadline, no publish".into());
+            }
+            if report.staged >= MAX_PAGES || remaining == 0 {
+                return Err("bounded diagnostic work budget, no publish".into());
+            }
+            let mut frame = SnowPageFrameBudget {
+                jobs_left: 1,
+                cells_left: remaining.min(65_536),
+                uploads_left: 1,
+                finalizations_left: 1,
+                upload_bytes_left: 16 * 1024 * 1024,
+                entity_ops_left: 0,
+            };
+            let j = stager
+                .next_job(key, plan, &mut frame)?
+                .ok_or("diagnostic page does not fit remaining cell budget")?;
+            remaining -= j.cells;
+            report.scanned_cells += j.cells;
+            if !stager.complete(j, j.build(plan))? {
+                return Err("diagnostic page completion rejected".into());
+            }
+            report.peak_held_cpu_bytes = report
+                .peak_held_cpu_bytes
+                .max(stager.usage().held_cpu_bytes);
+            if !stager.stage_completed(key, plan, appearance, &mut assets, &mut frame)? {
+                return Err("bounded diagnostic upload, no publish".into());
+            }
+            report.staged += 1;
+        }
+        if start.elapsed() > DEADLINE {
+            return Err("bounded diagnostic deadline before group finalize, no publish".into());
+        }
+        let mut frame = SnowPageFrameBudget {
+            jobs_left: 0,
+            cells_left: 0,
+            uploads_left: 1,
+            finalizations_left: 1,
+            upload_bytes_left: 16 * 1024 * 1024,
+            entity_ops_left: 0,
+        };
+        if !stager.prepare(key, plan, appearance, &mut assets, &mut frame)? {
+            return Err("diagnostic group prepare rejected".into());
+        }
+        let p = stager
+            .pending
+            .get(&key.id())
+            .ok_or("missing diagnostic row")?;
+        report.outer_required = p
+            .ready
+            .as_ref()
+            .ok_or("missing local diagnostic group")?
+            .outer
+            .len();
+        report.local_group_complete = true;
+        Ok(())
+    })();
+    if let Some(p) = stager.pending.get(&key.id()) {
+        report.vertices = p.pages.values().map(|p| p.witness.vertices()).sum();
+        report.indices = p.pages.values().map(|p| p.witness.indices()).sum();
+    }
+    let used = stager.usage();
+    report.mesh_payload_bytes = used.mesh_payload_bytes;
+    report.witness_bytes = used.witness_bytes;
+    report.elapsed_us = start.elapsed().as_micros();
+    report.status = match run {
+        Ok(()) => "local group staged; outer/native multi-part permit NOT published".into(),
+        Err(e) => format!("diagnostic incomplete: {e}"),
+    };
+    // Release every private staged asset, including partial candidates.
+    stager.cancel_pending(key.id(), &mut assets);
+    report.private_assets_remaining = assets.len();
+    debug_assert_eq!(report.private_assets_remaining, 0);
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1268,6 +1419,17 @@ mod tests {
         let old_parts;
         {
             let p = plan(&g, &t, &frost, &dirty);
+            let before_assets = w.resource::<Assets<Mesh>>().len();
+            let diagnostic = diagnose_capacity_overflow(k1, &p, &appearance);
+            assert!(
+                diagnostic.local_group_complete
+                    && diagnostic.selected == diagnostic.staged
+                    && diagnostic.vertices > 0
+                    && diagnostic.private_assets_remaining == 0
+            );
+            assert!(diagnostic.status.contains("NOT published"));
+            assert_eq!(w.resource::<Assets<Mesh>>().len(), before_assets);
+            println!("GLOBAL_SNOW_OVERFLOW_PRIVATE_PROBE {diagnostic:?}");
             s.begin(k1, &p, &mut w.resource_mut::<Assets<Mesh>>())
                 .unwrap();
             initial_jobs = stage_all(&mut s, k1, &p, &appearance, &mut w);

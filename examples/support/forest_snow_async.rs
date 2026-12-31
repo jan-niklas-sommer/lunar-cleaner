@@ -90,6 +90,12 @@ pub(super) struct SnowAsyncResult {
 }
 impl SnowAsyncResult {
     pub(super) fn report(&self, current: bool) {
+        if let Ok(SnowCandidate::DeferredPaged(detail,proof))=&self.candidate {
+            // Deliberately independent of generic timing logging. Stale
+            // detached results are labelled and can never become permits.
+            bevy::log::info!("E247_SNOW_PAGE_OVERFLOW_DIAGNOSTIC id={:?} frontier={} current={} selected={} staged={} scanned_cells={} vertices={} indices={} payload_bytes={} witness_bytes={} peak_held_cpu_bytes={} outer_required={} local_group_complete={} private_assets_remaining={} elapsed_us={} published=false status={:?} monolithic={:?}",
+                self.key.id,self.key.frontier,current,proof.selected,proof.staged,proof.scanned_cells,proof.vertices,proof.indices,proof.mesh_payload_bytes,proof.witness_bytes,proof.peak_held_cpu_bytes,proof.outer_required,proof.local_group_complete,proof.private_assets_remaining,proof.elapsed_us,proof.status,detail);
+        }
         if profile_enabled() {
             let (outcome, vertices, indices, refined) = match &self.candidate {
                 Ok(SnowCandidate::Ready(mesh, refined)) => (
@@ -100,7 +106,7 @@ impl SnowAsyncResult {
                         .map_or(0, |i| i.len()),
                     refined.len(),
                 ),
-                Ok(SnowCandidate::Deferred(_)) => ("deferred", 0, 0, 0),
+                Ok(SnowCandidate::Deferred(_)|SnowCandidate::DeferredPaged(..)) => ("deferred", 0, 0, 0),
                 Err(_) => ("error", 0, 0, 0),
             };
             bevy::log::info!(
@@ -141,6 +147,12 @@ impl SnowAsync {
     }
     pub(super) fn busy(&self) -> bool {
         self.task.is_some()
+    }
+
+    pub(super) fn page_overflow_diagnostic_enabled()->bool {
+        if cfg!(feature="shipping"){return false;}
+        static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        *ENABLED.get_or_init(||std::env::var("FOREST_SNOW_PAGES").as_deref()==Ok("overflow-probe"))
     }
 
     pub(super) fn enabled() -> bool {
