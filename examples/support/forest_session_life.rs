@@ -445,13 +445,16 @@ fn tick(world: &mut World) {
         }
         return;
     }
+    crate::global_session_bridge::start_trace(33,"ambient tick entered with actual session");
     let generation = world.get_resource::<NativeVisualSession>().and_then(|s| s.fleet_visual_generation());
     let seed = world.resource::<NativeSessionPlay>().bridge.profile().identity().seed;
     let Some(lifetime) = generation.map(|g| (seed, g)) else { return clear(world) };
     if world.resource::<NativeLife>().lifetime.is_some_and(|l| l != lifetime) {
         clear(world);
     }
+    crate::global_session_bridge::start_trace(34,"ambient before NativeLife scope");
     world.resource_scope(|world, mut life: Mut<NativeLife>| {
+        crate::global_session_bridge::start_trace(35,"ambient inside NativeLife scope");
         let Ok(settings) = life.settings.clone() else { return };
         life.lifetime = Some(lifetime);
         life.tick = life.tick.wrapping_add(1);
@@ -465,11 +468,16 @@ fn tick(world: &mut World) {
             p.object_scene_frame == Some(frame) && p.object_stamp.is_some() && p.snow_ready && p.history_ready
                 && !p.fatal_visual && p.bridge.fault().is_none()
         }) && life.drawn_frame == Some(frame);
+        crate::global_session_bridge::start_trace(36,"ambient before play scope");
         world.resource_scope(|world, play: Mut<NativeSessionPlay>| {
+            crate::global_session_bridge::start_trace(37,"ambient inside play scope");
             world.resource_scope(|world, view: Mut<WorldView>| {
+                crate::global_session_bridge::start_trace(38,"ambient inside WorldView scope");
                 world.resource_scope(|world, decor: Mut<GlobalDecorBridge>| {
+                    crate::global_session_bridge::start_trace(39,"ambient inside GlobalDecorBridge scope before survey");
                     let life = &mut *life;
                     life.survey(&play, &view, &decor, &watch, &settings);
+                    crate::global_session_bridge::start_trace(40,"ambient survey returned");
                     if proof::warm(world) {
                         life.thawed = life.places.keys().map(|id| (*id, true)).collect();
                     }
@@ -478,6 +486,7 @@ fn tick(world: &mut World) {
                     }
                     life.bind(world);
                     let steps = life.decide(world, &play, &view, &decor, &watch, &settings, dt, steady);
+                    crate::global_session_bridge::start_trace(41,"ambient decide returned");
                     for (id, step) in steps {
                         life.apply(world, &view, id, step, frame);
                     }
@@ -485,8 +494,10 @@ fn tick(world: &mut World) {
             });
         });
         // Sound rules read the session, so it has to be back in the world.
+        crate::global_session_bridge::start_trace(42,"ambient nested scopes returned; before pose");
         life.pose(world, frame, &watch, dt, &settings);
         life.drawn_frame = Some(frame);
+        crate::global_session_bridge::start_trace(43,"ambient complete");
     });
 }
 

@@ -2,6 +2,22 @@
 //! entry point. Mutually exclusive Solo / Host / Guest authorities, one player
 //! controller, one shared checkpoint. No component registration, second game
 //! mode, renderer, fake transport pose, fleet migration, or bonus payments.
+/// E339 startup-overflow diagnostic only (opt in with FOREST_START_TRACE=1).
+/// First occurrence per marker; no session paths, tokens, state or behavior changes.
+#[inline(never)]
+pub(crate) fn start_trace(id:u32,phase:&'static str)->bool {
+    use std::{io::Write,sync::{OnceLock,atomic::{AtomicU64,Ordering}}};
+    static ENABLED:OnceLock<bool>=OnceLock::new();
+    static SEEN:AtomicU64=AtomicU64::new(0);
+    if !*ENABLED.get_or_init(||std::env::var_os("FOREST_START_TRACE").as_deref()==Some(std::ffi::OsStr::new("1"))) {return false;}
+    let Some(bit)=1_u64.checked_shl(id)else{return false;};
+    if SEEN.fetch_or(bit,Ordering::Relaxed)&bit!=0{return false;}
+    let mut out=std::io::stderr().lock();
+    let _=writeln!(out,"E339_START_TRACE {id:02} {phase}");
+    let _=out.flush();
+    true
+}
+
 // Share the actual dispatcher source even in historical standalone examples
 // which do not import a top-level global_object_heat module. No state owned
 // by this module; the only authority lives in SessionAuthority below.
@@ -1283,18 +1299,25 @@ impl GlobalSessionBridge {
     /// and existing real story; no second game mode, fake extended owner,
     /// configured event route or imported legacy mask.
     pub fn fresh_compact_solo(start:&SessionStart<'_>)->Result<Self,String>{
+        start_trace(22,"fresh_compact_solo entered");
         Self::validate_compact_solo_start(start)?;
         let runtime=start.runtime()?;
+        start_trace(23,"compact runtime constructed");
         let frost=start.profile.new_frost(true)?;
+        start_trace(24,"compact frost constructed");
         let mut economy=ForestEconomy::load(start.asset_root,false)?;
         economy.enable_compact_paid_area()?;
+        start_trace(25,"compact economy constructed");
         let profile=global_checkpoint::compact_checkpoint_profile(
             global_checkpoint::global_checkpoint_network_profile(start.profile,&economy,start.story_settings)?)?;
+        start_trace(26,"compact profile validated; preparing story");
         let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
+        start_trace(27,"compact story constructed; preparing bridge");
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{
             frost,economy,story,marks:GlobalObjectMarks::default()
         });
         bridge.compact_tool_only_profile=Some(profile);
+        start_trace(28,"fresh compact bridge constructed; returning");
         Ok(bridge)
     }
     /// Exact separately selected compact slot. Consumes the actual typed

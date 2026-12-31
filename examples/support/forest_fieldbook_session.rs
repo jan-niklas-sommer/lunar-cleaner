@@ -1042,17 +1042,21 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     world.resource_mut::<FieldState>().hide_for_gameplay();
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
+    crate::global_session_bridge::start_trace(3,"start entered; before deferred cover enqueue");
     if native_loading::input_blocked(world)||world.contains_resource::<NativeSessionPlay>()||owner.hd_wait.is_some()||owner.station_wait.is_some(){
         return Err("A world is already running or loading".into());
     }
     let entry=native_loading::DeferredEntry::enqueue(world,native_loading::route(&request),(request,slot,guest))?;
+    crate::global_session_bridge::start_trace(4,"deferred cover entry enqueued");
     owner.loading_epoch=Some(entry.epoch());
     owner.deferred_entry=Some(entry);
     owner.suppress_input=true;
     release_capture(world);
+    crate::global_session_bridge::start_trace(5,"start capture released; waiting for cover");
     Ok(())
 }
 fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,mut slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
+    crate::global_session_bridge::start_trace(8,"inside start_after_cover");
     let lang=native_language::selected(world);
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()
         ||world.contains_resource::<global_extended_owner::GuestIndustryTopologyRead>()||owner.station_wait.is_some()||owner.hd_wait.is_some(){
@@ -1281,17 +1285,21 @@ fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:Na
         }
         if is_host {owner.issued_host_ticket=true;}
     } else {
+        crate::global_session_bridge::start_trace(9,"calling NativeSessionPlay::open_typed");
         let play=NativeSessionPlay::open_typed(request,&owner.root,&view.terrain,&view.layout,&view.support,
             owner.direction,owner.heading,false,true,owner.compact_solo,owner.compact_network)?;
+        crate::global_session_bridge::start_trace(10,"NativeSessionPlay::open_typed returned");
         if !owner.matching_compact_selection(&play){
             return Err("Actual compact profile/role differs from selected fieldbook owner".into());
         }
         if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
         world.insert_resource(play);
+        crate::global_session_bridge::start_trace(11,"direct session inserted into ECS");
     }
     finish_started(world,owner,slot,guest)
 }
 fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<OwnedSlot>,guest:bool)->Result<(),String>{
+    crate::global_session_bridge::start_trace(12,"finish_started entered");
     owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
     // Candidate evidence only; never grant a role or approve a product.
     // The existing role-release source has already been checked above.
@@ -1301,9 +1309,12 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
         }
     }
     native_audio::begin_session(world);
+    crate::global_session_bridge::start_trace(13,"audio started; calling native visuals");
     native_visuals::begin_session(world);
+    crate::global_session_bridge::start_trace(14,"native visuals returned");
     native_configured_fx::begin_session(world);
     native_story::begin_session(world);
+    crate::global_session_bridge::start_trace(15,"configured effects and story started");
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
@@ -1320,6 +1331,7 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
         lang.text("Verbindung und V10-Host-Katalog werden bestaetigt. Bitte warten.","Confirming connection and V10 host catalog. Please wait.")
     }else{lang.text("Verbindung wird bestaetigt. Bitte warten.","Confirming connection. Please wait.")});}
     else {hide_book(world,owner);}
+    crate::global_session_bridge::start_trace(16,"finish_started complete");
     Ok(())
 }
 fn normal_save_ready(world:&World,owner:&NativeBookController,play:&NativeSessionPlay)->bool{
@@ -1648,6 +1660,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             result
         }
         Intent::Field(FieldIntent::StartSolo) if !owner.local_split&&!active&&!hidden&&(page==Page::Home||page==Page::NewWorld&&world.contains_resource::<NativePlanetSelection>())=>{
+            crate::global_session_bridge::start_trace(2,"StartSolo dispatch entered");
             let fresh=owner.read_role_slot(SessionRole::Solo).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             owner.select_product_role(SessionRole::Solo);
@@ -1915,7 +1928,17 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
     let intents:Vec<_>={let Ok((mut ordinary,mut forest))=readers.get_mut(world) else {return;};ordinary.read().cloned().map(Intent::Field)
         .chain(forest.read().cloned().map(Intent::Forest)).collect()};
     if intents.is_empty() {return;}
+    if crate::global_session_bridge::start_trace(0,"book intents received; before controller scope") {
+        use std::io::Write;
+        let mut out=std::io::stderr().lock();
+        let _=writeln!(out,"E339_START_TRACE SIZE controller={} play={} bridge={} view={} decor={} visuals={}",
+            std::mem::size_of::<NativeBookController>(),std::mem::size_of::<NativeSessionPlay>(),
+            std::mem::size_of::<GlobalSessionBridge>(),std::mem::size_of::<WorldView>(),
+            std::mem::size_of::<GlobalDecorBridge>(),std::mem::size_of::<native_visuals::NativeVisualSession>());
+        let _=out.flush();
+    }
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
+        crate::global_session_bridge::start_trace(1,"inside book controller scope; before handle");
         for intent in intents {
             if native_loading::input_blocked(world){break;} // these messages were drained; never replay
             let connection=matches!(&intent,Intent::Forest(ForestBookIntent::JoinPrivateFile{..}|ForestBookIntent::ProductHost{..}|ForestBookIntent::ProductJoinPrivateFile{..})|Intent::Field(FieldIntent::Host{..}));
@@ -2395,8 +2418,10 @@ pub(super) fn book_sync(world:&mut World) {
                 }
                 return;
             }else if owner.deferred_entry.is_some(){
+                crate::global_session_bridge::start_trace(6,"book_sync deferred entry present; coverage poll");
                 let Some((request,slot,guest))=owner.deferred_entry.as_mut().and_then(|e|e.take_when_covered(world))else{return;};
                 owner.deferred_entry=None;
+                crate::global_session_bridge::start_trace(7,"covered entry consumed; calling start_after_cover");
                 if start_after_cover(world,&mut owner,request,slot,guest).is_err(){
                     clear_owner(world,&mut owner);present(world,Page::Home,"");
                     native_loading::fail(world,epoch);native_audio::menu_cue(world,MenuCue::Reject);return;

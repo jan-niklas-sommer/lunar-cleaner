@@ -1490,6 +1490,7 @@ impl NativeSessionPlay {
         request:NativeSessionRequest, root:&Path, terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,compact_solo:bool,compact_network:bool,
     ) -> Result<Self,String> {
+        crate::global_session_bridge::start_trace(17,"open_typed entered");
         // Explicit selected candidate only. No selection from suffix or
         // network bytes. The old Solo-only choice still forbids other roles.
         if compact_solo&&compact_network||(compact_solo||compact_network)&&(!fieldbook||sandbox)
@@ -1501,6 +1502,7 @@ impl NativeSessionPlay {
         let context=SessionStart { profile:&profile,terrain,layout,support,
             spawn:SessionSpawn { direction,heading,pitch:-0.07,movement_settings:movement_settings() },
             story_settings:&story_settings,asset_root:root,sandbox };
+        crate::global_session_bridge::start_trace(18,"open_typed context ready; preparing bridge/control pair");
         let (controls,mut bridge)=match request {
             NativeSessionRequest::Solo { resume }=>match (compact_solo||compact_network,resume) {
                 (true,Some((path,minimum)))=>GlobalSessionControls::resume_compact_solo(&context,&path,minimum)?,
@@ -1527,6 +1529,7 @@ impl NativeSessionPlay {
                 GlobalSessionControls::join_compact_guest(&context,ticket)?
             }else{GlobalSessionControls::join_guest(&context,ticket)?},
         };
+        crate::global_session_bridge::start_trace(19,"open_typed bridge and controls ready; calling from_pair");
         Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook,None)
     }
     /// Real explicit schema-3 fieldbook route or separately selected
@@ -1760,6 +1763,7 @@ impl NativeSessionPlay {
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
         fieldbook:bool,normal_plan:Option<&preview_world_support::NormalHomebasePlan>)->Result<Self,String> {
+        crate::global_session_bridge::start_trace(20,"from_pair entered; preparing initial map");
         if bridge.role()==SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
@@ -1781,6 +1785,7 @@ impl NativeSessionPlay {
                 Ok(adapter)=>(Some(adapter),String::new()),Err(e)=>(None,format!("Karte: {e}")),
             }
         }else{(None,String::new())};
+        crate::global_session_bridge::start_trace(21,"from_pair map built; returning NativeSessionPlay");
         Ok(Self {
             map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, fresh_homebase_view, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
