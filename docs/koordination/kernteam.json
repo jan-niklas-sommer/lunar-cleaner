@@ -2520,14 +2520,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "95a220d2 analyzer; subsequent frame and pulse correlation API 22/22 Python and actual cached marker typecheck; precise native callsites pending",
-      "updated": "2026-12-31T19:10:53+00:00"
+      "note": "Prepare exact non-traced versus opt-in E353 native capture wrapper with private test slots, genuine clean close, raw frame intervals and strict artifact verifier; no launch or second cargo/GPU",
+      "updated": "2026-12-31T19:31:08+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2842,14 +2842,14 @@
     },
     {
       "task": "PERF-LOCAL-TOOL-CONTINUITY-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_audio.rs",
         "docs/abnahme/performance-sprint/local-tool-continuity.md"
       ],
-      "note": "Narrow direct Compact local same-world resident presentation only; keep actual contact/receipts/Guest/HD/Koop/fault and menu gates strict. No Doti interface edit",
-      "updated": "2026-12-31T19:28:12+00:00"
+      "note": "02706b0e pushed, 3/3 focused predicates, direct Solo resident presentation only; native build now running integrated 8b9432e7",
+      "updated": "2026-12-31T19:31:06+00:00"
     },
     {
       "task": "WORLD-STATION-NATIVE-QA-CORE",
@@ -3082,5 +3082,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:29:13+00:00"
+  "reported_at": "2026-12-31T19:31:09+00:00"
 }
