@@ -109,9 +109,64 @@ fn mission_cold_node(frost:&FrostSurface,face:FrostFace,x:u32,y:u32,size:u32,cap
     }
     Ok(false)
 }
+// Derived immutable index of the actual cap centres. A padded Cartesian
+// bounding box rejects only points which provably cannot pass the original
+// squared chord test, with no cube-chart seam/pole or new save semantics.
+// Recursive median partitions bound depth (1024 caps / eight-cap leaves).
+const MISSION_INDEX_LEAF:usize=8;
+struct MissionCentreNode{
+    min:DVec3,max:DVec3,start:usize,end:usize,right:Option<usize>,
+}
+struct MissionCentreIndex{order:Vec<usize>,nodes:Vec<MissionCentreNode>}
+impl MissionCentreIndex{
+    fn new(caps:&[MissionCap])->Self{
+        let mut index=Self{order:(0..caps.len()).collect(),nodes:Vec::new()};
+        if caps.len()>MISSION_INDEX_LEAF{index.build(caps,0,caps.len());}
+        index
+    }
+    fn build(&mut self,caps:&[MissionCap],start:usize,end:usize)->usize{
+        let mut min=DVec3::splat(f64::INFINITY);let mut max=DVec3::splat(f64::NEG_INFINITY);
+        for &i in &self.order[start..end]{let p=caps[i].center;min=min.min(p);max=max.max(p);}
+        let id=self.nodes.len();self.nodes.push(MissionCentreNode{min,max,start,end,right:None});
+        if end-start>MISSION_INDEX_LEAF{
+            let d=max-min;
+            let axis=if d.x>=d.y&&d.x>=d.z{0}else if d.y>=d.z{1}else{2};
+            let half=(end-start)/2;
+            self.order[start..end].select_nth_unstable_by(half,|&a,&b|
+                caps[a].center[axis].total_cmp(&caps[b].center[axis]).then(a.cmp(&b)));
+            self.build(caps,start,start+half);
+            let right=self.build(caps,start+half,end);
+            self.nodes[id].right=Some(right);
+        }
+        id
+    }
+    fn any(&self,caps:&[MissionCap],center:DVec3,limit:f64,mut exact:impl FnMut(&MissionCap)->bool)->bool{
+        // Degenerate/nonfinite query -> preserve the old narrow-phase result.
+        if self.nodes.is_empty()||!center.is_finite()||!limit.is_finite()||limit<0.{
+            return caps.iter().any(exact);
+        }
+        // Unit-sphere points: extra absolute padding covers roundoff of both
+        // sqrt and endpoint arithmetic; exact comparisons still decide.
+        let pad=DVec3::splat(limit.sqrt()+64.*f64::EPSILON);
+        self.any_node(caps,0,center-pad,center+pad,&mut exact)
+    }
+    fn any_node(&self,caps:&[MissionCap],id:usize,min:DVec3,max:DVec3,
+        exact:&mut impl FnMut(&MissionCap)->bool)->bool{
+        let node=&self.nodes[id];
+        if node.min.cmpgt(max).any()||node.max.cmplt(min).any(){return false;}
+        if let Some(right)=node.right{
+            return self.any_node(caps,id+1,min,max,exact)||self.any_node(caps,right,min,max,exact);
+        }
+        self.order[node.start..node.end].iter().any(|&i|exact(&caps[i]))
+    }
+    fn any_within(&self,caps:&[MissionCap],center:DVec3,limit:f64)->bool{
+        self.any(caps,center,limit,|b|b.center.distance_squared(center)<=limit)
+    }
+}
 struct AreaMission{
     centres:Vec<FrostCell>, // full immutable V1 recipe, incl already cleared
     caps:Vec<MissionCap>,
+    index:MissionCentreIndex, // deterministic, derived from the exact immutable caps
     pending:VecDeque<usize>, // verified-clear retirement, rebuild on restore
     radius_m:f64,
     enclosing:MissionCap,
@@ -148,7 +203,8 @@ impl AreaMission{
             .fold(0.,f64::max)+radius_m;
         let enclosing=MissionCap::new(first,enclosing_m,planet).ok_or("invalid bounded mission extent")?;
         let pending=(0..caps.len()).collect();
-        Ok(Self{centres,caps,pending,radius_m,enclosing,failed:false})
+        let index=MissionCentreIndex::new(&caps);
+        Ok(Self{centres,caps,index,pending,radius_m,enclosing,failed:false})
     }
     fn any_cold(&self,frost:&FrostSurface)->Result<bool,String>{
         // Bounded one-off assignment audit even for a wholly cleared path.
@@ -168,11 +224,16 @@ impl AreaMission{
     fn overlaps(&self,other:&Self,planet:f64)->bool{
         if self.enclosing.center.distance(other.enclosing.center)>self.enclosing.chord+other.enclosing.chord+1e-14{return false;}
         let chord=2.*((self.radius_m+other.radius_m)/planet*0.5).sin();let limit=(chord+1e-14).powi(2);
-        self.caps.iter().any(|a|other.caps.iter().any(|b|a.center.distance_squared(b.center)<=limit))
+        let (small,large)=if self.caps.len()<=other.caps.len(){(self,other)}else{(other,self)};
+        small.caps.iter().any(|a|large.index.any_within(&large.caps,a.center,limit))
     }
     fn contains_cell(&self,frost:&FrostSurface,c:FrostCell)->bool{
         // Unknown/invalid saved coordinates are never an overlap clearance.
-        frost.cell_direction(c).is_none_or(|p|self.caps.iter().any(|cap|cap.contains(p)))
+        frost.cell_direction(c).is_none_or(|p|{
+            // Every cap of one validated mission has its same fixed radius.
+            let chord=self.caps[0].chord;
+            self.index.any(&self.caps,p,chord*chord,|cap|cap.contains(p))
+        })
     }
     fn accepts_contact(&self,frost:&FrostSurface,center:DVec3,radius_m:f64)->bool{
         if self.failed{return false;}
@@ -995,6 +1056,70 @@ mod area_mission_regressions{
     }
     fn buy(state:&mut GlobalAutomation,frost:&FrostSurface,cell:FrostCell)->RobotId{
         state.buy_robot(RobotKind::Small,frost.cell_direction(cell).unwrap()*frost.radius_m(),OrderId{player:0,seq:1},|_,_|true,|_,_|Ok(())).unwrap()
+    }
+    #[test]
+    fn centred_index_keeps_exact_overlap_at_boundaries_and_disjoint_tracks(){
+        for planet in [1000.,2000.,6250.]{
+            for axis in [DVec3::Y,DVec3::new(1.,1.,0.).normalize(),-DVec3::Z]{
+                let u=if axis.z.abs()>0.5{DVec3::X}else{axis.cross(DVec3::Z).normalize()};
+                let v=axis.cross(u).normalize();
+                let direction=|x:f64,y:f64|(axis+(u*x+v*y)/planet).normalize();
+                let caps:Vec<_>=(0..MAX_AREA_MISSION_CAPS).map(|i|
+                    MissionCap::new(direction((i%32) as f64*0.8,(i/32) as f64*0.8),0.15,planet).unwrap()).collect();
+                let index=MissionCentreIndex::new(&caps);
+                for brush in [0.06,0.15,0.73,2.]{
+                    let chord=2.*((brush+0.15)/planet*0.5).sin();
+                    let limit=(chord+1e-14).powi(2);
+                    for i in [0,5,31,255,488,1023]{
+                        for n in [-1e-8,0.,1e-8,0.17,0.8]{
+                            let p=direction((i%32)as f64*0.8+brush+0.15+n,(i/32)as f64*0.8);
+                            let linear=caps.iter().any(|a|a.center.distance_squared(p)<=limit);
+                            assert_eq!(index.any_within(&caps,p,limit),linear);
+                        }
+                        // Exact equality and immediately neighbouring
+                        // representable squared-chord thresholds.
+                        let p=direction((i%32)as f64*0.8+0.12,(i/32)as f64*0.8);
+                        let d=caps[i].center.distance_squared(p);
+                        for bound in [f64::from_bits(d.to_bits()-1),d,f64::from_bits(d.to_bits()+1)]{
+                            let linear=caps.iter().any(|c|c.center.distance_squared(p)<=bound);
+                            assert_eq!(index.any_within(&caps,p,bound),linear);
+                            assert_eq!(linear,bound>=d);
+                        }
+                    }
+                }
+                // Interior hole of a lattice: no overlap, yet inside its
+                // enclosing bounds. Confirm strict original predicates, with
+                // far fewer actual cap comparisons than the full array.
+                let p=direction(4.4,4.4);let r=2.*(0.15/planet*0.5).sin();let limit=r*r;
+                let mut visits=0;
+                let got=index.any(&caps,p,limit,|c|{visits+=1;c.contains(p)});
+                assert_eq!(got,caps.iter().any(|c|c.contains(p)));assert!(!got);
+                assert!(visits<caps.len()/8);
+            }
+        }
+    }
+    #[test]
+    fn actual_mission_overlap_and_cell_membership_match_the_old_cartesian_oracle(){
+        let frost=FrostSurface::new_compact(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let route=[actual_cell(&frost,-2.,0.),actual_cell(&frost,2.,0.)];
+        let centres=|z:f64|(0..12).map(|i|actual_cell(&frost,i as f64*0.35-2.,z)).collect();
+        let a=AreaMission::new(&frost,&route,centres(0.),0.375).unwrap();
+        for (z,w) in [(0.,0.375),(0.14,0.375),(0.4,0.375),(0.4,0.8),(2.,0.375)]{
+            let b=AreaMission::new(&frost,&route,centres(z),w).unwrap();
+            let chord=2.*((a.radius_m+b.radius_m)/frost.radius_m()*0.5).sin();
+            let limit=(chord+1e-14).powi(2);
+            let linear=a.caps.iter().any(|x|b.caps.iter().any(|y|x.center.distance_squared(y.center)<=limit));
+            assert_eq!(a.overlaps(&b,frost.radius_m()),linear);
+            assert_eq!(b.overlaps(&a,frost.radius_m()),linear);
+            for j in 0..21{
+                let c=actual_cell(&frost,j as f64*0.2-2.,z);
+                let p=frost.cell_direction(c).unwrap();
+                assert_eq!(b.contains_cell(&frost,c),b.caps.iter().any(|cap|cap.contains(p)));
+                assert_eq!(a.contains_cell(&frost,c),a.caps.iter().any(|cap|cap.contains(p)));
+            }
+        }
+        let invalid=FrostCell{face:FrostFace::PosX,x:u32::MAX,y:u32::MAX};
+        assert!(a.contains_cell(&frost,invalid)); // strict original fail-closed
     }
     #[test]
     fn sparse_dry_waypoints_and_centres_do_not_retire_cold_band_or_suppress_work(){

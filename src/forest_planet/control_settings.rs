@@ -3,6 +3,7 @@
 //! mouse or gamepad events, and never persist transient controller entity IDs.
 use bevy::{input::{gamepad::{Gamepad,GamepadButton},keyboard::KeyCode,mouse::MouseButton,ButtonInput},prelude::{Resource,Vec2}};
 use serde::{Deserialize,Serialize};
+use std::sync::{Arc,OnceLock};
 
 pub const MIN_LOOK_SENSITIVITY:f32=0.25;
 pub const MAX_LOOK_SENSITIVITY:f32=4.0;
@@ -203,9 +204,14 @@ pub enum CaptureOutcome {Idle,Waiting,Applied,Cancelled,Rejected(String)}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum CaptureState {Idle,WaitNeutral(ControlAction,BindingDevice),Armed(ControlAction,BindingDevice),Release{neutral_seen:bool}}
 #[derive(Resource,Clone,Debug,PartialEq)]
-pub struct ControlSettings {data:PersistedControls,revision:u64,capture:CaptureState,outcome:CaptureOutcome}
+pub struct ControlSettings {data:Arc<PersistedControls>,revision:u64,capture:CaptureState,outcome:CaptureOutcome}
 impl Default for ControlSettings {
-    fn default()->Self{Self{data:PersistedControls::default(),revision:0,capture:CaptureState::Idle,outcome:CaptureOutcome::Idle}}
+    fn default()->Self{
+        // Immutable original bindings. Per-frame readers own a cheap snapshot;
+        // an accepted settings edit always installs independent validated data.
+        static DEFAULT_DATA:OnceLock<Arc<PersistedControls>>=OnceLock::new();
+        Self{data:DEFAULT_DATA.get_or_init(||Arc::new(PersistedControls::default())).clone(),revision:0,capture:CaptureState::Idle,outcome:CaptureOutcome::Idle}
+    }
 }
 impl ControlSettings {
     pub fn revision(&self)->u64{self.revision}
@@ -254,11 +260,11 @@ impl ControlSettings {
             }),
         }
     }
-    pub fn to_toml(&self)->Result<String,String>{self.data.validate()?;toml::to_string_pretty(&self.data).map_err(|e|e.to_string())}
+    pub fn to_toml(&self)->Result<String,String>{self.data.validate()?;toml::to_string_pretty(self.data.as_ref()).map_err(|e|e.to_string())}
     pub fn from_toml(text:&str)->Result<Self,String>{
         if text.len()>MAX_SETTINGS_BYTES{return Err("Steuerungsdatei zu gro\u{00df}".into());}
         let data:PersistedControls=toml::from_str(text).map_err(|e|e.to_string())?;data.validate()?;
-        Ok(Self{data,..Self::default()})
+        Ok(Self{data:Arc::new(data),revision:0,capture:CaptureState::Idle,outcome:CaptureOutcome::Idle})
     }
     fn changed(&mut self){self.revision=self.revision.saturating_add(1);}
     fn finish_capture(&mut self,outcome:CaptureOutcome){self.capture=CaptureState::Release{neutral_seen:false};self.outcome=outcome;self.changed();}
@@ -274,13 +280,13 @@ impl ControlSettings {
             _ if self.blocked()=>return Err("Zuerst Eingabeerfassung abschlie\u{00df}en".into()),
             _=>{},
         }
-        let mut candidate=self.data.clone();
+        let mut candidate=self.data.as_ref().clone();
         match command{Reset=>candidate=PersistedControls::default(),SetInputMethod(v)=>candidate.input_method=v,
             SetMouseSensitivity(v)=>candidate.mouse_sensitivity=v,SetInvertY(v)=>candidate.invert_y=v,
             SetPadDeadzone(v)=>candidate.pad_deadzone=v,SetPadLookSensitivity(v)=>candidate.pad_look_sensitivity=v,
             SetSwapSticks(v)=>candidate.swap_sticks=v,_=>unreachable!()}
         candidate.validate()?;
-        if candidate!=self.data{self.data=candidate;self.changed();}
+        if &candidate!=self.data.as_ref(){self.data=Arc::new(candidate);self.changed();}
         self.outcome=CaptureOutcome::Idle;Ok(())
     }
     /// Exactly one capture observer per native frame, before normal controls.
@@ -309,20 +315,20 @@ impl ControlSettings {
             },
             CaptureState::Armed(action,device)=>{
                 if keys.just_pressed(K::Escape){self.finish_capture(CaptureOutcome::Cancelled);return self.outcome.clone();}
-                let mut candidate=self.data.clone();let row=candidate.row_mut(action);
+                let mut candidate=self.data.clone();
                 match device{
                     BindingDevice::KeyboardMouse=>{
                         let mut edges=keys.get_just_pressed().copied().map(Key).chain(mouse.get_just_pressed().copied().map(Mouse));
                         let Some(binding)=edges.next()else{return CaptureOutcome::Waiting;};
                         if edges.next().is_some()||!valid_keyboard(binding){self.finish_capture(CaptureOutcome::Rejected("Genau eine unterst\u{00fc}tzte Taste dr\u{00fc}cken".into()));return self.outcome.clone();}
-                        row.keys=vec![binding];
+                        Arc::make_mut(&mut candidate).row_mut(action).keys=vec![binding];
                     },
                     BindingDevice::Gamepad=>{
                         let Some(pad)=pad else{self.capture=CaptureState::WaitNeutral(action,device);return CaptureOutcome::Waiting;};
                         let mut edges=pad.get_just_pressed().copied();
                         let Some(button)=edges.next()else{return CaptureOutcome::Waiting;};
                         if edges.next().is_some()||!valid_pad(button){self.finish_capture(CaptureOutcome::Rejected("Genau eine unterst\u{00fc}tzte Controllertaste dr\u{00fc}cken".into()));return self.outcome.clone();}
-                        row.pad=Some(button);
+                        Arc::make_mut(&mut candidate).row_mut(action).pad=Some(button);
                     },
                 }
                 match candidate.validate(){Ok(())=>{self.data=candidate;self.finish_capture(CaptureOutcome::Applied);},Err(e)=>self.finish_capture(CaptureOutcome::Rejected(e))}
@@ -372,6 +378,23 @@ mod tests{
         keys.release(key);keys.clear();settings.observe_capture(&keys,&mouse,None,true);assert!(settings.blocked());
         settings.observe_capture(&keys,&mouse,None,true);assert!(!settings.blocked());result
     }
+    #[test]fn cloned_input_snapshot_stays_immutable_and_shares_default_bindings(){
+        let mut current=ControlSettings::default();let snapshot=current.clone();let original=current.to_toml().unwrap();
+        assert!(Arc::ptr_eq(&current.data,&snapshot.data));
+        assert!(Arc::ptr_eq(&current.data,&ControlSettings::default().data));
+        assert!(matches!(capture_key(&mut current,ControlAction::Jump,K::KeyW),CaptureOutcome::Rejected(_)));
+        assert!(Arc::ptr_eq(&current.data,&snapshot.data));
+        assert_eq!(capture_key(&mut current,ControlAction::Jump,K::KeyJ),CaptureOutcome::Applied);
+        current.apply(ControlCommand::SetMouseSensitivity(2.)).unwrap();
+        assert!(!Arc::ptr_eq(&current.data,&snapshot.data));
+        assert_ne!(current.keys(ControlAction::Jump),snapshot.keys(ControlAction::Jump));
+        assert_eq!(snapshot.mouse_sensitivity(),1.);
+        assert_eq!(snapshot.to_toml().unwrap(),original);
+        let loaded=ControlSettings::from_toml(&snapshot.to_toml().unwrap()).unwrap();
+        assert_eq!(loaded.to_toml().unwrap(),original);
+        assert_eq!(loaded.keys(ControlAction::OpenMap),snapshot.keys(ControlAction::OpenMap));
+        assert_eq!(loaded.revision(),0);
+    }
     #[test]fn defaults_validate_and_roundtrip_without_transient_state(){
         let mut s=ControlSettings::default();s.data.validate().unwrap();
         s.apply(ControlCommand::SetMouseSensitivity(1.75)).unwrap();s.apply(ControlCommand::SetInputMethod(InputMethod::KeyboardMouse)).unwrap();
@@ -394,7 +417,7 @@ mod tests{
         s.observe_capture(&keys,&mouse,None,true);mouse.press(M::Left);
         assert!(matches!(s.observe_capture(&keys,&mouse,None,true),CaptureOutcome::Rejected(_)));
         assert_eq!(s.keys(ControlAction::MenuActivate),&[Key(K::Enter)]);assert!(s.blocked());
-        let mut candidate=s.data.clone();candidate.row_mut(ControlAction::MenuActivate).keys=vec![Mouse(M::Left)];assert!(candidate.validate().is_err());
+        let mut candidate=s.data.as_ref().clone();candidate.row_mut(ControlAction::MenuActivate).keys=vec![Mouse(M::Left)];assert!(candidate.validate().is_err());
     }
     #[test]fn menu_tab_keeps_its_single_existing_focus_path(){
         let mut s=ControlSettings::default();

@@ -150,7 +150,19 @@ impl GeneratorPowerSnapshot{
         match si{Ok(i)=>self.storages[i].1=new_storage,Err(i)=>self.storages.insert(i,(link.storage,new_storage))}
         self.last_frame=frame;Ok(())
     }
-    pub(crate) fn generated_for_storage(&self,id:BuildingId)->Result<GeneratedStorageRead,String>{
+    /// One fold over generators; floating-point order within each store is
+    /// unchanged. Missing actual links and checked overflows still fail closed.
+    pub(crate) fn generated_by_storage(&self)->Result<BTreeMap<BuildingId,GeneratedStorageRead>,String>{
+        let mut totals=BTreeMap::<BuildingId,GeneratedStorageRead>::new();
+        for (generator,row) in &self.generators{
+            let store=self.link(*generator).ok_or("generator evidence without paid link")?.storage;
+            let r=totals.entry(store).or_default();
+            r.installed_kwh=power_add(r.installed_kwh,row.installed_kwh)?;
+            r.count=count_add(r.count,row.count)?;
+        }Ok(totals)
+    }
+    #[cfg(test)]
+    fn generated_for_storage(&self,id:BuildingId)->Result<GeneratedStorageRead,String>{
         let mut result=GeneratedStorageRead::default();
         for (generator,row) in &self.generators{
             if self.link(*generator).ok_or("generator evidence without paid link")?.storage==id{
@@ -341,6 +353,17 @@ mod source_regressions{
         s.validate(t,2.,300.,&s.links,1).unwrap();
         let generated=s.generated_for_storage(BuildingId(1)).unwrap();assert_eq!(generated.count,3);
         assert!(energy_close(generated.installed_kwh,stored,3));
+        // Independent legacy oracle: same bitwise per-store sum/order, missing
+        // stores default, malformed rows still fail instead of vanishing.
+        let mut interleaved=s.clone();interleaved.links[1].storage=BuildingId(9);
+        let all=interleaved.generated_by_storage().unwrap();
+        for id in [BuildingId(1),BuildingId(9),BuildingId(22)]{
+            let original=interleaved.generated_for_storage(id).unwrap();
+            let grouped=all.get(&id).copied().unwrap_or_default();
+            assert_eq!(grouped.count,original.count);
+            assert_eq!(grouped.installed_kwh.to_bits(),original.installed_kwh.to_bits());
+        }
+        interleaved.links.pop();assert!(interleaved.generated_by_storage().is_err());
         let mut cross=GeneratorPowerSnapshot::fresh(t,2.,300.).unwrap();
         let a=link(3);let b=GeneratorLink{generator:BuildingId(4),gas_from:BuildingId(2),root:BuildingId(2),storage:BuildingId(1)};
         cross.append_link(a).unwrap();cross.append_link(b).unwrap();

@@ -63,6 +63,18 @@ impl<'a> PagedFrame<'a>{
         Ok(Self{transfer,kind,index:read_u64(b,68),previous,digest,body:&b[HEADER..],_parsed:()})
     }
 }
+/// Immutable parse witness for the already validated socket page. Unlike
+/// PagedFrame's public fields, this envelope cannot be rebuilt from a caller's
+/// altered header/body. Read-only access is enough to dispatch by exact lane,
+/// binding and frontier without rehashing a full page.
+pub(crate) struct VerifiedPagedFrame<'a>(PagedFrame<'a>);
+impl<'a> VerifiedPagedFrame<'a>{
+    pub(crate) fn parse(bytes:&'a[u8])->Result<Self,PagedError>{PagedFrame::parse(bytes).map(Self)}
+}
+impl<'a> std::ops::Deref for VerifiedPagedFrame<'a>{
+    type Target=PagedFrame<'a>;
+    fn deref(&self)->&Self::Target{&self.0}
+}
 pub fn is_paged_frame(b:&[u8])->bool{b.starts_with(&MAGIC)}
 fn encode(transfer:PagedTransfer,kind:PagedKind,index:u64,previous:PagedDigest,body:&[u8])->Result<Vec<u8>,PagedError>{
     if body.len()>BODY_MAX{return Err(PagedError::Malformed);}
@@ -73,23 +85,28 @@ fn encode(transfer:PagedTransfer,kind:PagedKind,index:u64,previous:PagedDigest,b
 }
 /// One outstanding ordered frame, retained until the exact authenticated
 /// ACK. Dropped ACK -> same bytes, duplicate ACK -> no extra advance.
-pub struct PageSender{transfer:PagedTransfer,next:u64,chain:PagedDigest,pending:Option<Vec<u8>>,last_ack:Option<(u64,PagedDigest)>,sealed:bool}
+struct PendingPage{wire:Vec<u8>,kind:PagedKind,digest:PagedDigest}
+pub struct PageSender{transfer:PagedTransfer,next:u64,chain:PagedDigest,pending:Option<PendingPage>,last_ack:Option<(u64,PagedDigest)>,sealed:bool}
 impl PageSender{
     pub fn new(transfer:PagedTransfer)->Self{Self{transfer,next:0,chain:Default::default(),pending:None,last_ack:None,sealed:false}}
     pub fn transfer(&self)->PagedTransfer{self.transfer}
-    pub fn frame(&self)->Option<&[u8]>{self.pending.as_deref()}
+    pub fn frame(&self)->Option<&[u8]>{self.pending.as_ref().map(|p|p.wire.as_slice())}
     pub fn next_index(&self)->u64{self.next}
     pub fn chain(&self)->PagedDigest{self.chain}
     pub fn sealed(&self)->bool{self.sealed}
     pub fn offer(&mut self,kind:PagedKind,body:&[u8])->Result<(),PagedError>{
         if self.pending.is_some()||self.sealed||kind==PagedKind::Ack||(self.next==0)!=(kind==PagedKind::Manifest){return Err(PagedError::State);}
-        self.pending=Some(encode(self.transfer,kind,self.next,self.chain,body)?);Ok(())
+        let wire=encode(self.transfer,kind,self.next,self.chain,body)?;
+        // This is the just-produced immutable wire, not external input. The
+        // encoder computed its digest already; keep that exact ACK witness.
+        let digest=read_digest(&wire,96);
+        self.pending=Some(PendingPage{wire,kind,digest});Ok(())
     }
     pub fn acknowledge(&mut self,bytes:&[u8])->Result<bool,PagedError>{
         let ack=PagedFrame::parse(bytes)?;if ack.transfer!=self.transfer||ack.kind!=PagedKind::Ack||!ack.body.is_empty(){return Err(PagedError::Foreign);}
         if self.last_ack==Some((ack.index,ack.previous)){return Ok(false);}
-        let sent=PagedFrame::parse(self.pending.as_deref().ok_or(PagedError::State)?)?;
-        if ack.index!=sent.index||ack.previous!=sent.digest{return Err(PagedError::Order);}
+        let sent=self.pending.as_ref().ok_or(PagedError::State)?;
+        if ack.index!=self.next||ack.previous!=sent.digest{return Err(PagedError::Order);}
         self.next=self.next.checked_add(1).ok_or(PagedError::Overflow)?;
         self.chain=sent.digest;self.sealed=sent.kind==PagedKind::Seal;self.last_ack=Some((ack.index,ack.previous));self.pending=None;Ok(true)
     }
@@ -213,20 +230,22 @@ impl PagedReplicaReceiver{
     }
     pub fn accept(&mut self,bytes:&[u8])->Result<Vec<u8>,PagedError>{
         if self.failed{return Err(PagedError::State);}
+        let f=VerifiedPagedFrame::parse(bytes)?;
+        self.accept_verified(f)
+    }
+    pub(crate) fn accept_verified(&mut self,f:VerifiedPagedFrame<'_>)->Result<Vec<u8>,PagedError>{
+        if self.failed{return Err(PagedError::State);}
         // Network corruption, a stale transfer or a gap cannot mutate the
         // detached builder. The exact outstanding frame may be retransmitted.
-        let f=PagedFrame::parse(bytes)?;
         if f.transfer.binding!=self.binding||f.transfer.transfer_id!=self.transfer_id||f.transfer.base_sequence!=self.base||f.transfer.lane!=PagedLane::Frost{return Err(PagedError::Foreign);}
         if let Some(pages)=self.pages.as_ref(){pages.inspect(&f)?;}
         else if f.kind!=PagedKind::Manifest||f.index!=0||f.previous!=PagedDigest::default(){return Err(PagedError::Order);}
-        let result=self.accept_inner(bytes);if result.is_err(){self.failed=true;self.builder=None;self.completed=None;}result
+        let result=self.accept_inner(&f);if result.is_err(){self.failed=true;self.builder=None;self.completed=None;}result
     }
-    fn accept_inner(&mut self,bytes:&[u8])->Result<Vec<u8>,PagedError>{
-        let f=PagedFrame::parse(bytes)?;
-        if f.transfer.binding!=self.binding||f.transfer.transfer_id!=self.transfer_id||f.transfer.base_sequence!=self.base||f.transfer.lane!=PagedLane::Frost{return Err(PagedError::Foreign);}
+    fn accept_inner(&mut self,f:&PagedFrame<'_>)->Result<Vec<u8>,PagedError>{
         if self.pages.is_none(){self.pages=Some(PageReceiver::new(f.transfer));}
         let pages=self.pages.as_mut().expect("receiver initialized");
-        if !pages.inspect(&f)?{return pages.commit(&f);}
+        if !pages.inspect(f)?{return pages.commit(f);}
         match f.kind{
             PagedKind::Manifest=>{let(meta,count,builder)=read_manifest(f.transfer,f.body,self.radius,self.resolution)?;self.meta=Some(meta);self.expected=count;self.builder=Some(builder);}
             PagedKind::Data=>{
@@ -253,7 +272,7 @@ impl PagedReplicaReceiver{
             }
             PagedKind::Ack=>return Err(PagedError::Foreign),
         }
-        pages.commit(&f)
+        pages.commit(f)
     }
     pub fn take_completed(&mut self)->Option<PagedReplicaCompleted>{self.completed.take()}
 }
@@ -267,6 +286,38 @@ mod tests{
         assert_eq!(ack,r.commit(&f).unwrap());assert_eq!(s.frame().unwrap(),raw);assert!(s.acknowledge(&ack).unwrap());assert!(!s.acknowledge(&ack).unwrap());
         s.offer(PagedKind::Seal,b"end").unwrap();let mut bad=s.frame().unwrap().to_vec();bad[HEADER]^=1;assert!(PagedFrame::parse(&bad).is_err());
         let seal=s.frame().unwrap().to_vec();let ack=r.commit(&PagedFrame::parse(&seal).unwrap()).unwrap();assert!(s.acknowledge(&ack).unwrap());assert!(s.sealed());
+    }
+    #[test]fn verified_route_keeps_exact_acks_and_rejects_bad_order_foreign_or_corrupted_frames(){
+        let b=binding();
+        let host=FrostHost::new_compact(b.world,FrostSurface::new_compact(20.,32).unwrap()).unwrap();
+        let mut sender=PagedReplicaSender::new(b,2,0,&host).unwrap();
+        let mut raw_receiver=PagedReplicaReceiver::new(b,2,0,20.,32).unwrap();
+        let mut verified_receiver=PagedReplicaReceiver::new(b,2,0,20.,32).unwrap();
+        while let Some(wire)=sender.frame().unwrap(){
+            let bytes=wire.to_vec();
+            let verified=VerifiedPagedFrame::parse(&bytes).unwrap();
+            let mut corrupted=bytes.clone();corrupted[96]^=1;
+            assert!(VerifiedPagedFrame::parse(&corrupted).is_err());
+            assert!(raw_receiver.accept(&corrupted).is_err());
+            let wrong_transfer=PagedTransfer::new(b,3,verified.transfer.base_sequence,verified.transfer.source_sequence,PagedLane::Frost).unwrap();
+            let foreign=encode(wrong_transfer,verified.kind,verified.index,verified.previous,verified.body).unwrap();
+            assert_eq!(verified_receiver.accept_verified(VerifiedPagedFrame::parse(&foreign).unwrap()),Err(PagedError::Foreign));
+            let out_of_order=encode(verified.transfer,verified.kind,verified.index+1,verified.previous,verified.body).unwrap();
+            assert_eq!(verified_receiver.accept_verified(VerifiedPagedFrame::parse(&out_of_order).unwrap()),Err(PagedError::Order));
+            let false_ack=encode(verified.transfer,PagedKind::Ack,verified.index+1,verified.digest,&[]).unwrap();
+            assert_eq!(sender.acknowledge(&false_ack),Err(PagedError::Order));
+            assert_eq!(sender.frame().unwrap(),Some(bytes.as_slice()));
+            let correct_ack=raw_receiver.accept(&bytes).unwrap();
+            assert_eq!(verified_receiver.accept_verified(verified).unwrap(),correct_ack);
+            assert_eq!(verified_receiver.accept_verified(VerifiedPagedFrame::parse(&bytes).unwrap()).unwrap(),correct_ack);
+            assert!(sender.acknowledge(&correct_ack).unwrap());
+            assert!(!sender.acknowledge(&correct_ack).unwrap());
+        }
+        let raw=raw_receiver.take_completed().unwrap();
+        let verified=verified_receiver.take_completed().unwrap();
+        assert_eq!(verified.seal(),raw.seal());
+        assert_eq!(verified.surface().compact_storage(),raw.surface().compact_storage());
+        assert_eq!(verified.seal(),&sender.seal().unwrap());
     }
     #[test]fn fragmented_actual_mask_spans_multiple_bounded_pages_and_rejoins_without_truncation(){
         let b=binding();let shape=FrostSurface::new_compact(20.,1024).unwrap();let mut keys=Vec::new();

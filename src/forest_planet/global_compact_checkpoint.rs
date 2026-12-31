@@ -582,9 +582,7 @@ fn compare_successor(a:SuccessorRead<'_>,b:SuccessorRead<'_>)->Result<(),String>
     let old=&a.story.progression;let new=&b.story.progression;
     if old.config!=new.config||old.planet_thawed.0>new.planet_thawed.0
         ||a.source==b.source&&a.story!=b.story||same_mask&&old!=new
-        ||old.villages.iter().any(|v|new.villages.iter().find(|w|w.id==v.id)
-            .is_none_or(|w|w.thawed_area.0<v.thawed_area.0))
-        ||old.earned.iter().any(|r|!new.earned.contains(r)){
+        ||!keeps_progression_rows(&old.villages,&old.earned,&new.villages,&new.earned){
         return Err("refusing compact checkpoint story/milestone rollback or zero-area change".into());
     }
     validate_object_successor(a.objects,b.objects)?;

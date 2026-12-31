@@ -27,7 +27,7 @@ use super::{
     },
 };
 use crate::global_world_time::WorldTimeSnapshot;
-use crate::transport::global_paged_replica::{self as paging,PagedFrame,PagedKind,PagedLane,PagedTransfer,PagedReplicaSender,PagedReplicaReceiver,PagedReplicaCompleted,PagedFrostSeal};
+use crate::transport::global_paged_replica::{self as paging,PagedFrame,VerifiedPagedFrame,PagedKind,PagedLane,PagedTransfer,PagedReplicaSender,PagedReplicaReceiver,PagedReplicaCompleted,PagedFrostSeal};
 const PAGED_CATCHUP_BYTES:usize=8*1024*1024;
 const PAGED_AUX_QUEUE:usize=4;
 fn same_cut(a:PagedTransfer,b:PagedTransfer)->bool{a.binding==b.binding&&a.transfer_id==b.transfer_id&&a.base_sequence==b.base_sequence&&a.source_sequence==b.source_sequence}
@@ -4926,7 +4926,7 @@ impl PreviewCoopGuest {
     }
     fn incoming_paged_ground(&mut self,bytes:&[u8])->Result<Option<GuestEvent>,String>{
         if !self.paged_enabled{return Err("unsolicited actual selected paged Guest cut".into());}
-        let f=PagedFrame::parse(bytes).map_err(error)?;let t=f.transfer;
+        let f=VerifiedPagedFrame::parse(bytes).map_err(error)?;let t=f.transfer;
         if t.binding.world!=self.ticket.world||t.binding.peer!=GUEST_PEER||f.kind==PagedKind::Ack{return Err("foreign paged Guest frame".into());}
         if t.lane!=PagedLane::Frost{
             let Some(ground)=self.paged_completed.as_ref().map(|c|c.seal().transfer()) else{return Ok(None);};
@@ -4946,7 +4946,7 @@ impl PreviewCoopGuest {
             self.recovering=true;self.industry_topology.clear();self.hd_combined_topology.clear();
         }
         let receiver=self.paged_receiver.as_mut().ok_or("actual selected paged receiver missing")?;
-        let ack=receiver.accept(bytes).map_err(error)?;
+        let ack=receiver.accept_verified(f).map_err(error)?;
         // Retry same exact page on a full ACK queue; receiver retains its proof.
         let _=self.link.try_send_paged_reliable(1,ack);
         let Some(completed)=receiver.take_completed()else{return Ok(None);};

@@ -5,7 +5,7 @@
 //! save/network, lighting, or global render settings.
 use crate::{
     preview_streaming_mesh::{ChunkGeometry, ChunkMeshRequest, LocalFrame, build_chunk_mesh},
-    streaming::{ChunkEdge, ChunkGrid, ChunkId, ChunkLod, StreamingSettings, StreamingState},
+    streaming::{ChunkEdge, ChunkGrid, ChunkId, ChunkLod, ResidentChunk, StreamingSettings, StreamingState},
     terrain::ForestTerrain,
 };
 use bevy::{
@@ -217,6 +217,9 @@ pub struct GlobalStreamRender {
     finished: BTreeMap<ChunkId, GlobalChunkMeshResult>,
     inflight: BTreeMap<ChunkId, ChunkMeshRequest>,
     initialized: bool,
+    // Established only after publication with every resident's actual ticket
+    // and full edge-mesh request current, and no queued mesh/LOD work.
+    requests_settled: bool,
     snow_pairing: Option<SnowPairing>,
     terrain_fade:Option<TerrainFadeQueue>,
     publish_order:Vec<ChunkId>,
@@ -248,6 +251,7 @@ impl GlobalStreamRender {
             finished: BTreeMap::new(),
             inflight: BTreeMap::new(),
             initialized: false,
+            requests_settled: false,
             snow_pairing:None,
             terrain_fade:None,
             publish_order:Vec::new(),
@@ -278,7 +282,10 @@ impl GlobalStreamRender {
     /// Optional real Frost owner on the existing native globe. All other
     /// standalone/embedded renderers retain their original immediate path.
     pub(crate) fn enable_snow_pairing(&mut self){
-        if self.snow_pairing.is_none(){self.snow_pairing=Some(SnowPairing{reset_requested:true,..default()});}
+        if self.snow_pairing.is_none(){
+            self.requests_settled=false;
+            self.snow_pairing=Some(SnowPairing{reset_requested:true,..default()});
+        }
     }
     pub(crate) fn snow_pairing_enabled(&self)->bool{self.snow_pairing.is_some()}
     /// Native graphics candidate only. No queue exists in old/default routes
@@ -348,6 +355,7 @@ impl GlobalStreamRender {
         self.refresh_stats();
     }
     pub(crate) fn request_snow_pair_reset(&mut self){
+        self.requests_settled=false;
         self.prepared_observers=None;self.published_observers=None;
         if let Some(pair)=self.snow_pairing.as_mut(){pair.reset_requested=true;pair.permits.clear();pair.source_current=false;}
     }
@@ -361,7 +369,12 @@ impl GlobalStreamRender {
     }
     /// Reuse terrain's existing near/edge/missing priority, no second LOD.
     pub(crate) fn staged_snow_jobs(&self)->Vec<(ChunkId,Entity,ChunkMeshRequest)>{
-        self.priority_ids().into_iter().filter_map(|id|self.staged.get(&id).map(|p|(id,p.earth.entity,p.request))).collect()
+        if self.staged.is_empty() { return Vec::new(); }
+        // Each candidate is ranked independently against the complete blocker
+        // set. Sorting only staged residents is the exact filtered full order.
+        let staged = self.staged.keys().filter_map(|&id| self.state.resident(id));
+        self.priority_ids_for(staged).into_iter()
+            .map(|id| { let p = &self.staged[&id]; (id, p.earth.entity, p.request) }).collect()
     }
     /// Per-tick exact native Frost read. A missing resource or stale frame
     /// fails closed rather than permitting any bare Earth publication.
@@ -505,6 +518,7 @@ impl GlobalStreamRender {
     }
     /// Empty observers free all renderer-owned assets during the next tick.
     pub fn deactivate(&mut self) {
+        self.requests_settled=false;
         self.prepared_observers=None;self.published_observers=None;
         self.observers.clear();
     }
@@ -521,6 +535,7 @@ impl GlobalStreamRender {
         {
             return None;
         }
+        self.requests_settled=false;
         self.inflight.insert(id, r);
         Some(GlobalChunkMeshJob {
             request: r,
@@ -530,6 +545,7 @@ impl GlobalStreamRender {
     }
     pub fn cancel_job(&mut self, request: ChunkMeshRequest) {
         if self.inflight.get(&request.spec.id) == Some(&request) {
+            self.requests_settled=false;
             self.inflight.remove(&request.spec.id);
         }
     }
@@ -549,17 +565,29 @@ impl GlobalStreamRender {
         {
             return false;
         }
+        self.requests_settled=false;
         self.finished.insert(id, result);
         true
     }
+    fn mesh_work_drained(&self) -> bool {
+        self.active.len() == self.state.resident_count()
+            && self.staged.is_empty() && self.finished.is_empty() && self.inflight.is_empty()
+            && self.stats.pending_logical_loads == 0 && self.stats.pending_logical_lod_changes == 0
+    }
+
     fn priority_ids(&self) -> Vec<ChunkId> {
-        let mut ids: Vec<_> = self.state.residents().map(|r| r.id()).collect();
+        self.priority_ids_for(self.state.residents())
+    }
+
+    fn priority_ids_for(&self, candidates: impl Iterator<Item = ResidentChunk>) -> Vec<ChunkId> {
         let grid = self.state.grid();
-        let pinned: BTreeSet<_> = self
-            .observers
-            .iter()
-            .filter_map(|&q| grid.cell_for(q))
-            .collect();
+        // The validated StreamingState and set_observers bound this to four
+        // nonzero finite directions. Avoid heap allocations for the view rows.
+        let mut storage = [(None, DVec3::ZERO); 4];
+        let views = &mut storage[..self.observers.len()];
+        for (row, &q) in views.iter_mut().zip(&self.observers) {
+            *row = (grid.cell_for(q), (q / q.abs().max_element()).normalize());
+        }
         // Prepopulate ahead of a moving player rather than spending every
         // small budget on changing already-visible near chunk LODs. A staged
         // dependency blocker also gets elevated to finish atomic groups.
@@ -578,10 +606,14 @@ impl GlobalStreamRender {
                 }
             }
         }
-        let score = |id: ChunkId| {
-            let lod = self.state.resident(id).unwrap().lod;
+        // Preserve the original scale-safe normalization and total ordering.
+        // Observer normalization is independent of the candidate; tree lookups
+        // and distance need not be repeated for every sorting comparison.
+        let mut ranked: Vec<_> = candidates.map(|resident| {
+            let id = resident.id();
+            let lod = resident.lod;
             let missing = !self.active.contains_key(&id);
-            let priority = if pinned.contains(&id) {
+            let priority = if views.iter().any(|(pinned, _)| *pinned == Some(id)) {
                 0
             } else if blockers.contains(&id) {
                 1
@@ -597,25 +629,16 @@ impl GlobalStreamRender {
                 6
             };
             let center = grid.center(id).unwrap();
-            let dist = self
-                .observers
-                .iter()
-                .filter_map(|&q| {
-                    let max = q.abs().max_element();
-                    (max > 0.).then(|| center.distance_squared((q / max).normalize()))
-                })
+            let dist = views.iter().map(|&(_, q)| center.distance_squared(q))
                 .fold(f64::INFINITY, f64::min);
-            (priority, lod, dist)
-        };
-        ids.sort_by(|&a, &b| {
-            let sa = score(a);
-            let sb = score(b);
-            sa.0.cmp(&sb.0)
-                .then_with(|| sa.1.cmp(&sb.1))
-                .then_with(|| sa.2.total_cmp(&sb.2))
-                .then_with(|| a.cmp(&b))
-        });
-        ids
+            (priority, lod, dist, id)
+        }).collect();
+        // Final ID is unique, so stable and unstable sort yield the same order.
+        ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.total_cmp(&b.2))
+            .then_with(|| a.3.cmp(&b.3)));
+        ranked.into_iter().map(|row| row.3).collect()
     }
 
     fn tick(&mut self, world: &mut World) -> Result<(), &'static str> {
@@ -647,11 +670,21 @@ impl GlobalStreamRender {
         // possible; a new Frost owner will build its own matching shells.
         if reset{self.revoke_active_pairs(world);}
         let delta = self.state.update(&self.observers)?;
+        // Observer movements can change either a resident's own ticket or a
+        // neighbor's edge subdivisions. Only a topology-neutral real update
+        // can retain the complete previously proven request set.
+        if !delta.load.is_empty() || !delta.unload.is_empty() || !delta.change_lod.is_empty() {
+            self.requests_settled=false;
+        }
         self.stats.inspected_chunks = delta.inspected_chunks;
         self.stats.coverage_limited = delta.coverage_limited;
         self.stats.pending_logical_loads = delta.pending_loads;
         self.stats.pending_logical_lod_changes = delta.pending_lod_changes;
+        let old_active_count = self.active.len();
         self.reconcile(world);
+        if self.active.len()!=old_active_count || !self.mesh_work_drained() {
+            self.requests_settled=false;
+        }
         // A new desired request/eviction may never retain a third visual
         // LOD or stale new canonical record.
         let stale_fade=self.terrain_fade.as_ref().and_then(TerrainFadeQueue::retired).is_some_and(|p|
@@ -659,7 +692,12 @@ impl GlobalStreamRender {
                 r.request!=p.new.request||r.earth.entity!=p.new.earth||r.earth.mesh!=p.new.earth_mesh));
         if stale_fade{self.clear_terrain_fade(world);}
         self.apply_frame_and_materials(world)?;
-        let order = self.priority_ids();
+        // Frames/materials were still applied above. Terrain settings are
+        // immutable for this resource. With no pending work, observer
+        // distances cannot change any build, stage or publish decision.
+        // This caches EARTH requests only: snow permits/owner reset and
+        // independent dirty shell work still follow their original path.
+        let order = if self.requests_settled { Vec::new() } else { self.priority_ids() };
         if self.budget.inline_builds {
             for id in order.iter().copied() {
                 if self.stats.built_this_tick >= self.budget.max_builds_per_tick {
@@ -759,6 +797,12 @@ impl GlobalStreamRender {
         self.refresh_stats();
         if self.stats.last_error.is_none()&&self.applied_frame==Some(self.frame){
             self.published_observers=self.prepared_observers.take().filter(|v|v==&self.observers);
+            if !self.requests_settled {
+                self.requests_settled = self.mesh_work_drained()
+                    && self.active.values().all(|p| p.request.is_current(&self.state));
+            }
+        } else {
+            self.requests_settled=false;
         }
         debug_assert!(self.active.len() <= self.state.settings().max_resident_chunks);
         debug_assert!(self.staged.len() <= self.state.settings().max_resident_chunks);
@@ -768,6 +812,7 @@ impl GlobalStreamRender {
     /// reconnect. Water and Earth remain paired, hidden, and bounded; no
     /// provider other than this stream owns their entity/mesh lifetime.
     fn revoke_active_pairs(&mut self,world:&mut World){
+        self.requests_settled=false;
         self.published_observers=None;
         self.clear_terrain_fade(world);
         for (id,parts) in std::mem::take(&mut self.active){
@@ -1279,6 +1324,104 @@ mod tests {
             r.active.len(),
             r.staged.len()
         );
+    }
+
+    #[test]
+    fn settled_request_proof_skips_ranking_then_recovers_after_reconcile_and_topology_changes() {
+        let terrain = Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let q = DVec3::new(0.13, 1., -0.07);
+        let mut app = make_app(terrain, q, budget());
+        settle(&mut app);
+        app.world_mut().resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+            assert!(stream.requests_settled);
+            let builds = stream.stats.total_built;
+            let ids: Vec<_> = stream.active.values().map(|p| (p.request, p.earth.entity)).collect();
+            for dirs in [[q], [q * 2.], [q]] {
+                stream.set_observers(&dirs).unwrap();
+                stream.prepare(world).unwrap();
+                assert!(stream.requests_settled);
+                assert!(stream.publish_order.is_empty(), "no ranking pass for settled Earth");
+                stream.publish(world);
+                assert_eq!(stream.stats.total_built, builds);
+                assert_eq!(stream.active.values().map(|p| (p.request, p.earth.entity)).collect::<Vec<_>>(), ids);
+                assert_eq!(stream.published_observers(), Some(&dirs[..]));
+            }
+
+            // Actual owned ECS entity loss is noticed before using the cache,
+            // even with unchanged observer and logical reservations.
+            let (_, earth) = ids[0];
+            world.despawn(earth);
+            stream.prepare(world).unwrap();
+            assert!(!stream.requests_settled);
+            assert!(!stream.publish_order.is_empty());
+            assert!(stream.stats.unloaded_this_tick > 0);
+            stream.publish(world);
+        });
+        settle(&mut app);
+        app.world_mut().resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+            assert!(stream.requests_settled);
+            stream.set_observers(&[-q]).unwrap();
+            stream.prepare(world).unwrap();
+            assert!(!stream.requests_settled);
+            assert!(!stream.publish_order.is_empty());
+            stream.publish(world);
+        });
+        settle(&mut app);
+        app.world_mut().resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+            assert!(stream.requests_settled);
+            stream.enable_snow_pairing();
+            stream.prepare(world).unwrap();
+            assert!(!stream.requests_settled);
+            assert!(!stream.staged_snow_jobs().is_empty());
+            stream.publish(world);
+            assert!(stream.active.is_empty(), "unconfirmed Frost cannot expose bare Earth");
+        });
+    }
+
+    #[test]
+    fn ranked_staged_subset_matches_original_per_comparison_priority() {
+        let terrain = Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let mut app = make_app(terrain, DVec3::Y, budget());
+        app.world_mut().resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+            assert!(stream.staged_snow_jobs().is_empty());
+            stream.enable_snow_pairing();
+            for q in [DVec3::Y * 3., DVec3::new(0.08, 1., 0.) * 7., -DVec3::Y] {
+                stream.set_observers(&[q, DVec3::Y * 2.]).unwrap();
+                stream.prepare(world).unwrap();
+                let grid = stream.state.grid();
+                let score = |id| {
+                    let lod = stream.state.resident(id).unwrap().lod;
+                    let missing = !stream.active.contains_key(&id);
+                    let pinned = stream.observers.iter().any(|&v| grid.cell_for(v) == Some(id));
+                    let blocked = !stream.staged.contains_key(&id) && stream.active.get(&id).is_some_and(|active| {
+                        stream.staged.values().any(|p| ChunkEdge::ALL.into_iter().any(|edge|
+                            grid.neighbor(p.request.spec.id, edge) == Some(id)
+                                && !p.request.compatible_edge(active.request, grid, edge)))
+                    });
+                    let priority = match (pinned, blocked, missing, lod) {
+                        (true, _, _, _) => 0u8, (_, true, _, _) => 1,
+                        (_, _, true, ChunkLod::Near) => 2, (_, _, true, ChunkLod::Mid) => 3,
+                        (_, _, false, ChunkLod::Near) => 4, (_, _, true, _) => 5, _ => 6,
+                    };
+                    let center = grid.center(id).unwrap();
+                    let distance = stream.observers.iter().filter_map(|&v| {
+                        let max = v.abs().max_element();
+                        (max > 0.).then(|| center.distance_squared((v / max).normalize()))
+                    }).fold(f64::INFINITY, f64::min);
+                    (priority, lod, distance)
+                };
+                let mut expected: Vec<_> = stream.state.residents().map(|r| r.id()).collect();
+                expected.sort_by(|&a, &b| {
+                    let s = score(a); let t = score(b);
+                    s.0.cmp(&t.0).then_with(|| s.1.cmp(&t.1))
+                        .then_with(|| s.2.total_cmp(&t.2)).then_with(|| a.cmp(&b))
+                });
+                assert_eq!(stream.priority_ids(), expected);
+                expected.retain(|id| stream.staged.contains_key(id));
+                assert!(!expected.is_empty());
+                assert_eq!(stream.staged_snow_jobs().into_iter().map(|r| r.0).collect::<Vec<_>>(), expected);
+            }
+        });
     }
 
     #[test]

@@ -1097,8 +1097,153 @@ impl MarkPage{
     fn near_center(&self,p:Vec3)->bool{let e=Vec3::splat(0.065+OBJECT_COVER_PAD_M);!p.cmplt(self.center_min-e).any()&&!p.cmpgt(self.center_max+e).any()}
     fn overlaps(&self,p:Vec3,extent:Vec3)->bool{!(p+extent).cmplt(self.cover_min).any()&&!(p-extent).cmpgt(self.cover_max).any()}
 }
+// Same-center queries are made once per incoming mark at restore, and on
+// live append/growth. Scanning every earlier insertion page makes an N-row
+// restore quadratic even when the pages' bounds are disjoint. The directory
+// below indexes immutable centers and conservative accumulated coat bounds.
+// Row order and exact f32 geometry still live in pages; no extra state is
+// encoded in saves or on the wire.
+const CENTER_INDEX_AT: usize = 128;
+const CENTER_DISTANCE: f32 = 0.065;
+type CenterKey = u64;
+
+fn center_key(x: i32, y: i32, z: i32) -> CenterKey {
+    // At 4 bins/meter and |coordinate| <= 4096 m, each signed component,
+    // including the one-bin search halo, is representable in 16 bits.
+    (u64::from(x as u16) << 32) | (u64::from(y as u16) << 16) | u64::from(z as u16)
+}
+fn center_cell(p: Vec3) -> CenterKey {
+    center_key((p.x * 4.).floor() as i32, (p.y * 4.).floor() as i32, (p.z * 4.).floor() as i32)
+}
+
+// Patricia directory: only occupied bins create leaves; no chain of empty
+// prefix nodes. Pinned cuts share the root. A writer detaches at most one
+// 48-bit search path and one local bin, not all historical centers.
+#[derive(Clone, Copy)]
+struct CenterCover { lo: Vec3, hi: Vec3 }
+impl CenterCover {
+    fn new(p: Vec3, r: f32) -> Self {
+        // Exactly the same conservative bound as MarkPage::expand.
+        let extent = object_frost_marks::coat_radius(r) + Vec3::splat(OBJECT_COVER_PAD_M);
+        Self { lo: p-extent, hi: p+extent }
+    }
+    fn include(&mut self, other: Self) {
+        self.lo = self.lo.min(other.lo);
+        self.hi = self.hi.max(other.hi);
+    }
+    fn touches(self, lo: Vec3, hi: Vec3) -> bool {
+        !hi.cmplt(self.lo).any() && !lo.cmpgt(self.hi).any()
+    }
+}
+#[derive(Clone)]
+enum CenterBranch {
+    Leaf { key: CenterKey, indices: Vec<usize> },
+    Fork { sample: CenterKey, bit: CenterKey, children: [Arc<CenterNode>; 2] },
+}
+#[derive(Clone)]
+struct CenterNode { cover: CenterCover, branch: CenterBranch }
+impl CenterNode {
+    fn leaf(key: CenterKey, index: usize, cover: CenterCover) -> Arc<Self> {
+        Arc::new(Self { cover, branch: CenterBranch::Leaf { key, indices: vec![index] } })
+    }
+    fn insert(node: &mut Arc<Self>, key: CenterKey, index: usize, cover: CenterCover) {
+        let (sample, bit) = match &node.branch {
+            CenterBranch::Leaf { key, .. } => (*key, 0),
+            CenterBranch::Fork { sample, bit, .. } => (*sample, *bit),
+        };
+        let diff = sample ^ key;
+        if diff != 0 {
+            let split = 1u64 << diff.ilog2();
+            if split > bit {
+                let fresh = Self::leaf(key, index, cover);
+                let old = Arc::clone(node);
+                let mut combined = old.cover;
+                combined.include(cover);
+                let children = if key & split == 0 { [fresh, old] } else { [old, fresh] };
+                *node = Arc::new(Self { cover: combined, branch: CenterBranch::Fork { sample, bit: split, children } });
+                return;
+            }
+        }
+        let node = Arc::make_mut(node);
+        node.cover.include(cover);
+        match &mut node.branch {
+            CenterBranch::Leaf { indices, .. } => indices.push(index),
+            CenterBranch::Fork { bit, children, .. } =>
+                Self::insert(&mut children[usize::from(key & *bit != 0)], key, index, cover),
+        }
+    }
+    // Radius edits never move or delete a mark. Union with the new support
+    // along the existing path; an older pinned cut retains its own bounds.
+    fn grow(node: &mut Arc<Self>, key: CenterKey, cover: CenterCover) {
+        let node = Arc::make_mut(node);
+        node.cover.include(cover);
+        match &mut node.branch {
+            CenterBranch::Leaf { key: actual, .. } => debug_assert_eq!(*actual, key),
+            CenterBranch::Fork { bit, children, .. } =>
+                Self::grow(&mut children[usize::from(key & *bit != 0)], key, cover),
+        }
+    }
+    // Return false for a terminating visitor. No allocation, no scanning all
+    // insertion pages on every area sample. Broadly overlapping coats remain
+    // legitimate candidates; sparse support can prune entire subtrees.
+    fn visit_cover(&self, p: Vec3, visit: &mut impl FnMut(usize) -> bool) -> bool {
+        self.visit_bounds(p, p, visit)
+    }
+    fn visit_bounds(&self, lo: Vec3, hi: Vec3, visit: &mut impl FnMut(usize) -> bool) -> bool {
+        if !self.cover.touches(lo, hi) { return true; }
+        match &self.branch {
+            CenterBranch::Leaf { indices, .. } => indices.iter().copied().all(visit),
+            CenterBranch::Fork { children, .. } =>
+                children[0].visit_bounds(lo, hi, visit) && children[1].visit_bounds(lo, hi, visit),
+        }
+    }
+    fn bin(&self, key: CenterKey) -> &[usize] {
+        let mut node = self;
+        loop {
+            match &node.branch {
+                CenterBranch::Leaf { key: actual, indices } =>
+                    return if *actual == key { indices } else { &[] },
+                CenterBranch::Fork { bit, children, .. } =>
+                    node = &children[usize::from(key & *bit != 0)],
+            }
+        }
+    }
+}
 #[derive(Clone,Default)]
-struct MarkRows{pages:Vec<Arc<MarkPage>>,len:usize}
+struct CenterBins(Option<Arc<CenterNode>>);
+impl CenterBins {
+    fn insert(&mut self, p: Vec3, r: f32, index: usize) {
+        let key = center_cell(p);
+        let cover = CenterCover::new(p, r);
+        match &mut self.0 {
+            Some(root) => CenterNode::insert(root, key, index, cover),
+            None => self.0 = Some(CenterNode::leaf(key, index, cover)),
+        }
+    }
+    fn grow(&mut self, p: Vec3, r: f32) {
+        if let Some(root) = &mut self.0 {
+            CenterNode::grow(root, center_cell(p), CenterCover::new(p, r));
+        }
+    }
+    fn visit_near(&self, p: Vec3, mut visit: impl FnMut(usize)) {
+        let Some(root) = &self.0 else { return };
+        // At most eight 25 cm bins. Rounded OUTWARD vs the exact old f32
+        // distance predicate, including negative axes and exact bin faces.
+        fn range(x: f32) -> std::ops::RangeInclusive<i32> {
+            (((f64::from(x) - 0.066) * 4.).floor() as i32)
+                ..=(((f64::from(x) + 0.066) * 4.).floor() as i32)
+        }
+        for x in range(p.x) {
+            for y in range(p.y) {
+                for z in range(p.z) {
+                    for &index in root.bin(center_key(x, y, z)) { visit(index); }
+                }
+            }
+        }
+    }
+}
+#[derive(Clone,Default)]
+struct MarkRows{pages:Vec<Arc<MarkPage>>,len:usize,centers:CenterBins}
 impl MarkRows{
     fn len(&self)->usize{self.len}
     fn get(&self,index:usize)->Option<&(Vec3,f32)>{self.pages.get(index/OBJECT_PAGE_ROWS)?.rows.get(index%OBJECT_PAGE_ROWS)}
@@ -1106,18 +1251,66 @@ impl MarkRows{
         self.pages.iter().enumerate().skip(start/OBJECT_PAGE_ROWS).flat_map(move |(page,rows)|{
             rows.rows.iter().enumerate().skip(if page==start/OBJECT_PAGE_ROWS{start%OBJECT_PAGE_ROWS}else{0}).map(move |(i,row)|(page*OBJECT_PAGE_ROWS+i,row))})
     }
-    fn push(&mut self,p:Vec3,r:f32){if self.len%OBJECT_PAGE_ROWS==0{self.pages.push(Arc::new(MarkPage::new()));}
+    fn push(&mut self,p:Vec3,r:f32){
+        if self.len == CENTER_INDEX_AT {
+            let mut index = CenterBins::default();
+            for (i, &(point, radius)) in self.iter_from(0) { index.insert(point, radius, i); }
+            self.centers = index;
+        }
+        if self.len >= CENTER_INDEX_AT { self.centers.insert(p, r, self.len); }
+        if self.len%OBJECT_PAGE_ROWS==0{self.pages.push(Arc::new(MarkPage::new()));}
         let page=Arc::make_mut(self.pages.last_mut().expect("mark page"));page.rows.push((p,r));page.expand(p,r);self.len+=1;}
-    fn grow(&mut self,index:usize,r:f32){let pg=Arc::make_mut(&mut self.pages[index/OBJECT_PAGE_ROWS]);let row=&mut pg.rows[index%OBJECT_PAGE_ROWS];row.1=r;let p=row.0;pg.expand(p,r);}
-    fn coverage(&self,p:Vec3)->f32{let mut result=1f32;for page in &self.pages{if page.contains_cover(p){result=result.min(object_frost_marks::coverage(&page.rows,p));if result==0.{break;}}}result}
-    fn same(&self,p:Vec3)->Option<usize>{self.pages.iter().enumerate().filter(|(_,page)|page.near_center(p)).find_map(|(page,rows)|rows.rows.iter().position(|&(q,_)|q.distance_squared(p)<0.065*0.065).map(|i|page*OBJECT_PAGE_ROWS+i))}
+    fn grow(&mut self,index:usize,r:f32){let pg=Arc::make_mut(&mut self.pages[index/OBJECT_PAGE_ROWS]);let row=&mut pg.rows[index%OBJECT_PAGE_ROWS];row.1=r;let p=row.0;pg.expand(p,r);self.centers.grow(p,r);}
+    fn coverage(&self,p:Vec3)->f32{
+        let mut result=1f32;
+        if let Some(root)=&self.centers.0 {
+            root.visit_cover(p, &mut |index| {
+                let row=self.get(index).expect("derived center index");
+                result=result.min(object_frost_marks::coverage(std::slice::from_ref(row),p));
+                result!=0.
+            });
+        }else{
+            for page in &self.pages{if page.contains_cover(p){result=result.min(object_frost_marks::coverage(&page.rows,p));if result==0.{break;}}}
+        }
+        result
+    }
+    fn same(&self,p:Vec3)->Option<usize>{
+        let near = |q:Vec3| q.distance_squared(p) < CENTER_DISTANCE * CENTER_DISTANCE;
+        if self.centers.0.is_none() {
+            return self.pages.iter().enumerate().filter(|(_,page)|page.near_center(p))
+                .find_map(|(page,rows)|rows.rows.iter().position(|&(q,_)|near(q)).map(|i|page*OBJECT_PAGE_ROWS+i));
+        }
+        // A hit can lie within tolerance of multiple distinct legal centers.
+        // Old behavior always grew the first insertion, NOT the nearest.
+        let mut first: Option<usize> = None;
+        self.centers.visit_near(p, |i| {
+            if first.is_none_or(|old| i < old) && self.get(i).is_some_and(|&(q,_)|near(q)) {
+                first = Some(i);
+            }
+        });
+        first
+    }
     fn growth(&self,p:Vec3,r:f32,area:f64)->Option<(Option<usize>,f32)>{
-        if !valid_radius(r)||!valid_point(p)||!area.is_finite()||area<0.||self.pages.iter().any(|page|page.contains_cover(p)&&!object_frost_marks::can_heat(&page.rows,p,r)){return None;}
+        if !valid_radius(r)||!valid_point(p)||!area.is_finite()||area<0.{return None;}
+        let can_heat=if let Some(root)=&self.centers.0 {
+            root.visit_cover(p,&mut |index| object_frost_marks::can_heat(
+                std::slice::from_ref(self.get(index).expect("derived center index")),p,r))
+        }else{
+            !self.pages.iter().any(|page|page.contains_cover(p)&&!object_frost_marks::can_heat(&page.rows,p,r))
+        };
+        if !can_heat{return None;}
         let same=self.same(p);let old=same.and_then(|i|self.get(i)).map_or(0.,|row|row.1);
         object_frost_marks::grow_radius(old,r.max(0.10),area).map(|r|(same,r))
     }
-    fn overlapping(&self,p:Vec3,extent:Vec3)->impl Iterator<Item=(usize,&(Vec3,f32))>+'_ {
-        self.pages.iter().enumerate().filter(move |(_,page)|page.overlaps(p,extent)).flat_map(|(page,rows)|rows.rows.iter().enumerate().map(move |(i,row)|(page*OBJECT_PAGE_ROWS+i,row)))
+    // Broad-phase bounds only. Caller retains the original exact overlap
+    // predicate, and may stop early when its bounded output would overflow.
+    fn visit_overlapping(&self,p:Vec3,extent:Vec3,mut visit:impl FnMut(usize,&(Vec3,f32))->bool)->bool {
+        if let Some(root)=&self.centers.0 {
+            root.visit_bounds(p-extent,p+extent,&mut |index|visit(index,self.get(index).expect("derived center index")))
+        }else{
+            self.pages.iter().enumerate().filter(|(_,page)|page.overlaps(p,extent))
+                .all(|(page,rows)|rows.rows.iter().enumerate().all(|(i,row)|visit(page*OBJECT_PAGE_ROWS+i,row)))
+        }
     }
 }
 #[derive(Clone,Default)]
@@ -1425,8 +1618,9 @@ impl GlobalObjectMarks {
     }
     // Build pigment records only against actual, already committed
     // canonical rows. Every prior overlap is either unchanged or explicitly
-    // witnessed in the same contiguous change group. Never sample all world
-    // marks: at most 64 edits * 1024 rows of their own objects.
+    // witnessed in the same contiguous change group. At most 64 edits; the
+    // paged object history is unbounded, so query local coat support and
+    // stop as soon as the existing four-overlap proof would be exceeded.
     fn wet_changes(
         &self, base: u64, edits: &[ObjectWetRowChange],
     ) -> Option<Vec<ObjectWetChange>> {
@@ -1436,7 +1630,7 @@ impl GlobalObjectMarks {
             return None;
         }
         let mut result = Vec::with_capacity(edits.len());
-        'change: for edit in edits {
+        for edit in edits {
             let rows = self.marks.get(&edit.id)?;
             let &(point_m, new_radius_m) = rows.get(edit.index)?;
             if edit.old_radius_m < 0. || !edit.old_radius_m.is_finite()
@@ -1453,17 +1647,28 @@ impl GlobalObjectMarks {
                 overlap_count: 0,
             };
             let own_extent = object_frost_marks::coat_radius(new_radius_m);
-            for (index, &(other,radius)) in rows.overlapping(point_m,own_extent) {
-                if index == edit.index { continue; }
+            let mut indices = [0usize; MAX_OBJECT_WET_OVERLAPS];
+            let mut count = 0;
+            if !rows.visit_overlapping(point_m,own_extent,|index,&(other,radius)|{
+                if index == edit.index { return true; }
                 let extent = own_extent + object_frost_marks::coat_radius(radius);
                 // Old support is a subset of new, including the canonical
                 // Y cap. Disjoint AABBs cannot affect the edited support.
-                if (other - point_m).abs().cmpgt(extent).any() { continue; }
-                if change.overlap_count == MAX_OBJECT_WET_OVERLAPS {
+                if (other - point_m).abs().cmpgt(extent).any() { return true; }
+                if count == MAX_OBJECT_WET_OVERLAPS {
                     // Unknown composed coverage: omit this cosmetic record
                     // entirely instead of painting through other frost masks.
-                    continue 'change;
+                    return false;
                 }
+                indices[count] = index;
+                count+=1;
+                true
+            }) { continue; }
+            // Spatial directory visitation is not insertion order. The
+            // tiny complete overlap set must still have its old exact order.
+            indices[..count].sort_unstable();
+            for &index in &indices[..count] {
+                let &(other,radius)=rows.get(index)?;
                 let old_radius_m = edits.binary_search_by_key(&(edit.id, index), |e| (e.id,e.index))
                     .map_or(radius, |i| edits[i].old_radius_m);
                 change.overlaps[change.overlap_count] = ObjectWetMaskPair {
@@ -1699,6 +1904,121 @@ mod wet_journal_tests {
             entries: rows.iter().map(|&(point_m,radius_m)| ObjectMarkEntry {id:test_id(),point_m,radius_m}).collect(),
         }, |_| true).unwrap()
     }
+    #[test]
+    fn spatial_centers_match_first_insertion_and_preserve_pinned_cuts() {
+        let mut rows = MarkRows::default();
+        for p in [Vec3::new(0.04,0.,0.),Vec3::new(-0.04,0.,0.),
+            Vec3::splat(-MAX_OBJECT_COORD_M),Vec3::splat(MAX_OBJECT_COORD_M)] {
+            rows.push(p, 0.2);
+        }
+        // Deliberately shuffled spatial order: insertion pages' bounds
+        // overlap almost all search points, defeating a page-only index.
+        for i in 0..2048 {
+            let j = (i * 811) % 2048;
+            rows.push(Vec3::new((j % 64) as f32 * 0.25, (j / 64) as f32 * 0.25, 2.), 0.2);
+        }
+        assert_eq!(rows.same(Vec3::ZERO),Some(0));
+        for (i,&(p,_)) in rows.iter_from(0).step_by(7) {
+            for dx in [-0.066,-0.065,-0.0649,0.,0.0649,0.065,0.066] {
+                let q = p + Vec3::X*dx;
+                let brute = rows.iter_from(0).find(|(_,row)| row.0.distance_squared(q)
+                    < CENTER_DISTANCE*CENTER_DISTANCE).map(|(i,_)| i);
+                assert_eq!(rows.same(q),brute,"source row {i}, dx {dx}");
+            }
+        }
+        let mut checked = 0;
+        rows.centers.visit_near(Vec3::new(2.,2.,2.), |_| checked+=1);
+        assert!(checked > 0 && checked <= 8);
+        let pinned = rows.clone();
+        let p = Vec3::new(-1.,1.,-1.);
+        rows.push(p,0.25);
+        assert_eq!(rows.same(p),Some(pinned.len()));
+        assert_eq!(pinned.same(p),None);
+        rows.grow(0,0.40);
+        assert_eq!(rows.same(Vec3::ZERO),Some(0));
+        assert_eq!(pinned.get(0).unwrap().1.to_bits(),0.20f32.to_bits());
+    }
+
+    #[test]
+    fn indexed_coverage_and_growth_match_dense_reference_and_pinned_cut() {
+        let mut rows = MarkRows::default();
+        for i in 0..1024 {
+            let j = (811 * i) % 1024;
+            let p = Vec3::new((j%32) as f32 * 0.25-4., (j/32) as f32 * 0.25-4., -0.5);
+            // Both the accounted <10 cm marks and the legacy larger coats,
+            // including broad support and the canonical vertical radius cap.
+            let r = [0.035,0.08,0.20,0.43,0.90][j%5];
+            rows.push(p,r);
+        }
+        let p = Vec3::new(-64.,256.,-63.);
+        let i = rows.len();
+        rows.push(p,0.035);
+        let distant = p + Vec3::X*0.43;
+        let pinned = rows.clone();
+        assert_eq!(pinned.coverage(distant).to_bits(),1f32.to_bits());
+        assert!(pinned.growth(distant,0.3,0.01).is_some());
+        rows.grow(i,0.75);
+        assert_eq!(rows.coverage(distant).to_bits(),0f32.to_bits());
+        assert!(rows.growth(distant,0.3,0.01).is_none());
+        assert_eq!(pinned.coverage(distant).to_bits(),1f32.to_bits());
+
+        for store in [&pinned,&rows] {
+            let dense:Vec<_>=store.iter_from(0).map(|(_,row)|*row).collect();
+            for &(center,r) in dense.iter().step_by(9) {
+                for d in [Vec3::ZERO,Vec3::X*0.065,Vec3::Y*0.42,Vec3::Z*r,Vec3::X*r*0.9] {
+                    let q=center+d;
+                    assert_eq!(store.coverage(q).to_bits(),object_frost_marks::coverage(&dense,q).to_bits());
+                    for radius in [0.04,0.2,0.75,2.] {
+                        let bits=|v:Option<(Option<usize>,f32)>|v.map(|(i,r)|(i,r.to_bits()));
+                        assert_eq!(bits(store.growth(q,radius,0.003)),
+                            bits(object_frost_marks::growth(&dense,q,radius,0.003)));
+                    }
+                }
+            }
+            // This isolated support is the only candidate out of >1024 rows.
+            // The broad grid marks must not be evaluated even though their
+            // insertion-page boxes overlap nearly everywhere on the grid.
+            let mut visits=0;
+            store.centers.0.as_ref().unwrap().visit_cover(p,&mut |_|{visits+=1;true});
+            assert_eq!(visits,1);
+        }
+    }
+
+    #[test]
+    fn indexed_wet_overlap_keeps_order_boundary_and_rejects_fifth() {
+        // Spatial order differs from insertion order. The first overlap is
+        // exactly at the inclusive old AABB edge (0.4+0.1 metres).
+        let mut rows = vec![
+            (Vec3::ZERO,0.4),
+            (Vec3::X*0.5,0.1),
+            (Vec3::NEG_X*0.2,0.12),
+            (Vec3::Z*0.1,0.18),
+            (Vec3::Y*0.35,0.1),
+        ];
+        for i in 0..256 {
+            let j=(i*173)%256;
+            rows.push((Vec3::new((j%16) as f32*0.25-2.,(j/16) as f32*0.25-2.,20.),0.1));
+        }
+        let rev=rows.len() as u64+1;
+        let next=marks(rev,&rows);
+        let edit=[ObjectWetRowChange {id:test_id(),index:0,old_radius_m:0.19}];
+        let changes=next.wet_changes(rev-1,&edit).unwrap();
+        assert_eq!(changes.len(),1);
+        assert_eq!(changes[0].overlap_count,MAX_OBJECT_WET_OVERLAPS);
+        for (pair,&(point_m,radius)) in changes[0].overlaps.iter().zip(&rows[1..5]) {
+            assert_eq!(*pair,ObjectWetMaskPair {point_m,old_radius_m:radius,new_radius_m:radius});
+        }
+        let mut candidates=0;
+        next.marks.get(&test_id()).unwrap().visit_overlapping(Vec3::ZERO,
+            object_frost_marks::coat_radius(0.4),|_,_|{candidates+=1;true});
+        assert_eq!(candidates,5);
+        // The fifth actual overlap must omit the entire highlight; never
+        // keep the first four or invent an unproven composition.
+        rows.push((Vec3::NEG_Z*0.25,0.2));
+        let next=marks(rev+1,&rows);
+        assert!(next.wet_changes(rev,&edit).unwrap().is_empty());
+    }
+
     #[test]
     fn exact_growth_uses_immutable_center_and_composed_old_new_shell() {
         let id = test_id();

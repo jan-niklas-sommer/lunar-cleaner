@@ -92,7 +92,7 @@ pub(super) struct NativeLife {
     settings: Result<LifeSettings, String>,
     lifetime: Option<(u64, u64)>,
     cycle: Lifecycle,
-    villages: BTreeMap<VillageId, Vec<Place>>,
+    villages: BTreeMap<VillageId, CachedVillage>,
     wild: Vec<Place>,
     wild_from: Vec<DVec3>,
     places: BTreeMap<LifeId, Place>,
@@ -105,6 +105,59 @@ pub(super) struct NativeLife {
     drawn_frame: Option<LocalFrame>,
     tick: u64,
     failed: BTreeSet<&'static str>,
+}
+
+/// Reused mark: one ordered layout pass replaces one linear layout scan per
+/// already resident village. Does not assume IDs are dense or layout order is ID order.
+struct CachedVillage {
+    places: Vec<Place>,
+    keep: bool,
+}
+impl<'a> IntoIterator for &'a CachedVillage {
+    type Item = &'a Place;
+    type IntoIter = std::slice::Iter<'a, Place>;
+    fn into_iter(self) -> Self::IntoIter { self.places.iter() }
+}
+fn survey_villages<'a>(
+    cached: &mut BTreeMap<VillageId, CachedVillage>,
+    anchors: &'a [layout::VillageAnchor],
+    unload: f64,
+    mut near: impl FnMut(DVec3) -> f64,
+    mut supported: impl FnMut(VillageId) -> bool,
+) -> Option<&'a layout::VillageAnchor> {
+    let mut unmarked = cached.len();
+    for row in cached.values_mut() { row.keep = false; }
+    let mut next = None;
+    for anchor in anchors {
+        if let Some(row) = cached.get_mut(&anchor.id) {
+            if !row.keep && near(anchor.ground_position) < 2. * unload + anchor.clearing_radius_m {
+                row.keep = true;
+                unmarked -= 1;
+            }
+        } else if next.is_none() && near(anchor.ground_position) < unload + anchor.clearing_radius_m
+            && supported(anchor.id) {
+            next = Some(anchor);
+        }
+        // Unseen IDs after here can neither retire an existing village nor
+        // change the first new village. Keep the common near-home path short.
+        if next.is_some() && unmarked == 0 { break; }
+    }
+    cached.retain(|_, row| row.keep);
+    next
+}
+/// Same sorted ordinal cursor and wrap as the original ID vector, without
+/// allocating or looking the six selected entries up in the tree again.
+fn visit_next_thaws<K: Ord, V>(
+    places: &BTreeMap<K, V>, cursor: &mut usize, mut visit: impl FnMut(&K, &V),
+) {
+    let n = places.len();
+    if n == 0 { return; }
+    let first = (*cursor + 1) % n;
+    let count = n.min(6);
+    for (id, place) in places.iter().skip(first).chain(places.iter()).take(count) {
+        visit(id, place);
+    }
+    *cursor = (first + count - 1) % n;
 }
 
 pub(super) fn install(app: &mut App, root: &Path) {
@@ -625,17 +678,14 @@ impl NativeLife {
         let support = decor.support();
         let near = |p: DVec3| watch.bodies.iter().map(|b| b.distance(p)).fold(f64::INFINITY, f64::min);
         // At most one village is laid out per frame (about five milliseconds, once).
-        let next = view.layout.villages().iter().find(|v| {
-            !self.villages.contains_key(&v.id) && near(v.ground_position) < s.entladen_m + v.clearing_radius_m
-                && support.village(v.id).is_some_and(|b| !b.is_empty())
-        });
+        let next = survey_villages(&mut self.villages, view.layout.villages(), s.entladen_m, near,
+            |id| support.village(id).is_some_and(|b| !b.is_empty()));
         if let Some(v) = next {
             let plots: Vec<Plot> = support.village(v.id).into_iter().flatten()
                 .filter_map(|b| Plot::new(b.id, b.model, frame_of(b.frame), b.route.iter().filter_map(|p| p.try_normalize()).collect()))
                 .collect();
-            self.villages.insert(v.id, places::village(&view.layout, &view.terrain, v, &plots));
+            self.villages.insert(v.id, CachedVillage { places: places::village(&view.layout, &view.terrain, v, &plots), keep: true });
         }
-        self.villages.retain(|id, _| view.layout.villages().iter().any(|v| v.id == *id && near(v.ground_position) < 2. * s.entladen_m + v.clearing_radius_m));
         if ambient_life::wildlife::needs_resurvey(&self.wild_from, &watch.bodies, 12.) {
             self.wild_from.clone_from(&watch.bodies);
             self.wild = watch.bodies.iter().flat_map(|b| places::habitats(&view.layout, &view.terrain, *b, s.vorladen_m)).collect();
@@ -656,12 +706,10 @@ impl NativeLife {
             self.thawed.clear();
             return;
         }
-        let ids: Vec<LifeId> = self.places.keys().copied().collect();
-        for _ in 0..ids.len().min(6) {
-            self.thaw_cursor = (self.thaw_cursor + 1) % ids.len();
-            let p = &self.places[&ids[self.thaw_cursor]];
-            self.thawed.insert(p.id, place_thawed(play, decor, p));
-        }
+        let thawed = &mut self.thawed;
+        visit_next_thaws(&self.places, &mut self.thaw_cursor, |id, p| {
+            thawed.insert(*id, place_thawed(play, decor, p));
+        });
     }
 
     fn flee(&mut self, view: &WorldView, decor: &GlobalDecorBridge, frost: &thaw::FrostSurface, watch: &Watch, s: &LifeSettings, dt: f64) {
@@ -1112,5 +1160,41 @@ impl Scene {
             self.fx.sounds(&self.place, own, sounds);
         }
         self.clock = clock;
+    }
+}
+
+#[cfg(test)]
+mod survey_scan_tests {
+    use super::*;
+    #[test]
+    fn survey_keeps_exact_hysteresis_and_rejects_missing_anchors() {
+        let v = |id, x| layout::VillageAnchor {
+            id: VillageId(id), node: layout::NodeId(id), direction: DVec3::Y,
+            ground_position: DVec3::X * x, access_heading: DVec3::Z, is_homebase: false,
+            clearing_radius_m: 1., sampled_max_slope_deg: 0., sampled_relief_m: 0.,
+        };
+        let anchors = [v(77, 11.), v(90, 2.), v(31, 20.999), v(7, 0.), v(12, 21.), v(1, 0.)];
+        let mut cached = [31, 12, 404].into_iter()
+            .map(|id| (VillageId(id), CachedVillage { places: vec![], keep: true })).collect();
+        let selection = survey_villages(&mut cached, &anchors, 10., |p| p.x, |id| id != VillageId(90));
+        assert_eq!(selection.map(|v| v.id), Some(VillageId(7)));
+        assert_eq!(cached.keys().copied().collect::<Vec<_>>(), vec![VillageId(31)]);
+    }
+    #[test]
+    fn six_thaw_samples_match_old_ordinals_across_shrinking_and_growing_sets() {
+        let (mut expected, mut actual) = (0, 0);
+        for n in [0, 1, 6, 7, 19, 19, 2, 0, 3, 10, 4] {
+            let places: BTreeMap<_,_> = (0..n).rev().map(|i| (3*i+2, i)).collect();
+            let keys: Vec<_> = places.keys().copied().collect();
+            let mut reference = vec![];
+            for _ in 0..n.min(6) {
+                expected = (expected + 1) % n;
+                reference.push((keys[expected], places[&keys[expected]]));
+            }
+            let mut visited = vec![];
+            visit_next_thaws(&places, &mut actual, |k,v| visited.push((*k,*v)));
+            assert_eq!(actual, expected);
+            assert_eq!(visited, reference);
+        }
     }
 }

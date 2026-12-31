@@ -55,7 +55,9 @@ pub(super) fn install(app: &mut App) {
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
     .add_systems(Startup, |mut w: Single<&mut Window, With<PrimaryWindow>>| {
-        w.visible = false;
+        // E341 requires a real visible swapchain frame before the fieldbook may
+        // consume StartSolo. A hidden screenshot window can never prove entry.
+        w.visible = true;
         w.resolution = bevy::window::WindowResolution::new(1280, 720).with_scale_factor_override(1.);
         w.present_mode = bevy::window::PresentMode::AutoNoVsync;
     })
@@ -135,6 +137,9 @@ fn direct_witness(
 /// Ordinary local input only: looks around so that hidden moments happen, and
 /// walks to the lake on foot.
 fn steer(world: &mut World) {
+    if !world.contains_resource::<NativeSessionPlay>() || !proof_may_present(world) {
+        return;
+    }
     let pilot = world.resource::<Pilot>();
     let (dir, ahead, pitch) = (pilot.dir, pilot.heading, pilot.pitch);
     let camera = actual_view(world);
@@ -225,8 +230,13 @@ fn steer(world: &mut World) {
         frame.local = crate::RuntimeInput { movement, controls_enabled: true, heat_held: heat, ..default() };
     }
 }
+/// Entry, fade and failure UI belong to E341, not to the evidence camera.
+fn proof_may_present(world: &World) -> bool {
+    world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden)
+        && !crate::native_loading::input_blocked(world)
+}
 fn tidy(world: &mut World) {
-    if world.get_resource::<FieldState>().is_none_or(|s| !s.is_hidden()) {
+    if !proof_may_present(world) {
         return;
     }
     let mut ui = world.query_filtered::<&mut Visibility, (With<Node>, Without<ChildOf>)>();
@@ -255,6 +265,9 @@ fn film(
     if play.fatal_visual || play.status.starts_with("Schneedarstellung bleibt unvollstaendig") {
         println!("E339_PROOF FAIL actual snow visual gate: {}", play.status);
         world.write_message(AppExit::error());
+        return;
+    }
+    if !proof_may_present(world) {
         return;
     }
     world.resource_scope(|world, mut proof: Mut<LifeProof>| {
@@ -583,5 +596,33 @@ fn look(world: &mut World, f: &Frame, far: f64, around: f64, high: f64, aim: f64
     let mut q = world.query_filtered::<&mut Transform, With<GlobalCamera>>();
     if let Ok(mut t) = q.single_mut(world) {
         *t = pose;
+    }
+}
+
+#[cfg(test)]
+mod presentation_gate_tests {
+    use super::*;
+    use cozy_menu::loading::{LoadingPlugin, LoadingScreen, Problem, Route};
+
+    #[test]
+    fn proof_preserves_root_during_entry_and_failure_then_can_hide_it_after_dismissal() {
+        let mut app = App::new();
+        // Registration only: no renderer hardware, frame, asset or fake receipt.
+        app.insert_sub_app(bevy::render::RenderApp, bevy::app::SubApp::new());
+        app.add_plugins(LoadingPlugin);
+        let world = app.world_mut();
+        let mut book = FieldState::default();
+        book.hide_for_gameplay();
+        world.insert_resource(book);
+        let root = world.spawn((Node::default(), Visibility::Inherited)).id();
+        let epoch = world.resource_mut::<LoadingScreen>().begin(Route::New).unwrap();
+        tidy(world);
+        assert_eq!(world.get::<Visibility>(root), Some(&Visibility::Inherited));
+        world.resource_mut::<LoadingScreen>().fail(epoch, Problem::Source);
+        tidy(world);
+        assert_eq!(world.get::<Visibility>(root), Some(&Visibility::Inherited));
+        world.resource_mut::<LoadingScreen>().dismiss(epoch);
+        tidy(world);
+        assert_eq!(world.get::<Visibility>(root), Some(&Visibility::Hidden));
     }
 }

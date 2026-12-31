@@ -190,13 +190,13 @@ fn current(world:&mut World)->Option<Current>{
             sources.insert(id,Cue::Gas);
         }
     }
-    let mut near:Vec<_>=sources.into_iter().filter_map(|(id,cue)|{
-        let row=rows.get(&id)?;let d=listener.distance(row.ground);
-        (d.is_finite()&&d<RANGE_M+4.).then_some((id,cue,d))
-    }).collect();
-    near.sort_by(|a,b|a.2.total_cmp(&b.2).then_with(||a.0.cmp(&b.0)));
+    let mut near=Vec::new();
+    for (id,cue) in sources {
+        let Some(row)=rows.get(&id)else{continue;};let d=listener.distance(row.ground);
+        if d.is_finite()&&d<RANGE_M+4.{super::robot_audio::retain_nearest(&mut near,MAX_NEAR_CHECKS,(id,cue,d));}
+    }
     let mut desired=Vec::new();
-    for (id,cue,_) in near.into_iter().take(MAX_NEAR_CHECKS){
+    for (id,cue,_) in near{
         let Some(row)=rows.get(&id)else{continue;};
         if cue==Cue::Charge&&!installed.contains(&id)&&!generated.contains(&id)&&!solar.get(&id).is_some_and(|v|v.iter().any(|id|
             rows.get(id).is_some_and(|b|presentation.audio_source_ready(world,b,pilot.frame).is_some()))){continue;}
@@ -216,8 +216,7 @@ pub(super) fn present(world:&mut World){
     world.resource_scope(|world,mut mix:Mut<SupplyAudioMix>|{
         let Some(Current{lifetime,camera,dt,master,group,desired})=current(world)else{mix.clear(world);return;};
         if mix.lifetime!=Some(lifetime){mix.clear(world);mix.lifetime=Some(lifetime);}
-        let keep:BTreeSet<_>=desired.iter().map(|d|d.id).collect();
-        mix.voices.retain(|id,v|{let valid=keep.contains(id)&&world.get_entity(v.entity).is_ok();
+        mix.voices.retain(|id,v|{let valid=desired.iter().any(|d|d.id==*id)&&world.get_entity(v.entity).is_ok();
             if !valid{if let Ok(e)=world.get_entity_mut(v.entity){e.despawn();}}valid});
         if desired.is_empty()||(mix.voices.is_empty()&&(master==0.||group==0.)){mix.clear(world);return;}
         if !mix.listener(world,camera){mix.clear(world);return;}

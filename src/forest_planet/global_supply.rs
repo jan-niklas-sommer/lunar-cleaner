@@ -217,6 +217,56 @@ pub enum ConsumerId {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Commodity { Gas, Power }
+
+// Paid service endpoints on the unit sphere: the components of two points
+// inside the same service radius differ by at most their chord length.
+// One padded chord-wide Cartesian bin therefore needs only its 26 neighbours.
+// No chart seam or polar singularity, and the original arc/rank still decides
+// every grant. Keeping ID lists also provides the small-network fast path.
+#[derive(Clone,Copy,Debug)]
+struct ServiceTap{id:BuildingId,ground:DVec3}
+#[derive(Clone,Debug)]
+struct ServiceTapIndex{
+    width:f64,
+    full_scan:bool,
+    all:[Vec<ServiceTap>;2],
+    bins: BTreeMap<(Commodity,[i32;3]), Vec<usize>>,
+}
+impl ServiceTapIndex{
+    fn new(reach:f64,radius:f64)->Self{
+        let angle=(reach/radius).min(std::f64::consts::PI);
+        let width=(2.*(angle*0.5).sin()+64.*f64::EPSILON).max(1./65536.);
+        Self{width,full_scan:radius<f64::MIN_POSITIVE*65536.||angle>=std::f64::consts::PI,
+            all:Default::default(),bins:BTreeMap::new()}
+    }
+    fn bin(&self,p:DVec3)->Option<[i32;3]>{
+        let p=p.try_normalize()?;
+        // Never reinterpret a degenerate normalized axis as a valid cell.
+        if !p.is_finite()||(p.length_squared()-1.).abs()>32.*f64::EPSILON{return None;}
+        Some(p.to_array().map(|x|(x/self.width).floor() as i32))
+    }
+    fn install(&mut self,b:&Building){
+        let kind=match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>Commodity::Gas,
+            BuildKind::Speicher=>Commodity::Power,_=>return};
+        let index=self.all[kind as usize].len();
+        self.all[kind as usize].push(ServiceTap{id:b.id,ground:b.ground});
+        if self.full_scan{return;}
+        if let Some(cell)=self.bin(b.ground){self.bins.entry((kind,cell)).or_default().push(index);}
+        else{self.full_scan=true;} // exceptional unit conversion: use exact old scan
+    }
+    fn near(&self,kind:Commodity,p:DVec3)->impl Iterator<Item=ServiceTap>+'_{
+        let all=self.all[kind as usize].as_slice();
+        let base=if all.len()>12&&!self.full_scan{self.bin(p)}else{None};
+        let cells=if base.is_some(){27}else{0};
+        let [x,y,z]=base.unwrap_or([0;3]);
+        let linear=if cells==0{all}else{&[]};
+        linear.iter().copied().chain((0..cells).flat_map(move |i|{
+            self.bins.get(&(kind,[x+i%3-1,y+i/3%3-1,z+i/9-1]))
+                .into_iter().flatten().map(move |&i|all[i])
+        }))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ServiceNeed {
     GasLitres(f64),
@@ -474,6 +524,8 @@ impl StoragePowerSnapshot{
         if actual_links!=self.solar_links{return Err("storage generation misses exact paid solar topology".into());}
         let mut linked=BTreeMap::<BuildingId,u64>::new();
         for &(_,speicher) in &actual_links{*linked.entry(speicher).or_default()+=1;}
+        // Sum generator rows once, in exactly the original per-storage order.
+        let generated_by_store=supply.generator_power.as_ref().map(GeneratorPowerSnapshot::generated_by_storage).transpose()?.unwrap_or_default();
         for (id,r) in &self.sources{
             let panels=linked.get(id).copied().unwrap_or(0);
             let stock=*supply.stored_kwh.get(id).ok_or("energy evidence without paid storage")?;
@@ -481,7 +533,7 @@ impl StoragePowerSnapshot{
                 &&r.last_gen<=tick&&r.last_out<=tick&&r.gen_count<=r.last_gen.saturating_mul(panels)
                 &&(r.generated==0.)==(r.gen_count==0)&&(r.gen_count==0)==(r.last_gen==0)
                 &&(r.withdrawn==0.)==(r.out_count==0)&&(r.out_count==0)==(r.last_out==0);
-            let generator=supply.generator_power.as_ref().map(|g|g.generated_for_storage(*id)).transpose()?.unwrap_or_default();
+            let generator=generated_by_store.get(id).copied().unwrap_or_default();
             let operations=r.gen_count.checked_add(r.out_count).and_then(|n|n.checked_add(generator.count)).ok_or("storage evidence count overflow")?;
             let max_generated=supply.settings.solarzelle_kw*MAX_TICK_S/3600.*r.gen_count as f64;
             let max_withdrawn=supply.settings.ladeleistung_kw*MAX_TICK_S/3600.*r.out_count.min(r.last_out) as f64;
@@ -495,7 +547,7 @@ impl StoragePowerSnapshot{
             }
         }
         for (&id,&stock) in &supply.stored_kwh{
-            let generated=supply.generator_power.as_ref().map(|g|g.generated_for_storage(id)).transpose()?.unwrap_or_default();
+            let generated=generated_by_store.get(&id).copied().unwrap_or_default();
             if (stock>0.||generated.count>0)&&self.sources.binary_search_by_key(&id,|(id,_)|*id).is_err(){
                 return Err("stored energy misses source evidence".into());
             }
@@ -644,6 +696,7 @@ impl RobotPowerCoverage{
 /// Only the host owns this state. Read-only render/replica adapters consume
 /// the actual accepted topology and flow, not an extra simulated supply net.
 pub struct GlobalSupply {
+    taps:ServiceTapIndex, // derived, never serialized or used as payment authority
     owner: Arc<()>, // ephemeral provenance for quotes, not a saved object identity
     settings: SupplySettings,
     radius_m: f64,
@@ -671,9 +724,10 @@ impl GlobalSupply {
         if !radius_m.is_finite() || radius_m <= 0.0 {
             return Err("invalid supply sphere".into());
         }
+        let taps=ServiceTapIndex::new(settings.versorgungsradius_m,radius_m);
         let generator_power=generator_terms.map(|t|GeneratorPowerSnapshot::fresh(t,settings.gas_l_pro_s,settings.speicher_kwh)).transpose()?;
         Ok(Self {
-            owner: Arc::new(()), settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
+            owner: Arc::new(()), taps, settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
             gas_roots: BTreeMap::new(), stored_kwh: BTreeMap::new(), next_id: 0,
             revision:0,orders:[None;2],last_tick:None,pending:BTreeSet::new(),
             storage_power:None,generator_terms,generator_power,awaiting_power:None,
@@ -898,6 +952,7 @@ impl GlobalSupply {
             // Actual monotone paid building ID; no independent producer row.
             proof.solar_links.push((id,speicher));
         }
+        self.taps.install(&quote.building);
         self.buildings.insert(id, quote.building);
         self.paid.insert(id, PaidOrder { order, euros: quote.price });
         self.orders[idx] = Some(order.seq);
@@ -983,9 +1038,13 @@ impl GlobalSupply {
                 storage:link.storage,consumed_l:accepted.consumed_l(),installed_kwh:accepted.installed_kwh(),frame:tick});
             let mut id=link.gas_from;let mut found=false;
             for _ in 0..self.buildings.len(){
-                next.gas_flow.insert(id);
+                // Previous successful walks already certified this unchanged
+                // suffix against its immutable upstream root in this frame.
+                if !next.gas_flow.insert(id){
+                    found=self.gas_roots.get(&id)==Some(&link.root);break;
+                }
                 match self.buildings.get(&id).map(|b|b.kind){
-                    Some(BuildKind::Pipeline{from})=>id=from,
+                    Some(BuildKind::Pipeline{from}) if from<id=>id=from,
                     Some(BuildKind::Gasanschluss{..}) if id==link.root=>{found=true;break;},
                     _=>break,
                 }
@@ -1089,7 +1148,7 @@ impl GlobalSupply {
             let (commodity, wanted) = r.need.parts();
             if wanted <= 0.0 { continue; }
             let mut best: Option<(f64, f64, BuildingId, BuildingId)> = None;
-            for b in self.buildings.values() {
+            for b in self.taps.near(commodity,r.ground) {
                 let Some(distance) = surface_distance(b.ground, r.ground, self.radius_m) else { continue; };
                 if distance > self.settings.versorgungsradius_m { continue; }
                 let (root, amount) = match commodity {
@@ -1128,7 +1187,7 @@ impl GlobalSupply {
                     // Every link points to a previously installed building,
                     // so this walk terminates at the actual shared source.
                     for _ in 0..self.buildings.len() {
-                        frame.gas_flow.insert(id);
+                        if !frame.gas_flow.insert(id){break;} // its entire upstream path is already present
                         match self.buildings[&id].kind {
                             BuildKind::Pipeline { from } => id = from,
                             _ => break,
@@ -1288,6 +1347,7 @@ impl GlobalSupply {
             if let Some(root) = root { state.gas_roots.insert(b.id,root); }
             state.orders[i] = Some(order.seq);
             state.paid.insert(b.id,row.paid);
+            state.taps.install(&b);
             state.buildings.insert(b.id,b);
         }
         if state.orders != snap.orders { return Err("supply order frontier mismatch".into()); }
@@ -1321,6 +1381,46 @@ impl GlobalSupply {
     }
 }
 
+
+#[cfg(test)]
+mod service_tap_index_tests {
+    use super::*;
+    fn kind(i:u32)->BuildKind{match i%4{
+        0=>BuildKind::Gasanschluss{field:GasFieldId(i)},1=>BuildKind::Pipeline{from:BuildingId(0)},
+        2=>BuildKind::Speicher,_=>BuildKind::Solarzelle{speicher:BuildingId(2)}
+    }}
+    fn is_tap(b:&Building,k:Commodity)->bool{matches!((k,b.kind),
+        (Commodity::Gas,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})|(Commodity::Power,BuildKind::Speicher))}
+    #[test]
+    fn indexed_and_linear_candidates_match_at_edges_poles_and_mixed_scales(){
+        // Include exact and +/- points around the original great-circle boundary,
+        // bin seams at the equator and poles, clustered ties and ineligible panels.
+        for (reach,radius) in [(40_f64,1000_f64),(40.,2000.),(40.,6250.),(7000.,2000.)]{
+            let mut rows=Vec::new();
+            for i in 0..192_u32{
+                let base=[DVec3::X,-DVec3::X,DVec3::Y,-DVec3::Y,DVec3::Z,-DVec3::Z][(i as usize/4)%6];
+                let axis=if base.x.abs()>0.5{DVec3::Z}else{DVec3::X};
+                let fraction=[0.,0.999999999,1.,1.000000001,-1.,-0.8,2.1,0.5][(i as usize/24)%8];
+                let angle=reach/radius*fraction;
+                let p=(base*angle.cos()+axis*angle.sin())*(1.+i as f64);
+                rows.push(Building{id:BuildingId(i),kind:kind(i),ground:p});
+            }
+            let mut index=ServiceTapIndex::new(reach,radius);
+            for b in &rows{index.install(b);}
+            for p in [DVec3::X,-DVec3::X,DVec3::Y,-DVec3::Y,DVec3::Z,-DVec3::Z,DVec3::new(1.,1.,1.)]{
+                for k in [Commodity::Gas,Commodity::Power]{
+                    let close=|b:&Building|surface_distance(p,b.ground,radius).is_some_and(|d|d<=reach);
+                    let linear:BTreeSet<_>=rows.iter().filter(|b|is_tap(b,k)&&close(b)).map(|b|b.id).collect();
+                    let mut near=Vec::new();
+                    for tap in index.near(k,p){if close(&rows[tap.id.0 as usize]){near.push(tap.id);}}
+                    let n=near.len();let selected=near.into_iter().collect::<BTreeSet<_>>();
+                    assert_eq!(n,selected.len());assert_eq!(selected,linear);
+                    if reach<radius{assert!(index.near(k,p).count()<index.all[k as usize].len());}
+                }
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod storage_power_rounding_tests {
@@ -1371,6 +1471,9 @@ mod generator_domain_source_regressions{
         assert!(GlobalSupply::restore_snapshot(snapshot.clone(),&settings,2000.,|_,_|true,|_,_|true).is_err());
         let mut restored=GlobalSupply::restore_snapshot_links(snapshot,&settings,2000.,Some((terms,generator.clone())),|_,_|true,
             |b,l,_|matches!(b.kind,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
+        for (k,id) in [(Commodity::Power,store),(Commodity::Gas,root)]{
+            assert_eq!(restored.taps.near(k,ground(0.)).map(|tap|tap.id).collect::<Vec<_>>(),vec![id]);
+        }
         restored.restore_storage_power(storage).unwrap();assert_eq!(restored.stored_kwh(store),supply.stored_kwh(store));
         assert!(restored.tick(1,1.,0.,&[]).is_err());
         let next=restored.tick(2,1.,0.,&[]).unwrap();assert_ne!(next.generator_flow[0].generator,first.generator_flow[0].generator);

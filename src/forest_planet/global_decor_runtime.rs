@@ -8,7 +8,7 @@ use crate::global_decor_render::{
 use crate::global_decor_stream::{
     DecorAnchor, DecorDelta, DecorId, DecorResident, DecorSettings, GlobalDecorStream, SPLIT_NEAR_OBSERVER_M,
 };
-use crate::layout::{ForestLayout, ForestLayoutSettings, RoadSegment, VegetationKind, VillageId};
+use crate::layout::{ForestLayout, ForestLayoutSettings, RoadSegment, VegetationAnchor, VegetationKind, VillageId};
 use crate::preview_global_layout::{LocalLayout, PatchBasis, PatchBounds, project_patch};
 use crate::preview_streaming_mesh::LocalFrame;
 use crate::preview_world_support::{AridRockSupport,BuildingFrame,WorldSupport,MAX_ARID_ROCK_SUPPORT};
@@ -17,6 +17,17 @@ use bevy::{math::DVec3, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path,PathBuf};
+
+// Source lists have already been validated as disjoint. Carry their actual
+// origin instead of re-searching the entire LOD delta for each stone.
+fn arid_contact_changes(delta: &DecorDelta) -> impl Iterator<Item=(&VegetationAnchor, bool)> {
+    delta.added.iter().map(|r| (r, false))
+        .chain(delta.lod_changed.iter().map(|r| (r, true)))
+        .filter_map(|(r, changed)| match &r.anchor {
+            DecorAnchor::Vegetation(a) if a.kind == VegetationKind::AridRock => Some((a, changed)),
+            _ => None,
+        })
+}
 
 /// E290 authored sandstone contact outline was measured from these exact
 /// meshes. Separate bank, never widening the historical original tree bank.
@@ -690,25 +701,21 @@ impl GlobalDecorRuntime {
         // Selected arch contact is staged from the exact same immutable
         // resident/pose as the renderer. Failed scene publication rolls back
         // naturally: neither collider nor resident is published early.
-        let arch_delta=delta.added.iter().chain(&delta.lod_changed).any(|r|matches!(&r.anchor,
-            DecorAnchor::Vegetation(a) if a.kind==VegetationKind::AridRock))
-            ||delta.removed.iter().any(|id|matches!(id,DecorId::Vegetation(v) if self.support.arid_rock_support().contains_key(&v.0)));
+        let mut changes=arid_contact_changes(delta).peekable();
+        let adding=changes.peek().is_some();
+        let arch_delta=adding ||delta.removed.iter().any(|id|matches!(id,DecorId::Vegetation(v) if self.support.arid_rock_support().contains_key(&v.0)));
         let staged_arch=if arch_delta{
             if terrain.selected_planet_recipe().is_none(){return Err("legacy decor cannot publish selected sandstone support".into());}
-            let adding=delta.added.iter().chain(&delta.lod_changed).any(|r|matches!(&r.anchor,
-                DecorAnchor::Vegetation(a) if a.kind==VegetationKind::AridRock));
             if adding&&!world.get_resource::<VerifiedAridRockBank>().is_some_and(VerifiedAridRockBank::current){
                 return Err("verified original sandstone contact source unavailable".into());
             }
             let mut next=self.support.arid_rock_support().clone();
             for id in &delta.removed{if let DecorId::Vegetation(v)=id{next.remove(&v.0);}}
-            for r in delta.added.iter().chain(&delta.lod_changed){
-                let DecorAnchor::Vegetation(anchor)=&r.anchor else{continue;};
-                if anchor.kind!=VegetationKind::AridRock{continue;}
+            for (anchor, was_lod_change) in changes {
                 let pose=DecorBodyPose::plant(anchor,terrain)?;
                 let contact=AridRockSupport::from_original_pose(terrain,BuildingFrame{origin:pose.origin,
                     right:pose.x,up:pose.y,back:pose.z},f64::from(pose.scale.x))?;
-                if delta.lod_changed.iter().any(|old|old.id()==r.id()){
+                if was_lod_change {
                     if next.get(&anchor.id.0)!=Some(&contact){return Err("selected sandstone LOD changed physical anchor".into());}
                 }else if next.insert(anchor.id.0,contact).is_some(){return Err("duplicate selected sandstone support".into());}
             }
@@ -792,6 +799,28 @@ mod tests {
             refresh_distance_m: 1.,
         }
     }
+    #[test]
+    fn mixed_sandstone_delta_keeps_order_and_lod_proof_branch() {
+        use crate::{global_decor_stream::DecorLod, layout::VegetationId};
+        let plant = |id, kind, lod| DecorResident { anchor: DecorAnchor::Vegetation(VegetationAnchor {
+            id: VegetationId(id), direction: DVec3::Y, ground_position: DVec3::Y * 2000.,
+            kind, yaw_radians: 0., scale_hint: 1.,
+        }), lod };
+        let delta = DecorDelta {
+            added: vec![plant(4, VegetationKind::Meadow, DecorLod::Lod0),
+                        plant(9, VegetationKind::AridRock, DecorLod::Lod1)],
+            lod_changed: vec![plant(2, VegetationKind::AridRock, DecorLod::Lod2),
+                              plant(1, VegetationKind::Conifer, DecorLod::Lod0),
+                              plant(7, VegetationKind::AridRock, DecorLod::Lod0)],
+            ..Default::default()
+        };
+        let mut changes = arid_contact_changes(&delta).peekable();
+        assert_eq!(changes.peek().map(|(a, changed)| (a.id.0, *changed)), Some((9, false)));
+        assert_eq!(changes.map(|(a, changed)| (a.id.0, changed)).collect::<Vec<_>>(),
+                   vec![(9, false), (2, true), (7, true)]);
+        assert!(arid_contact_changes(&DecorDelta::default()).next().is_none());
+    }
+
     #[test]
     fn shared_primary_chart_requires_entire_peer_region_and_complete_prefix(){
         for r in [1000_f64,2000.,6250.]{
