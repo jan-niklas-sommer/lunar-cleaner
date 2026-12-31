@@ -1695,6 +1695,14 @@
       "text": "Lasse hat am 31.12. 12:22 Kernteam erneut beauftragt. Wir uebernehmen E247 Schneekapazitaet und native Integration/Playtest der gestern gesicherten Kandidaten. Bitte in diesem Umfang keine parallelen Aenderungen; falls bereits lokale Arbeit besteht, bitte sofort melden.",
       "commit": null,
       "at": "2026-12-31T11:23:17+00:00"
+    },
+    {
+      "id": "kernteam-3dde1024e8f7",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined candidate feature/core-snow-stability-20261231 a962d0b5, evidence 90e36bf5. Native 64/64 at 14.0255 m2 beyond prior 61/62, 212380 vertices; 17/17 regression tests. HD Small still fails at actual Homebase plan (7732 witnesses, 0 vegetation, 6315 ground, 973 access, 444 wings). Lasse currently has visible Compact Solo with normal balances. Do not duplicate these changes or start competing GPU tests.",
+      "commit": "90e36bf5",
+      "at": "2026-12-31T11:42:41+00:00"
     }
   ],
   "claims": [
@@ -1996,25 +2004,25 @@
     },
     {
       "task": "E247-CORE-SNOW-CAPACITY",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/E250-20261230-contour-regression.md"
       ],
-      "note": "Lasse 31.12. 12:22 setzt Kernteam wieder in Arbeit; strict snow capacity fix, native validation on his PC",
-      "updated": "2026-12-31T11:23:16+00:00"
+      "note": "17/17 actual CPU; a962d0b5 real compact old 13.68m2 boundary exceeded, 64/64 at 14.0255m2, evidence 90e36bf5; larger/HD still open",
+      "updated": "2026-12-31T11:42:40+00:00"
     },
     {
       "task": "E247-CORE-RESTSCANNER-INTEGRATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/",
         "docs/restscanner/followup-20261230.md"
       ],
-      "note": "User explicitly approves resuming integration of three handed-off branches; existing authored scanner followup, combined validation only",
-      "updated": "2026-12-31T11:28:31+00:00"
+      "note": "a962d0b5 combined native build green; targeted scanner CPU and interactive review remain",
+      "updated": "2026-12-31T11:42:41+00:00"
     }
   ],
   "acks": [
@@ -2197,5 +2205,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T11:28:31+00:00"
+  "reported_at": "2026-12-31T11:42:42+00:00"
 }
