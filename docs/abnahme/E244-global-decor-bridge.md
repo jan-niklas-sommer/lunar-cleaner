@@ -70,3 +70,72 @@ E:\lunar-cleaner-cache\target-run, echte Assets aus runtime-assets-showcase-4e00
 real_glb=true habitat=true joined_road=true stable_rebase=true stale_ack_refused=true`.
 Keine neue Terrain-/Stream-Resource, kein zusaetzlicher Terrain-Tick;
 Deinstallation erhaelt vorhandene 77 Stream-Chunks und die Caller-Road-Entity.
+## 01.01.2027 – exakte Single-Chart-Projektion aus publizierten E244-Ankern
+
+Basis `6e603f1e`. Die native Profilaufnahme zeigte 194.22/196.50/198.11 ms
+im Road-Patch innerhalb 204–207 ms Update; die genaue native Verbesserung
+muss dieselbe Szene nach integrierter Neuaufnahme belegen.
+
+Die alte Präsentation generierte sämtliche Pflanzen der Chart-Quellzellen
+erneut und behielt anschließend nur die bereits publizierten IDs. Der
+Bridge-Pfad verwendet nun unveränderliche tatsächliche Resident-Anker.
+Die ursprünglichen Chart-Quellzellen, Begrenzungen, Pflanzen-Heading,
+Village-Position/Heading, Road-Clip und exakten Terrain-Samples der
+publizierten Straßen bleiben dieselben. Nicht publizierte Straßen
+durchlaufen weiterhin die ursprüngliche Clip-/Work-Bound-Prüfung;
+ausschließlich im bereits bewiesenen radialen Samplerbereich entfällt
+ihre nicht genutzte Punktmaterialisierung. Exotische Charts behalten
+deren volle defensive Samples.
+
+Bridge-Installation friert wie Runtime-Profile Seed, Radiusbits, Layout-
+und Terrain-Settings und SelectedPlanetRecipe ein; zudem wird die bereits
+reservierte Homebase-Ausschlussmenge exakt festgehalten. Jeder Tick und
+jede Projektion lehnt einen Vergleichsfehler ab. Keine zweite Auswahl,
+keine neue Weltidentität oder Fortschrittsrechnung. Tatsächlicher
+Single-Chart-Output muss dieselben publizierten Pflanzen-, Road- und
+Village-IDs vollständig enthalten; fremde Road-Anker und ungültige
+Pflanzenprovenienz werden abgelehnt. Split verwendet unverändert die
+bestehende Bundle-API. Key, Frame, Ack, Sicht-/Collision-Gates bleiben
+unverändert. Neue Initial-API: `GlobalDecorBridge::project_current_single`;
+`pending_presentation` delegiert an denselben Pfad. Optionaler
+`perf-chrome-trace` zeichnet Collection, Village, Road und Vegetation getrennt
+auf; normaler Build enthält diese Zusatzspans nicht.
+
+### Tatsächlicher CPU-Beleg
+Direkter Rustc opt-level=2 mit aktuellem Originalterrain, Originallayout,
+WorldSupport, Produktions-`GlobalDecorStream` und gecachten Rlibs,
+kein Cargo/GPU. Persistierte Probe
+`actual_selected_residents_match_old_filtered_chart`: Seed42, Medium
+R=2000, tatsächlicher markerloser und ausgewählter V2-Recipe, Home, 18m
+versetzt, Nordpol, Würfelnaht. Jeweils drei Paarmessungen, **24/24**
+vollständige LocalLayout-Gleichheiten einschließlich Road-Punkte,
+Vegetation-Anchor/Position/Heading, Village-Posen, Basis, Grenzen und
+Source-Cells; ungültige Richtung und fremdes Terrain in allen acht
+Chart-Fällen abgelehnt. Median je Chart, keine Zeit-Grenzwertassertion:
+
+| Recipe/Chart | Alt Pflanzen generiert | Publiziert | Alt ms | Neu ms |
+| --- | ---: | ---: | ---: | ---: |
+| legacy/Home | 1681 | 500 | 7.891 | 0.554 |
+| legacy/18m | 1729 | 500 | 8.328 | 0.595 |
+| legacy/Pol | 717 | 370 | 3.647 | 0.091 |
+| legacy/Naht | 2324 | 500 | 12.437 | 0.133 |
+| V2/Home | 1366 | 500 | 11.112 | 0.685 |
+| V2/18m | 1411 | 500 | 11.577 | 0.707 |
+| V2/Pol | 306 | 157 | 3.829 | 0.040 |
+| V2/Naht | 2192 | 500 | 16.633 | 0.133 |
+
+Home/18m je 13 exakte Straßen, 1 Village, 69/73 Quellzellen;
+Pol/Naht keine Straßen/Villages, 36/129 Quellzellen. Der alte Pfad
+durchläuft die Subslots aller Quellzellen (C × 8² hier), der neue
+O(P + C + R) plus ursprüngliche erforderliche Straßen-Samples und
+Chart-Zellenabfrage, P bereits resident, R Road-Kandidaten. BTreeMaps
+und IDs liefern deterministische Reihenfolge mit O(P log P) Aufbau/
+Prüfung; kein neuer persistenter Cache.
+
+Die bestehende echte headless ECS/GLB-Integration vergleicht zusätzlich
+initialen und geänderten Bridge-Key/Frame/Volloutput mit dem unveränderten
+Runtime-Referenzpfad und prüft fremdes Moisture-Profil. Der erweiterte
+ECS-Test ist noch nicht neu gelinkt/ausgeführt; zentraler Cargo-/Native-
+Build, native exakte Visuals/Ack, gemessene identische Fahrroute,
+echte Split-/Koop-Prüfung bleiben Gates. CPU-Werte sind keine native
+Frame-Abnahme.
