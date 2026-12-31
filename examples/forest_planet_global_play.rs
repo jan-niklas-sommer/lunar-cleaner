@@ -349,6 +349,10 @@ struct NativePlanetSelection{
 impl NativePlanetSelection{
     fn requested(root:&Path,product:bool)->Result<Option<Self>,String>{
         let key=std::env::var_os("FOREST_PLANET_SIZE");
+        let generation_v2=match std::env::var_os("FOREST_PLANET_GENERATION_V2"){
+            None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+            _=>return Err("FOREST_PLANET_GENERATION_V2 must be 0 or 1".into()),
+        };
         let restart=match std::env::var_os("FOREST_PLANET_SIZE_RESTART"){
             None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
             _=>return Err("FOREST_PLANET_SIZE_RESTART must be 0 or 1".into()),
@@ -356,7 +360,7 @@ impl NativePlanetSelection{
         let join=std::env::var_os("FOREST_PLANET_JOIN_FILE");
         let handoff=std::env::var_os("FOREST_PLANET_JOIN_HANDOFF");
         if key.is_none(){
-            if restart||join.is_some()||handoff.is_some(){return Err("selected size bootstrap requires explicit FOREST_PLANET_SIZE".into());}
+            if generation_v2||restart||join.is_some()||handoff.is_some(){return Err("selected size bootstrap requires explicit FOREST_PLANET_SIZE".into());}
             return Ok(None);
         }
         let key=key.unwrap();
@@ -370,9 +374,30 @@ impl NativePlanetSelection{
         if handoff.is_some()&&!restart||join.is_some()&&!restart{
             return Err("automatic size handoff requires supervised selected launcher".into());
         }
+        // Never reinterpret a V1 slot or an invitation as a curated V2 world.
+        if generation_v2 && (restart || join.is_some() || handoff.is_some()
+            || ["FOREST_FIELDBOOK_NORMAL_STATION","FOREST_FIELDBOOK_NORMAL_STATION_COMPACT",
+                "FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY","FOREST_FIELDBOOK_GAS_GENERATOR",
+                "FOREST_FIELDBOOK_ROBOT_POWER","FOREST_FIELDBOOK_PAGED_GROUND"]
+                .iter().any(|key|std::env::var(key).as_deref()!=Ok("1"))
+            || ["FOREST_FIELDBOOK_HD_SANDBOX","FOREST_FIELDBOOK_HD_NETWORK_V16",
+                "FOREST_FIELDBOOK_HD_COMBINED_V17","FOREST_FIELDBOOK_HD_COMBINED_GENERATOR",
+                "FOREST_FIELDBOOK_COMPACT_SOLO","FOREST_FIELDBOOK_COMPACT_NETWORK",
+                "FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK","FOREST_FIELDBOOK_LOCAL_SPLIT"]
+                .iter().any(|key|std::env::var_os(key).is_some_and(|v|v!="0"))
+            || ["FOREST_BOOK_PAGED_SOLO_SLOT","FOREST_BOOK_PAGED_HOST_SLOT",
+                "FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT","FOREST_SESSION_ROLE","FOREST_SESSION_RESUME",
+                "FOREST_BOOK_TICKET_OUT","FOREST_BOOK_HOST_IP","FOREST_BOOK_HOST_PORT",
+                "FOREST_SESSION_TICKET_IN","FOREST_SESSION_TICKET_OUT"]
+                .iter().any(|key|std::env::var_os(key).is_some())
+            || std::env::var_os("FOREST_BOOK_PAGED_V2_SOLO_SLOT").is_none()
+            || std::env::var_os("FOREST_SESSION_NETWORK_SCOPE").is_some_and(|v|v!="local")){
+            return Err("Curated V2 requires explicit isolated local Paged Originalstation/Generator Solo and its private V2 slot".into());
+        }
         let profiles=PlanetSizeProfiles::load(root)?;
         let key=PlanetSize::from_key(key.to_str().ok_or("invalid planet size key")?).ok_or("unknown planet size key")?;
         let mut selected=profiles.get(key);
+        if generation_v2{selected=selected.with_curated_layout();}
         let scope=preview_coop::TransportScope::from_label(&std::env::var("FOREST_SESSION_NETWORK_SCOPE").unwrap_or_else(|_|"local".into()))?;
         let bootstrap_join=if let Some(path)=join {
             if std::env::var("FOREST_FIELDBOOK_HD_COMBINED_V17").as_deref()!=Ok("1"){return Err("selected size invite requires V17 Guest route".into());}
@@ -1972,6 +1997,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_GENERATOR must be 0 or 1"),
     };
     let selected_planet=NativePlanetSelection::requested(Path::new(&root),product_selected).expect("invalid selected native planet size");
+    let generation_v2=selected_planet.as_ref().is_some_and(|s|s.selected.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION);
     // Deliberate new development-only domain; never reinterpret an old
     // save/slot, old invitation, or activate from a rendered planet size.
     let paged_ground=match std::env::var_os("FOREST_FIELDBOOK_PAGED_GROUND"){
@@ -1980,8 +2006,9 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     };
     assert!(!paged_ground||!product_selected&&selected_planet.is_some()&&std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1"),
         "Paged candidate requires explicit typed selected Fieldbook world");
-    assert!(paged_ground||["FOREST_BOOK_PAGED_SOLO_SLOT","FOREST_BOOK_PAGED_HOST_SLOT","FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT"].iter().all(|k|std::env::var_os(k).is_none()),
+    assert!(paged_ground||["FOREST_BOOK_PAGED_SOLO_SLOT","FOREST_BOOK_PAGED_V2_SOLO_SLOT","FOREST_BOOK_PAGED_HOST_SLOT","FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT"].iter().all(|k|std::env::var_os(k).is_none()),
         "Paged slots require explicit new paged profile");
+    assert!(generation_v2||std::env::var_os("FOREST_BOOK_PAGED_V2_SOLO_SLOT").is_none(),"V2 private slot requires explicit curated generation");
     assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
         "V19 generator-inclusive HD network requires explicit typed selected planet size");
     let native_product::NativeWorldSource{terrain,mut layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
@@ -2196,7 +2223,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
             fieldbook_preferences=native_product::FieldbookPreferences::Product{files,fleet_bank};
             native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator,launch)
                 .expect("actual approved product role controller")
-        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground)
+        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground,generation_v2)
             .expect("invalid explicit fieldbook development setup")};
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
