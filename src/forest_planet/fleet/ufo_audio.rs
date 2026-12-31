@@ -45,12 +45,18 @@ struct Clip {
     // Original corresponding cabin take, sharing the SAME phase index and
     // loop period, not an independently started engine voice.
     cabin: Option<Arc<[f32]>>,
+    // Only canonical heat/contact Foley retains a predecoded variant bank.
+    // Cloned contact clips share its one atomic bag; engine/cabin/UFO originals
+    // have None and retain their existing sample clock.
+    variants: Option<PcmClip>,
 }
 
-fn load(path: &Path) -> Option<Clip> {
+fn load(path: &Path,variant_path:Option<&str>) -> Option<Clip> {
     let clip = std::fs::read(path)
         .map_err(|e| e.to_string())
-        .and_then(|bytes| PcmClip::from_wav(&bytes).map_err(str::to_string))
+        .and_then(|bytes| PcmClip::from_wav(&bytes).and_then(|clip|match variant_path{
+            Some(relative)=>clip.with_variants(relative),None=>Ok(clip),
+        }).map_err(str::to_string))
         .map_err(|e| {
             warn!(
                 "Fahrzeugton {} fehlt oder ist unlesbar: {e}",
@@ -58,11 +64,13 @@ fn load(path: &Path) -> Option<Clip> {
             )
         })
         .ok()?;
-    let stream = clip.decoder();
+    // Loading is not a voice start. Never consume a bag draw here, and keep
+    // all decoded storage alive until the seat bank is destroyed.
     Some(Clip {
-        step: stream.sample_rate().get() as f64 / RATE as f64,
-        samples: stream.collect(),
+        step: clip.sample_rate_hz() as f64 / RATE as f64,
+        samples: clip.original_arc(),
         cabin: None,
+        variants: variant_path.map(|_|clip),
     })
 }
 
@@ -72,7 +80,7 @@ fn load(path: &Path) -> Option<Clip> {
 const ENGINE_PAIR_FRAMES:usize=129_600;
 const ENGINE_PAIR_BYTES:u64=259_244;
 fn engine_pair(root:&Path,engine:&str,state:&str,original_cabin:bool)->Option<Clip>{
-    let mut outside=load(&root.join(format!("engines/{engine}_{state}_outside.wav")))?;
+    let mut outside=load(&root.join(format!("engines/{engine}_{state}_outside.wav")),None)?;
     if !original_cabin{return Some(outside);}
     let path=root.join(format!("engines/{engine}_{state}_cabin.wav"));
     // Preserve the deployed original outside clip and historical cockpit LP
@@ -85,7 +93,7 @@ fn engine_pair(root:&Path,engine:&str,state:&str,original_cabin:bool)->Option<Cl
         warn!("Originaler Aussenklang passt nicht zum Kabinenpaar: {engine}/{state}");
         return Some(outside);
     }
-    if let Some(cabin)=load(&path).filter(|c|c.step==outside.step&&c.samples.len()==outside.samples.len()){
+    if let Some(cabin)=load(&path,None).filter(|c|c.step==outside.step&&c.samples.len()==outside.samples.len()){
         outside.cabin=Some(cabin.samples);
     }else{
         warn!("Originaler Kabinenklang passt nicht zum Aussenloop: {}",path.display());
@@ -103,17 +111,17 @@ pub(in super::super) struct SeatSource {
 impl SeatSource {
     pub(super) fn load(root: &Path, original_cabin:bool) -> Self {
         let root = root.join("audio");
-        let contact = load(&root.join("tools/ice_hiss.wav"));
+        let contact = load(&root.join("tools/ice_hiss.wav"),Some("audio/tools/ice_hiss.wav"));
         let bank = std::array::from_fn(|i| {
             if i == super::UFO {
-                let read = |name| load(&root.join(format!("waldflotte/ufo_{name}.wav")));
+                let read = |name| load(&root.join(format!("waldflotte/ufo_{name}.wav")),None);
                 return [read("hover"), read("flight"), read("beam"), contact.clone()];
             }
             let engine=|name|engine_pair(&root,ENGINES[i],name,original_cabin);
             [
                 engine("idle"),
                 engine("load"),
-                DEVICES[i].and_then(|name| load(&root.join(format!("tools/{name}.wav")))),
+                DEVICES[i].and_then(|name|load(&root.join(format!("tools/{name}.wav")),Some(&format!("audio/tools/{name}.wav")))),
                 DEVICES[i].and(contact.clone()),
             ]
         });
@@ -146,6 +154,9 @@ struct Voice {
     at: f64,
     now: Layer,
     low: f32,
+    // None until the actual audible layer starts; an ongoing release tail
+    // still owns its selection, including if the desired gain reverses.
+    take: Option<usize>,
 }
 
 impl Voice {
@@ -155,10 +166,16 @@ impl Voice {
         if !audible && v.left + v.right < 0.00001 {
             *v = Layer::default();
             self.low = 0.;
+            self.take = None;
             return (0., 0.);
         }
         // Keep playing at the last speed while fading, never pitch down to DC.
         if audible {
+            if self.take.is_none(){
+                // First sample of a genuine audible start after the previous
+                // layer went fully idle. No draw for held loops/fade reversal.
+                self.take=clip.variants.as_ref().map(PcmClip::start_take);
+            }
             let cabin=if clip.cabin.is_some()&&goal.cabin>0.5{1.}else{0.};
             // The authored cabin file already contains the separate cabin
             // transfer/engine coloration. Do not double-filter it with the
@@ -176,7 +193,10 @@ impl Voice {
         }
         v.left += (goal.left - v.left) * slew;
         v.right += (goal.right - v.right) * slew;
-        let data = &clip.samples;
+        let data: &[f32] = match (self.take,clip.variants.as_ref()){
+            (Some(index),Some(bank))=>bank.samples_for_take(index),
+            _=>clip.samples.as_ref(),
+        };
         let i = self.at as usize;
         let next = if i + 1 == data.len() { 0 } else { i + 1 };
         let fraction=(self.at-i as f64) as f32;
@@ -337,7 +357,7 @@ mod tests {
         let clip = Clip {
             samples: Arc::from([1., 1., 1.]),
             step: 1.,
-            cabin:None,
+            cabin:None,variants:None,
         };
         let goal = Layer {
             left: 0.1,
@@ -366,7 +386,7 @@ mod tests {
     #[test]
     fn original_cabin_uses_same_playhead_and_bounded_transition() {
         let clip=Clip{samples:Arc::from([0.8,0.8,0.8,0.8]),step:1.,
-            cabin:Some(Arc::from([0.2,0.2,0.2,0.2]))};
+            cabin:Some(Arc::from([0.2,0.2,0.2,0.2])),variants:None};
         let outside=Layer{left:0.1,right:0.1,speed:1.,filter:1.,cabin:0.};
         let mut inside=outside;inside.cabin=1.;
         let mut voice=Voice::default();
@@ -380,10 +400,113 @@ mod tests {
         assert_eq!(voice.at,0.);assert_eq!(voice.now.cabin,0.375);
         // Missing pair, including all historical/device/UFO clips: use the
         // previous cockpit filter and unchanged original outside samples.
-        let old=Clip{samples:clip.samples.clone(),step:1.,cabin:None};
+        let old=Clip{samples:clip.samples.clone(),step:1.,cabin:None,variants:None};
         let mut fallback=Voice::default();inside.filter=0.25;
         fallback.next(&old,inside,0.5);
         assert_eq!(fallback.now.cabin,0.);assert_eq!(fallback.now.filter,0.25);
+    }
+    #[test]
+    fn actual_vehicle_foley_keeps_one_take_through_wrap_fade_and_reversal() {
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let goal=Layer{left:0.1,right:0.2,speed:1.,filter:1.,cabin:0.};
+        for path in ["audio/tools/ice_hiss.wav","audio/tools/grosser_flammenwerfer.wav","audio/tools/lava_gun.wav"] {
+            let clip=load(&root.join(path),Some(path)).unwrap();
+            let twin=clip.clone(); // real shared immutable contact bank semantics
+            let bank=clip.variants.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&clip.samples,&bank.original_arc()));
+            assert_eq!(clip.step,1.);
+            let mut voice=Voice::default();
+            let mut previous=None;
+            for _ in 0..2 {
+                let mut used=0u32;
+                for n in 0..4 {
+                    let source=if n%2==0{&clip}else{&twin};
+                    for _ in 0..32 {voice.next(source,Layer::default(),0.5);}
+                    assert!(voice.take.is_none());
+                    let at=voice.at;
+                    voice.next(source,goal,0.5);
+                    let take=voice.take.unwrap();
+                    assert_ne!(previous,Some(take),"adjacent repeated {path}");
+                    assert_eq!(used&(1<<take),0,"repeat within bag {path}");
+                    used|=1<<take;previous=Some(take);
+                    assert_eq!(bank.samples_for_take(take).len(),clip.samples.len());
+                    assert_eq!(voice.at,(at+1.)%clip.samples.len() as f64);
+                    for _ in 0..(clip.samples.len()+1) {voice.next(source,goal,0.5);}
+                    assert_eq!(voice.take,Some(take),"held loop redrew {path}");
+                    voice.next(source,Layer::default(),0.5);
+                    assert_eq!(voice.take,Some(take));
+                    voice.next(source,goal,0.5); // early reversal, not a new voice
+                    assert_eq!(voice.take,Some(take),"release reversal redrew {path}");
+                    let release_before=voice.at;
+                    for _ in 0..32 {voice.next(source,Layer::default(),0.5);}
+                    assert!(voice.take.is_none()&&voice.now.left+voice.now.right==0.);
+                    assert_ne!(voice.at,release_before,"release must retain old playback clock");
+                }
+                assert_eq!(used,15);
+            }
+        }
+    }
+    #[test]
+    fn shared_vehicle_contact_clone_and_normal_decoder_use_same_take_chooser() {
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let path="audio/tools/ice_hiss.wav";
+        let a=load(&root.join(path),Some(path)).unwrap();let b=a.clone();
+        let goal=Layer{left:0.1,right:0.2,speed:1.,filter:1.,cabin:0.};
+        let mut one=Voice::default();let mut two=Voice::default();
+        one.next(&a,goal,0.5);two.next(&b,goal,0.5);
+        assert_ne!(one.take,two.take);
+        let bank=a.variants.as_ref().unwrap();
+        let c=bank.clone().decoder().collect::<Vec<_>>();
+        let third=(0..4).find(|&i|bank.samples_for_take(i)==c.as_slice()).unwrap();
+        let fourth=bank.start_take();
+        let mask=(1<<one.take.unwrap())|(1<<two.take.unwrap())|(1<<third)|(1<<fourth);
+        assert_eq!(mask,15);
+        assert_ne!(bank.start_take(),fourth,"bag boundary repeated last take");
+        // Non-variant signals stay exactly on original PCM and no take state.
+        let fixed=load(&root.join(path),None).unwrap();let mut original=Voice::default();
+        original.next(&fixed,goal,0.5);assert!(original.take.is_none()&&fixed.variants.is_none());
+        assert_eq!(fixed.samples.as_ref(),bank.samples_for_take(0));
+    }
+    #[test]
+    fn actual_seat_source_routes_variants_only_to_ordinary_heat_and_contact_lanes() {
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let seat=SeatSource::load(&root,true);
+        for (i,lanes) in seat.bank.iter().enumerate(){
+            for (lane,clip) in lanes.iter().enumerate(){
+                let expected=(i==2||i==3)&&lane>=2||i==super::super::UFO&&lane==3;
+                if expected {assert!(clip.as_ref().is_some_and(|c|c.variants.is_some()),"{i}/{lane}");}
+                else {assert!(clip.as_ref().is_none_or(|c|c.variants.is_none()),"{i}/{lane}");}
+            }
+        }
+        assert!(seat.bank[0][0].as_ref().is_some_and(|c|c.cabin.is_some()));
+        assert!(seat.bank[super::super::UFO][0].as_ref().is_some_and(|c|c.cabin.is_none()));
+        let mut target=Target::default();
+        let goal=Layer{left:0.1,right:0.2,speed:1.,filter:1.,cabin:0.};
+        target[2][2]=goal;target[2][3]=goal;target[3][3]=goal;
+        *seat.target.lock().unwrap()=target;
+        let mut stream=seat.decoder();
+        // Stereo next() executes real frame logic, also using the existing
+        // current block target snapshot. Distinct shared contact starts.
+        for _ in 0..BLOCK*4 {assert!(stream.next().unwrap().is_finite());}
+        let device=stream.voices[2][2].take.unwrap();
+        let a=stream.voices[2][3].take.unwrap();let b=stream.voices[3][3].take.unwrap();
+        assert_ne!(a,b);
+        for _ in 0..BLOCK*8 {stream.next();}
+        assert_eq!((stream.voices[2][2].take,stream.voices[2][3].take,stream.voices[3][3].take),(Some(device),Some(a),Some(b)));
+        // Early block-level reversal still belongs to the same audible start.
+        *seat.target.lock().unwrap()=Target::default();
+        for _ in 0..BLOCK*2 {stream.next();}
+        *seat.target.lock().unwrap()=target;
+        for _ in 0..BLOCK*4 {stream.next();}
+        assert_eq!((stream.voices[2][2].take,stream.voices[2][3].take,stream.voices[3][3].take),(Some(device),Some(a),Some(b)));
+        *seat.target.lock().unwrap()=Target::default();
+        for _ in 0..48_000 {stream.next();}
+        assert!(stream.voices[2][2].take.is_none()&&stream.voices[2][3].take.is_none()&&stream.voices[3][3].take.is_none());
+        *seat.target.lock().unwrap()=target;
+        for _ in 0..BLOCK*4 {stream.next();}
+        assert_ne!(stream.voices[2][2].take,Some(device));
+        let next_a=stream.voices[2][3].take.unwrap();let next_b=stream.voices[3][3].take.unwrap();
+        assert_eq!((1<<a)|(1<<b)|(1<<next_a)|(1<<next_b),15);
     }
     #[test]
     fn transport_has_no_device_or_contact_clip() {

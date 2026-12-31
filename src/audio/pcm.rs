@@ -111,6 +111,17 @@ impl PcmClip {
     pub(super) fn sample_rate_hz(&self) -> u32 {
         self.rate.get()
     }
+    /// Full original PCM handle for the existing streaming seat mixer. This
+    /// is an Arc clone on the loader, not a decoder start or copied samples.
+    pub(crate) fn original_arc(&self) -> Arc<[f32]> {self.data.clone()}
+    /// Choose one take exactly once at a genuine layer start, using the same
+    /// atomic shuffled bag as the ordinary decoder. No allocation or I/O.
+    pub(crate) fn start_take(&self) -> usize {self.takes.as_ref().map_or(0,|bank|bank.select_index())}
+    /// Read immutable PCM for an already selected take. No redraw or Arc
+    /// refcount traffic on the per-sample seat callback.
+    pub(crate) fn samples_for_take(&self,index:usize)->&[f32] {
+        self.takes.as_ref().and_then(|bank|bank.samples(index)).unwrap_or(&self.data).as_ref()
+    }
     /// A cheap rotated full-length PCM view. Bevy's normal LOOP repeats
     /// the entire decoder sequence, offset -> end -> zero -> offset.
     /// No seek of a running voice or loop of only the remaining tail.
