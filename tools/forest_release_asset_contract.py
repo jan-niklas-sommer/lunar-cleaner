@@ -30,7 +30,7 @@ from forest_fieldbook_assets import (
 from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUDIO, FONTS
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
 from forest_weather_assets import WEATHER_ASSETS
-from forest_brand_assets import (BRAND_ROOT, BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE,
+from forest_brand_assets import (BRAND_ROOT, BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE, BRAND_FONT_LICENSES,
     load_brand_manifest, check_brand_manifest, check_brand_namespace)
 from forest_generator_assets import (GENERATOR_CONTRACT, GENERATOR_ASSETS, GENERATOR_MODEL_SOURCE,
     GENERATOR_MODEL_COMMIT, GENERATOR_TERMS_COMMIT, check_generator_manifest,
@@ -311,6 +311,10 @@ def current_notice_paths(tree):
     if BRAND_MANIFEST in tree:
         require({BRAND_NOTICE, BRAND_ART_NOTICE} <= tree.keys(), "Branding source notice closure missing")
         notices.update({BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE})
+        for font, notice in BRAND_FONT_LICENSES.items():
+            if font in tree:
+                require(notice in tree, f"Original branded font notice missing: {notice}")
+                notices.add(notice)
     if DESERT_RUNTIME_SOURCES & tree.keys() or DESERT_NOTICES & tree.keys():
         require(DESERT_RUNTIME_SOURCES <= tree.keys() and DESERT_NOTICES <= tree.keys(),
                 "Incomplete original desert asset/notice source closure")

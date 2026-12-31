@@ -36,6 +36,16 @@ BRAND_CATALOG_PORTRAITS = frozenset(
     )
 )
 
+# Additional ALW display fonts and cursor images are explicit, not broad
+# directory patterns. Historical manifests remain valid without these assets.
+BRAND_FONT_LICENSES = {
+    "assets/fonts/Fraunces-Bold.ttf": "assets/fonts/Fraunces-License.txt",
+    "assets/fonts/Nunito-Bold.ttf": "assets/fonts/Nunito-License.txt",
+}
+BRAND_CURSOR_PATHS = frozenset(
+    f"assets/ui/alw/cursor/flame-{size}.png" for size in (32, 48, 64)
+)
+
 
 def unique_object(items):
     out = {}
@@ -64,12 +74,15 @@ def load_brand_manifest(inventory, read_source):
     if not isinstance(rows, dict) or not 1 <= len(rows) <= 1024:
         raise ValueError("Invalid branded runtime file count")
     for path, row in rows.items():
-        if (not PATH.fullmatch(path) and path not in BRAND_CATALOG_PORTRAITS) or not isinstance(row, dict) or set(row) != {"git_blob", "sha256", "bytes"}:
+        if (not PATH.fullmatch(path) and path not in BRAND_CATALOG_PORTRAITS and path not in BRAND_FONT_LICENSES and path not in BRAND_CURSOR_PATHS) or not isinstance(row, dict) or set(row) != {"git_blob", "sha256", "bytes"}:
             raise ValueError(f"Unsafe or invalid branded runtime record: {path}")
         if (not re.fullmatch(r"[0-9a-f]{40}", str(row["git_blob"])) or inventory.get(path) != row["git_blob"]
                 or not re.fullmatch(r"[0-9a-f]{64}", str(row["sha256"])) or type(row["bytes"]) is not int
                 or not 0 < row["bytes"] <= 16 * 1024 * 1024):
             raise ValueError(f"Missing or altered branded runtime source: {path}")
+    for font, notice in BRAND_FONT_LICENSES.items():
+        if font in rows and notice not in inventory:
+            raise ValueError(f"Missing original branded font notice: {notice}")
     logo = rows.get(RUNTIME_LOGO)
     if (logo is None or logo["git_blob"] != inventory[APPROVED_LOGO] or logo["sha256"] != LOGO_SHA256
             or logo["bytes"] != LOGO_BYTES):
@@ -78,8 +91,9 @@ def load_brand_manifest(inventory, read_source):
 
 
 def verify_brand_bytes(path, data, row):
-    if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) != row["bytes"] or hashlib.sha256(data).hexdigest() != row["sha256"]:
-        raise ValueError(f"Branded runtime image bytes differ from selected manifest: {path}")
+    signature = b"\x00\x01\x00\x00" if path in BRAND_FONT_LICENSES else b"\x89PNG\r\n\x1a\n"
+    if not data.startswith(signature) or len(data) != row["bytes"] or hashlib.sha256(data).hexdigest() != row["sha256"]:
+        raise ValueError(f"Branded runtime asset bytes differ from selected manifest: {path}")
 
 
 def check_brand_manifest(report, rows, digest):
