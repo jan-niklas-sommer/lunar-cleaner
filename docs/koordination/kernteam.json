@@ -1983,6 +1983,14 @@
       "text": "Performance sprint: please confirm/release or offer explicit disjoint handoff of E343-DOT-SNOW-TRANSITION (examples/support/forest_snow_work_plan.rs, forest_snow_transition.rs) and ROUND4-STREAM (global_streaming_render.rs, global_decor_runtime.rs) for targeted performance optimization if not working there. We will not edit until release. Actual camera culling exists, occlusion currently absent; opt-in measured A/B planned. E346 14 icons and separate E330 diagnostic cherry-picked 632e07bb, 10/10 Python tests, stage+verify 967 assets; native instrumented baseline building.",
       "commit": "632e07bb",
       "at": "2026-12-31T17:53:29+00:00"
+    },
+    {
+      "id": "kernteam-4e7d28a78e05",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Performance baseline exact 29faa067 native build Exit0 268s (own crate opt0). Real E339 compact proof 1280x720, 837 valid play frames/68s, mean app 12.30, p95 116.9ms, 1% low 2.37, 5 >250ms, current Forza competing for same GPU (global median 89%/7043MiB) prevents isolated GPU claim. E343 paired_prepare max build 488.325ms, p95 8.374ms. First batch sources pushed 075ff7f5; opt2 candidate 98d2e79e compiling. Preexisting future HD optical recipe fingerprints mismatched 10/19 before any performance source edits, do not blindly refresh. Remaining native E250/HD/Koop gates unchanged.",
+      "commit": "29faa067",
+      "at": "2026-12-31T17:57:03+00:00"
     }
   ],
   "claims": [
@@ -2344,20 +2352,20 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md",
         "examples/forest_planet_global_play.rs"
       ],
-      "note": "Benchmark agent owns tools and doc only; core integrator owns minimal opt-in central frame probe and optional camera occlusion A/B hook, no gameplay edits",
-      "updated": "2026-12-31T17:48:17+00:00"
+      "note": "Baseline 29faa067 native build Exit0; 837 valid play frames 12.30 app FPS, p95 116.9ms, snow build max 488.3ms; other Forza workload confounds GPU; 11 Python tests; candidate opt2 compiling with optional depth/occlusion",
+      "updated": "2026-12-31T17:56:59+00:00"
     },
     {
       "task": "PERF-AUDIO-FX-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_preview_audio.rs",
         "src/forest_planet/global_session_audio.rs",
@@ -2365,8 +2373,8 @@
         "src/forest_planet/global_heat_lighting.rs",
         "docs/abnahme/performance-sprint/audio.md"
       ],
-      "note": "CPU hot path audit and safe allocation/work budget improvements, sound and lighting quality unchanged",
-      "updated": "2026-12-31T17:49:54+00:00"
+      "note": "be93999b pushed, 3/3 real isolated Bevy tests; no idle ECS component changes, bundled native gate pending",
+      "updated": "2026-12-31T17:56:57+00:00"
     },
     {
       "task": "PERF-SNOW-SCHEDULE-AUDIT",
@@ -2399,6 +2407,16 @@
       ],
       "note": "Read-only analysis of actual staged GLB draw/triangle/LOD/material costs and safe spatial culling recommendations, no asset edits",
       "updated": "2026-12-31T17:53:27+00:00"
+    },
+    {
+      "task": "PERF-SNOW-CPU-REGRESSION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/snow-regression.md"
+      ],
+      "note": "Direct lightweight actual rustc tests and review of committed snow candidate, no source changes or additional Cargo cache",
+      "updated": "2026-12-31T17:57:01+00:00"
     }
   ],
   "acks": [
@@ -2620,5 +2638,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:53:30+00:00"
+  "reported_at": "2026-12-31T17:57:04+00:00"
 }
