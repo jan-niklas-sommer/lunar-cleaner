@@ -461,6 +461,21 @@
       "sha256": "4d90212720ee6eba8a1ab4de49c1ddcae52abcc19486595750d32cfa7427152e",
       "bytes": 11249
     },
+    "assets/ui/alw/icons/raster/sturmfeuerzeug-192.png": {
+      "git_blob": "51be3a9c5826cd395343b6f974e328c3c991ea3e",
+      "sha256": "baf2a9397b86e76a3d8649495d8e98532c53df14eef80d509f11cfc26bcf3ab1",
+      "bytes": 32435
+    },
+    "assets/ui/alw/icons/raster/sturmfeuerzeug-64.png": {
+      "git_blob": "b41563cea9252c6c9b0436eb7e0b973881576bcc",
+      "sha256": "c69a0a47774d21ae65fcae94b8a1de80deebe2b99b0cb84fef2d6acb0ef7031a",
+      "bytes": 5140
+    },
+    "assets/ui/alw/icons/raster/sturmfeuerzeug-96.png": {
+      "git_blob": "f3fd36533423443c28dd81f075c2101da2a3ea35",
+      "sha256": "65499711f8734ac7f261bdc910655b4d58c41d38e61c05f9a6a61e3e33216bd4",
+      "bytes": 9913
+    },
     "assets/ui/alw/map_settings/atlas-chart.png": {
       "git_blob": "6cad9e2aba5a500327858a1d9fdc2f438db444de",
       "sha256": "c4cf1880b7f08c2ed2b093c4f86fa84ddcc681ef87aac3555ac8e92a00bf5028",
