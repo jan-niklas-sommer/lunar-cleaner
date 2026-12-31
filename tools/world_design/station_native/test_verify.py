@@ -35,7 +35,7 @@ def example():
     add("vehicle_enter", tier=4, position=[1.1,0,0], original_model_ready=True,
         source_fnv64="d"*16, source_path="models/waldflotte/"+MODEL[4]+"_lod0.glb")
     add("vehicle_exit", tier=4, foot_ready=True)
-    add("save", stage=2, owned=list(FLEET), slot=str(slot), checkpoint_sha256=digest)
+    add("save", stage=2, owned=list(FLEET), slot=str(slot), checkpoint_sha256=digest, balance_cents=balance)
     add("released", role="Solo", base_ready=True, stage=2, resume=True,
         balance_cents=balance, owned=list(FLEET), seat=None, checkpoint_sha256=digest)
     live(1)
