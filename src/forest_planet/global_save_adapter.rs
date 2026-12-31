@@ -255,9 +255,10 @@ fn legacy_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
 // complete source digests before recovering the exact pre-extension bytes.
 const V1_TERRAIN_BEFORE_DIGEST:[u8;32]=[0x7a,0x8d,0xf1,0x64,0x13,0x94,0xa7,0x13,0x69,0xbf,0xe6,0xff,0xd7,0x5d,0x53,0x49,0xc4,0x1d,0x57,0x6a,0x51,0x4a,0x51,0x24,0x3b,0xda,0x8b,0x68,0x40,0x5d,0x13,0x97];
 const V2_TERRAIN_GUARD_DIGEST:[u8;32]=[0x76,0xde,0x15,0x0a,0x0f,0x21,0x0e,0x3d,0x47,0xa0,0xe8,0xf5,0xae,0xc4,0x67,0x06,0xb8,0xe4,0xe5,0x1b,0x63,0xe1,0x14,0xe5,0x31,0xaa,0x72,0xe0,0x87,0x0a,0x32,0xe3];
+const TERRAIN_WATER_QUERY_DIGEST:[u8;32]=[0x36,0xc2,0x87,0x3b,0x87,0x99,0x12,0x6f,0x37,0xd6,0x2b,0xf5,0x7b,0x1a,0x7b,0xa6,0xf0,0xa0,0x0f,0x2d,0x3c,0x27,0x78,0x77,0x21,0x91,0xb3,0x4e,0xd5,0x92,0x42,0x59];
 const V1_TERRAIN_GUARD:&str="if recipe.version != 1 || recipe.biome_version != biome::BIOME_RECIPE_VERSION";
 const V2_TERRAIN_GUARD:&str="if !matches!(recipe.version, 1 | 2) || recipe.biome_version != biome::BIOME_RECIPE_VERSION";
-fn selected_v1_terrain_bytes(source:&[u8])->Cow<'_,[u8]>{
+fn selected_v1_terrain_guard_bytes(source:&[u8])->Cow<'_,[u8]>{
     let name=b"selected-terrain-relief";
     if isolated_source_recipe_digest(name,source)!=V2_TERRAIN_GUARD_DIGEST{return Cow::Borrowed(source);}
     let Ok(text)=std::str::from_utf8(source)else{return Cow::Borrowed(source);};
@@ -266,6 +267,18 @@ fn selected_v1_terrain_bytes(source:&[u8])->Cow<'_,[u8]>{
     let old=normalized.replacen(V2_TERRAIN_GUARD,V1_TERRAIN_GUARD,1);
     if isolated_source_recipe_digest(name,old.as_bytes())!=V1_TERRAIN_BEFORE_DIGEST{return Cow::Borrowed(source);}
     Cow::Owned(old.into_bytes())
+}
+fn selected_v1_terrain_bytes(source:&[u8])->Cow<'_,[u8]>{
+    // Only the exact additive water-only shortcut may project back through
+    // the previously audited V2 guard. Any other source is hashed in full.
+    match exact_extension_projection(source,b"selected-terrain-relief",TERRAIN_WATER_QUERY_DIGEST,V2_TERRAIN_GUARD_DIGEST,
+        "// TERRAIN_WATER_QUERY_BEGIN\n","// TERRAIN_WATER_QUERY_END\n",1){
+        Cow::Borrowed(_)=>selected_v1_terrain_guard_bytes(source),
+        Cow::Owned(previous)=>match selected_v1_terrain_guard_bytes(&previous){
+            Cow::Owned(historical)=>Cow::Owned(historical),
+            Cow::Borrowed(_)=>Cow::Borrowed(source),
+        },
+    }
 }
 fn compiled_selected_v1_terrain_recipe()->&'static [u8]{
     static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
@@ -364,12 +377,21 @@ mod layout_recipe_tests {
     fn exact_curated_marker_guard_preserves_selected_v1_terrain_bytes_only(){
         let source=include_bytes!("terrain.rs");
         let name=b"selected-terrain-relief";
-        assert_eq!(isolated_source_recipe_digest(name,source),V2_TERRAIN_GUARD_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,source),TERRAIN_WATER_QUERY_DIGEST);
+        assert_ne!(isolated_source_recipe_digest(name,source),V2_TERRAIN_GUARD_DIGEST);
+        let prior=exact_extension_projection(source,name,TERRAIN_WATER_QUERY_DIGEST,V2_TERRAIN_GUARD_DIGEST,
+            "// TERRAIN_WATER_QUERY_BEGIN\n","// TERRAIN_WATER_QUERY_END\n",1);
+        assert_eq!(isolated_source_recipe_digest(name,&prior),V2_TERRAIN_GUARD_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_terrain_bytes(&prior)),V1_TERRAIN_BEFORE_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_terrain_bytes(source)),V1_TERRAIN_BEFORE_DIGEST);
         let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_terrain_bytes(crlf.as_bytes())),V1_TERRAIN_BEFORE_DIGEST);
         let mut changed=source.to_vec();changed.extend_from_slice(b"\n// any other terrain change remains hashed\n");
         assert_eq!(selected_v1_terrain_bytes(&changed).as_ref(),changed.as_slice());
+        let changed_inside=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replacen("// TERRAIN_WATER_QUERY_BEGIN\n",
+            "// TERRAIN_WATER_QUERY_BEGIN\n// unreviewed shortcut change\n",1);
+        assert_ne!(isolated_source_recipe_digest(name,changed_inside.as_bytes()),TERRAIN_WATER_QUERY_DIGEST);
+        assert_eq!(selected_v1_terrain_bytes(changed_inside.as_bytes()).as_ref(),changed_inside.as_bytes());
     }
     #[test]
     fn exact_selected_arch_patch_preserves_old_support_recipe_only(){
