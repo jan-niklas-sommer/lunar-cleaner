@@ -2398,24 +2398,24 @@
     },
     {
       "task": "PERF-SNOW-CPU-REGRESSION",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/performance-sprint/snow-regression.md"
       ],
-      "note": "Direct lightweight actual rustc tests and review of committed snow candidate, no source changes or additional Cargo cache",
-      "updated": "2026-12-31T17:57:01+00:00"
+      "note": "8d4fe556 pushed real 19/19 exact tests, baseline 7069->5117 triangles (-27.61%), identical true area and seams",
+      "updated": "2026-12-31T18:03:33+00:00"
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Benchmark agent reviews actual baseline metrics and prepares like-for-like per-stage baseline report; no native run; central opt2 build underway",
-      "updated": "2026-12-31T17:59:38+00:00"
+      "note": "48ae5a85 pushed exact baseline correlation (Hauch per-frame stalls 485/634ms, CPU snow build 333/488ms), candidate underway",
+      "updated": "2026-12-31T18:03:35+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2465,6 +2465,17 @@
       ],
       "note": "Measure/document shadow and quality settings, avoid needless per-frame light state/update churn, no default quality downgrade",
       "updated": "2026-12-31T17:59:36+00:00"
+    },
+    {
+      "task": "PERF-FLEET-COMPACT-ART",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art.rs",
+        "docs/abnahme/performance-sprint/compact-fleet-art.md"
+      ],
+      "note": "Actual Compact/legacy fleet renderer no-op transforms and dormant glow/LightSheet culling; preserve visual quality, no asset changes",
+      "updated": "2026-12-31T18:03:37+00:00"
     }
   ],
   "acks": [
@@ -2686,5 +2697,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:59:39+00:00"
+  "reported_at": "2026-12-31T18:03:39+00:00"
 }
