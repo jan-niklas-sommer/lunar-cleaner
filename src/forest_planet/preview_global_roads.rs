@@ -292,7 +292,7 @@ impl Builder<'_> {
                 + self.out.directions[t[1] as usize]
                 + self.out.directions[t[2] as usize])
                 .normalize();
-            if self.terrain.sample(center)?.water != WaterKind::Dry {
+            if self.terrain.water_kind(center)? != WaterKind::Dry {
                 self.out.rejected_wet_triangles += 1;
                 continue;
             }
@@ -461,6 +461,84 @@ mod tests {
                     expected.edge.to_bits()
                 );
             }
+        }
+    }
+    #[test]
+    fn triangle_center_water_rejects_despite_three_actual_dry_corners() {
+        // Construct an isolated real-terrain triangle around a natural local
+        // low spot. This is intentionally not a new permitted road/route; it
+        // exercises the interior guard that a coarse route proof can miss.
+        let radius = 2000.;
+        let initial = ForestTerrain::new(42, radius).unwrap();
+        let g = [(-40, -24), (40, -24), (0, 48)];
+        let (basis, corners, center, center_h, corner_h) = (0..4096)
+            .find_map(|i| {
+                let y = 1. - 2. * (i as f64 + 0.5) / 4096.;
+                let angle = i as f64 * 2.399_963_229_728_653;
+                let r = (1. - y * y).sqrt();
+                let basis =
+                    PatchBasis::new(DVec3::new(r * angle.cos(), y, r * angle.sin()), radius)?;
+                let corners = g.map(|p| basis.direction(xy(p)).unwrap());
+                let center = (corners[0] + corners[1] + corners[2]).normalize();
+                let center_h = initial.sample(center)?.elevation_m;
+                let corner_h = corners
+                    .iter()
+                    .map(|&q| initial.sample(q).unwrap().elevation_m)
+                    .min_by(f64::total_cmp)?;
+                (corner_h > center_h + 0.05).then_some((basis, corners, center, center_h, corner_h))
+            })
+            .expect("real center lower than all three corners");
+        let middle = (center_h + corner_h) * 0.5;
+        for (lake, wetland, expected) in [
+            (middle, 0., WaterKind::Lake),
+            (center_h - 1., middle - (center_h - 1.), WaterKind::Wetland),
+            (center_h - 1., 0., WaterKind::Dry),
+        ] {
+            let mut settings = initial.settings();
+            settings.lake_level_m = lake;
+            settings.wetland_height_m = wetland;
+            settings.wetland_min_moisture = 0.;
+            let terrain = ForestTerrain::with_settings(42, radius, settings).unwrap();
+            assert_eq!(terrain.sample(center).unwrap().water, expected);
+            let mut builder = Builder {
+                terrain: &terrain,
+                basis,
+                routes: Vec::new(),
+                samples: BTreeMap::new(),
+                vertices: BTreeMap::new(),
+                out: RoadGeometry::default(),
+            };
+            for (i, (&key, &q)) in g.iter().zip(&corners).enumerate() {
+                let original = terrain.sample(q).unwrap();
+                assert_eq!(original.water, WaterKind::Dry);
+                builder.samples.insert(
+                    key,
+                    RoadPoint {
+                        edge: -1.,
+                        u: 0.5,
+                        v: 0.,
+                    },
+                );
+                builder
+                    .vertices
+                    .insert(VertexKey::Corner(key), Some(i as u32));
+                builder
+                    .out
+                    .positions
+                    .push(original.ground_position() + original.normal * ROAD_BIAS_M);
+                builder.out.normals.push(original.normal);
+                builder.out.directions.push(q);
+                builder.out.uv.push([0.5, 0.]);
+            }
+            builder.triangle(g).unwrap();
+            assert_eq!(
+                builder.out.rejected_wet_triangles,
+                usize::from(expected != WaterKind::Dry)
+            );
+            assert_eq!(
+                builder.out.indices.len(),
+                if expected == WaterKind::Dry { 3 } else { 0 }
+            );
         }
     }
     fn test_patch(
