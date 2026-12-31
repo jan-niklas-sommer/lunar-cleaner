@@ -4,7 +4,10 @@
 use crate::global_decor_stream::{DecorAnchor, DecorDelta, DecorId, DecorLod, DecorResident};
 use crate::layout::{RoadSegment, VegetationAnchor, VegetationKind};
 use crate::preview_streaming_mesh::LocalFrame;
-use crate::preview_world_support::{DoorOpening, WorldSupport};
+use crate::preview_world_support::{DoorOpening, WorldSupport, VillageDetailInput};
+use crate::preview_world_placements::VillageLayoutV2;
+use crate::layout::{VillageId,ForestLayout};
+use crate::global_decor_stream::GlobalDecorStream;
 use crate::terrain::ForestTerrain;
 use bevy::{
     math::{DQuat, DVec3, Mat3},
@@ -346,7 +349,26 @@ struct Record {
     pending: Option<ScenePair>,
     road: Option<Entity>,
     doors: Vec<DoorOpening>,
-    requested: DecorResident,
+    requested: RenderRequest,
+}
+/// True optional detail record; not a fabricated cabin or DecorAnchor.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct VillageDetailRenderPart{
+    pub support:VillageDetailInput,
+    pub stem:&'static str,
+    /// Parent anchor direction shared by both fence parts.
+    pub lod_direction:DVec3,
+}
+#[derive(Clone,Debug)]
+enum RenderRequest{
+    Ordinary(DecorResident),
+    Detail{part:VillageDetailRenderPart,lod:DecorLod},
+}
+impl RenderRequest{
+    fn id(&self)->DecorId{match self{Self::Ordinary(r)=>r.id(),Self::Detail{part,..}=>DecorId::Building(part.support.id)}}
+    fn lod(&self)->DecorLod{match self{Self::Ordinary(r)=>r.lod,Self::Detail{lod,..}=>*lod}}
+    fn ordinary(&self)->Option<&DecorResident>{match self{Self::Ordinary(r)=>Some(r),_=>None}}
+    fn detail(&self)->Option<VillageDetailRenderPart>{match self{Self::Detail{part,..}=>Some(*part),_=>None}}
 }
 #[derive(Resource, Default)]
 pub struct GlobalDecorRender {
@@ -354,6 +376,8 @@ pub struct GlobalDecorRender {
     // Only hidden replacements require readiness polling. Preserve DecorId
     // ordering and keep active render visibility entirely Bevy-owned.
     pending_ids: BTreeSet<DecorId>,
+    // Membership index only; records remain the single root/pose/LOD owner.
+    detail_ids:BTreeMap<VillageId,BTreeSet<DecorId>>,
     visible_roots: usize,
     frame: Option<LocalFrame>,
 }
@@ -576,11 +600,11 @@ impl GlobalDecorRender {
         let r = self.records.get(&id)?;
         Some(DecorPresence {
             root: r.root,
-            requested: r.requested.lod,
+            requested: r.requested.lod(),
             visible: r
                 .active
                 .map(|p| p.lod)
-                .or_else(|| r.road.map(|_| r.requested.lod)),
+                .or_else(|| r.road.map(|_| r.requested.lod())),
             active_main: r.active.map(|p| p.main),
             active_frost: r.active.and_then(|p| p.frost),
             pending_main: r.pending.map(|p| p.main),
@@ -603,6 +627,7 @@ impl GlobalDecorRender {
             despawn(world, r.root);
         }
         self.pending_ids.clear();
+        self.detail_ids.clear();
         self.visible_roots = 0;
         self.frame = None;
     }
@@ -674,7 +699,7 @@ impl GlobalDecorRender {
         // Preflight delta and all immutable poses before touching resident roots.
         let mut seen = BTreeSet::new();
         for id in &delta.removed {
-            if !seen.insert(*id) || !self.records.contains_key(id) {
+            if !seen.insert(*id) || self.records.get(id).is_none_or(|r|r.requested.detail().is_some()) {
                 return Err("invalid decor removal".into());
             }
         }
@@ -688,7 +713,7 @@ impl GlobalDecorRender {
                 || self
                     .records
                     .get(&p.id())
-                    .is_none_or(|r| r.requested.anchor != p.anchor || r.requested.lod == p.lod)
+                    .is_none_or(|r| r.requested.ordinary().is_none_or(|old|old.anchor != p.anchor || old.lod == p.lod))
             {
                 return Err("invalid decor LOD change".into());
             }
@@ -703,6 +728,15 @@ impl GlobalDecorRender {
             .iter()
             .map(|p| Plan::new(world, p, support, terrain, step, road, false))
             .collect::<Result<Vec<_>, _>>()?;
+        // A village unload removes its complete optional paired detail roster
+        // in this same exclusive renderer transaction. Caller removes the
+        // existing WorldSupport group in the same tick.
+        for village in &delta.unloaded_villages{
+            if let Some(ids)=self.detail_ids.remove(village){for id in ids{
+                let removed=self.records.remove(&id).expect("detail membership index");self.pending_ids.remove(&id);
+                self.visible_roots-=usize::from(removed.active.is_some());despawn(world,removed.root);
+            }}
+        }
         for id in &delta.removed {
             let removed = self.records.remove(id).unwrap();
             self.pending_ids.remove(id);
@@ -749,7 +783,7 @@ impl GlobalDecorRender {
                 pending: None,
                 road: None,
                 doors: p.doors,
-                requested: p.resident,
+                requested: RenderRequest::Ordinary(p.resident),
             };
             for (g, visual) in p.steps {
                 world.spawn((
@@ -763,7 +797,7 @@ impl GlobalDecorRender {
                 ));
             }
             if let Some(paths) = p.paths {
-                r.pending = Some(stage_pair(world, &r, paths, r.requested.lod, load));
+                r.pending = Some(stage_pair(world, &r, paths, r.requested.lod(), load));
                 self.pending_ids.insert(id);
             }
             if let Some(v) = p.road {
@@ -771,7 +805,7 @@ impl GlobalDecorRender {
                 self.visible_roots += 1;
                 world
                     .entity_mut(root)
-                    .insert(DecorCurrentLod(r.requested.lod));
+                    .insert(DecorCurrentLod(r.requested.lod()));
             }
             self.records.insert(id, r);
         }
@@ -779,7 +813,7 @@ impl GlobalDecorRender {
             let id = p.resident.id();
             let r = self.records.get_mut(&id).unwrap();
             let lod = p.resident.lod;
-            r.requested = p.resident;
+            r.requested = RenderRequest::Ordinary(p.resident);
             world.entity_mut(r.root).insert(DecorRequestedLod(lod));
             if let Some(paths) = p.paths {
                 if let Some(old) = r.pending.take() {
@@ -805,6 +839,134 @@ impl GlobalDecorRender {
         }
         self.rebase(world, frame);
         Ok(())
+    }
+    /// One existing resident group, from the approved V2 detail plan only.
+    /// All changed paired source paths must be verified by the native asset
+    /// owner during preflight; a missing source cannot create a hidden root.
+    /// The physical support tokens are staged but not published until every
+    /// actual paired scene and canonical frost binding is ready below.
+    pub(crate) fn stage_v2_details(
+        &mut self,world:&mut World,stream:&GlobalDecorStream,village:VillageId,
+        parts:&[VillageDetailRenderPart],frame:LocalFrame,
+        mut verify_pair:impl FnMut(&VillageDetailRenderPart,DecorLod,&str,&str)->Result<(),String>,
+    )->Result<(),String>{
+        if parts.len()>10||stream.village(village).is_none(){return Err("missing or oversized resident V2 detail group".into());}
+        let existing=self.detail_ids.get(&village).into_iter().flatten().map(|id|
+            self.records.get(id).expect("detail membership index").requested.detail().expect("detail record").support.id
+        ).collect::<BTreeSet<_>>();
+        let mut ids=BTreeSet::new();
+        let mut plans=Vec::new();
+        for part in parts{
+            let id=part.support.id;
+            let f=part.support.frame;
+            // Stable V2 role/asset contract, not arbitrary paths.
+            let expected=match id.slot{
+              128=>"villages/details/brunnen",129|130=>"villages/details/bank",131=>"villages/details/wegweiser",
+              132=>"villages/details/hochbeet",133=>"villages/details/laternenmast",134=>"villages/details/holzlager",
+              135=>"villages/details/briefkasten",136=>"villages/details/zaun",137=>"villages/details/zaun_pfosten",
+              _=>return Err("invalid V2 detail slot".into()),
+            };
+            if id.village!=village||part.stem!=expected||!ids.insert(id)||!f.origin.is_finite()||
+                !f.up.is_finite()||!f.right.is_finite()||!f.back.is_finite()||
+                (f.up.length_squared()-1.).abs()>1e-8||(f.right.length_squared()-1.).abs()>1e-8||
+                (f.back.length_squared()-1.).abs()>1e-8||f.up.cross(f.back).distance(f.right)>1e-8{
+                return Err("invalid native V2 detail source or pose".into());
+            }
+            let key=DecorId::Building(id);
+            let current=self.records.get(&key);
+            if current.is_some_and(|r|r.requested.detail()!=Some(*part)){return Err("immutable V2 detail identity changed".into());}
+            let lod=stream.v2_detail_lod(id,part.lod_direction,current.map(|r|r.requested.lod())).ok_or("foreign V2 detail residency")?;
+            if current.is_some_and(|r|r.requested.lod()==lod){continue;}
+            let (base,frost)=building_paths(part.stem,lod);
+            // Do not call asset loading before the entire group verifies.
+            verify_pair(part,lod,&base,&frost)?;
+            plans.push((*part,lod,base,frost));
+        }
+        let parent=parts.iter().find(|p|p.support.id.slot==136);
+        let post=parts.iter().find(|p|p.support.id.slot==137);
+        match(parent,post){
+            (None,None)=>{},
+            (Some(p),Some(q)) if p.lod_direction==q.lod_direction&&
+                q.support.frame.right==p.support.frame.right&&q.support.frame.up==p.support.frame.up&&
+                q.support.frame.back==p.support.frame.back&&q.support.frame.origin.distance(p.support.frame.origin+p.support.frame.right)<=1e-6=>{},
+            _=>return Err("partial or displaced V2 fence".into()),
+        }
+        if !existing.is_empty()&&existing!=ids{return Err("changing resident V2 detail group requires full same-tick unload".into());}
+        if plans.is_empty(){return Ok(());}
+        let assets=world.get_resource::<AssetServer>().ok_or("missing native detail AssetServer")?.clone();
+        let mut load=|path:&str|WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path.to_owned())));
+        for (part,lod,base_path,frost_path) in plans{
+            let id=DecorId::Building(part.support.id);
+            let requested=RenderRequest::Detail{part,lod};
+            let paths=(base_path,Some(frost_path));
+            if let Some(r)=self.records.get_mut(&id){
+                if let Some(old)=r.pending.take(){drop_pair(world,old);self.pending_ids.remove(&id);}
+                r.requested=requested;world.entity_mut(r.root).insert(DecorRequestedLod(lod));
+                if r.active.is_none_or(|a|a.lod!=lod){
+                    r.pending=Some(stage_pair(world,r,paths,lod,&mut load));self.pending_ids.insert(id);
+                }
+            }else{
+                let f=part.support.frame;
+                let pose=DecorBodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE};
+                let root=world.spawn((Name::new(format!("Village detail {} {:?}",part.stem,part.support.id)),DecorIdentity(id),
+                    pose,pose.transform(frame),Visibility::Inherited,DecorRequestedLod(lod))).id();
+                let base=slot(world,root,"Stable base visual",id,false);
+                let frost=Some(slot(world,root,"Stable authored frost shell",id,true));
+                let mut r=Record{root,base,frost,active:None,pending:None,road:None,doors:Vec::new(),requested};
+                r.pending=Some(stage_pair(world,&r,paths,lod,&mut load));
+                self.pending_ids.insert(id);self.records.insert(id,r);self.detail_ids.entry(village).or_default().insert(id);
+            }
+        }
+        self.rebase(world,frame);Ok(())
+    }
+    /// Explicit native group publication. All selected pending base+frost
+    /// instances must be ready and each canonical frost/contact gate passed.
+    /// Only then the actual WorldSupport publication runs, once for
+    /// the complete stable group, immediately followed by visible activation.
+    /// Ordinary activate_ready() cannot reveal detail roots.
+    pub(crate) fn activate_v2_details_with(
+        &mut self,world:&mut World,stream:&GlobalDecorStream,terrain:&ForestTerrain,layout:&ForestLayout,
+        village:&VillageLayoutV2,support:&mut WorldSupport,gate:impl Fn(&World,Entity,&DecorScene)->bool,
+    )->Result<usize,String>{
+        let village_id=village.buildings.village;
+        if stream.village(village_id)!=Some(&village.buildings){return Err("stale native V2 detail group".into());}
+        let mut groups=Vec::new();let mut pending=Vec::new();
+        let Some(ids)=self.detail_ids.get(&village_id)else{return Ok(0);};
+        // Steady state: no scene/frost checks or allocations when no member
+        // is pending; group has at most ten IDs.
+        if !ids.iter().any(|id|self.pending_ids.contains(id)){return Ok(0);}
+        for &id in ids{
+            let r=self.records.get(&id).expect("detail membership index");
+            let part=r.requested.detail().expect("detail record");
+            groups.push(part.support);
+            if let Some(p)=r.pending{
+                let ready=|e:Entity|{
+                    world.get::<WorldAssetRoot>(e).is_some_and(|h|world.get_resource::<AssetServer>()
+                        .is_some_and(|s|s.is_loaded_with_dependencies(h.0.id())))&&
+                    world.get::<WorldInstance>(e).is_some_and(|i|world.get_resource::<WorldInstanceSpawner>()
+                        .is_some_and(|s|s.instance_is_ready(**i)))&&
+                    world.get::<DecorScene>(e).is_some_and(|scene|scene.id==id&&scene.lod==p.lod&&gate(world,e,scene))
+                };
+                if !ready(p.main)||p.frost.is_none_or(|f|!ready(f)){return Ok(0);}
+                pending.push((id,p));
+            }else if r.active.is_none(){return Err("unavailable V2 detail record".into());}
+        }
+        if pending.is_empty(){return Ok(0);}
+        // This is the one existing physical owner, not a render-side copy.
+        // On failed publication the old active group/pending pair is intact.
+        // A genuine unchanged LOD switch keeps the already admitted support.
+        let same=support.village_detail_support(village_id).is_some_and(|rows|rows.len()==groups.len()&&rows.iter().zip(&groups).all(|(a,b)|a.id==b.id&&a.frame==b.frame));
+        if !same{support.load_v2_village_details(terrain,layout,village,&groups)?;}
+        let count=pending.len();
+        for (id,p) in pending{
+            let r=self.records.get_mut(&id).expect("preflighted V2 detail record");
+            if let Some(old)=r.active.take(){drop_pair(world,old);}else{self.visible_roots+=1;}
+            world.entity_mut(p.main).insert(Visibility::Inherited);
+            world.entity_mut(p.frost.expect("preflighted V2 detail frost")).insert(Visibility::Inherited);
+            world.entity_mut(r.root).insert(DecorCurrentLod(p.lod));
+            r.active=Some(p);r.pending=None;self.pending_ids.remove(&id);
+        }
+        Ok(count)
     }
     /// Reprojection in f64 body space; no model/road rebuild during origin shift.
     pub fn rebase(&mut self, world: &mut World, frame: LocalFrame) {
@@ -864,6 +1026,7 @@ impl GlobalDecorRender {
         // retain keeps iteration in DecorId order exactly as before.
         self.pending_ids.retain(|id| {
             let r = records.get_mut(id).expect("pending decor root index");
+            if r.requested.detail().is_some(){return true;}
             let p = r.pending.expect("pending decor pair index");
             if !ready(world, p.main) || p.frost.is_some_and(|f| !ready(world, f)) {
                 return true;

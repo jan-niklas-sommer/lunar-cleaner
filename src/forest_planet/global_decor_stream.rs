@@ -384,6 +384,18 @@ impl GlobalDecorStream {
     pub fn village(&self, id: VillageId) -> Option<&VillageBuildings> {
         self.villages.get(&id)
     }
+    /// Optional V2 details share the existing selected village group and both
+    /// accepted observers. No new residency band, roster selection or radius.
+    /// Compound parts pass their common parent direction for coherent LOD.
+    pub(crate) fn v2_detail_lod(&self,id:PlacementId,direction:DVec3,old:Option<DecorLod>)->Option<DecorLod>{
+        if self.world.selected_recipe.is_none_or(|r|r.version()!=2)||id.seed!=self.world.seed||
+            !(128..=137).contains(&id.slot)||!self.villages.contains_key(&id.village)||
+            !direction.is_finite()||(direction.length_squared()-1.).abs()>1e-8{return None;}
+        let radius=f64::from_bits(self.world.radius_bits);
+        let mut d=point_distance(self.last_direction?,direction,radius);
+        if let Some(peer)=self.last_peer_direction{d=d.min(point_distance(peer,direction,radius));}
+        Some(self.settings.villages.lod(d,old))
+    }
     pub fn last_direction(&self) -> Option<DVec3> {
         self.last_direction
     }
@@ -614,6 +626,31 @@ mod tests {
             },
             refresh_distance_m: 1.,
         }
+    }
+    #[test]
+    fn v2_detail_lod_uses_only_existing_village_group_and_both_observers(){
+        let settings=settings();
+        let recipe=SelectedPlanetRecipe{size_id:1,version:2,face_resolution:262144,
+            graph_face_side:56,village_count:24,additional_links:5,vegetation_subdivisions:8,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let village=VillageId(2);
+        let id=PlacementId{seed:42,village,slot:128};
+        let mut stream=GlobalDecorStream{
+            settings,world:WorldProfile{seed:42,radius_bits:2000f64.to_bits(),layout:ForestLayoutSettings::default(),
+                terrain:ForestTerrainSettings::default(),selected_recipe:Some(recipe)},
+            last_direction:Some(DVec3::Y),last_peer_direction:None,vegetation_cover_at_selection_m:[0.;2],
+            all_cover_at_selection_m:[0.;2],residents:BTreeMap::new(),villages:BTreeMap::new(),
+        };
+        let direction=DVec3::new(0.05,1.,0.).normalize();
+        assert_eq!(stream.v2_detail_lod(id,direction,None),None);
+        stream.villages.insert(village,VillageBuildings{seed:42,village,buildings:Vec::new(),homes:0,outbuilding:false});
+        assert_eq!(stream.v2_detail_lod(id,direction,None),Some(DecorLod::Lod2));
+        stream.last_peer_direction=Some(direction);
+        assert_eq!(stream.v2_detail_lod(id,direction,Some(DecorLod::Lod2)),Some(DecorLod::Lod0));
+        assert_eq!(stream.v2_detail_lod(PlacementId{slot:32,..id},direction,None),None);
+        assert_eq!(stream.v2_detail_lod(PlacementId{seed:99,..id},direction,None),None);
+        stream.world.selected_recipe=Some(SelectedPlanetRecipe{version:1,..recipe});
+        assert_eq!(stream.v2_detail_lod(id,direction,None),None);
     }
     #[test]
     fn bounded_prefix_is_exactly_equivalent_to_full_sort_in_dense_disks() {
