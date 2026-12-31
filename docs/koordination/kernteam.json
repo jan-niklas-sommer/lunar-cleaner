@@ -2540,14 +2540,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Targeted native E353 a6bc51ba build/capture queued, analyze actual bounded game-owned span overlap on real worst main Update frames after complete trace; no separate native run.",
-      "updated": "2026-12-31T21:06:58+00:00"
+      "note": "56058c12 actual 786-anchor targeted native trace, 37/37, measured road patch 194-198ms main Update; real whole post-first-play incl late load 714 intervals10.004s; source fix slot3, matched rerun pending",
+      "updated": "2026-12-31T21:11:07+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2748,17 +2748,6 @@
       "updated": "2026-12-31T18:57:09+00:00"
     },
     {
-      "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "tools/world_design/fleet/",
-        "docs/world-design/fleet-launch.md"
-      ],
-      "note": "Exact new user loading artwork native-only QA stage if Doti release packager remains reserved; slot5 supplies actual newer original stage/manifest+balance and exact extension witness, use explicit distinct flag and exact closed pin, retain canonical historical --station-full-stage checks and no product release claim. Native --autoproof visible gate proof f0868f44 ready awaiting slot1.",
-      "updated": "2026-12-31T21:09:59+00:00"
-    },
-    {
       "task": "WORLD-V2-INVITE-CORE",
       "slot": null,
       "state": "ready",
@@ -2882,16 +2871,6 @@
       "updated": "2026-12-31T19:54:19+00:00"
     },
     {
-      "task": "WORLD-STATION-AUTOPROOF-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_station_autoproof.rs"
-      ],
-      "note": "f0868f44 proof actual current epoch/receipt/partial reveal/camera/spawn-assets, 7/7 exact Rust isolated; depends on slot1 gate API, true native checks pending",
-      "updated": "2026-12-31T21:06:53+00:00"
-    },
-    {
       "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
       "slot": 5,
       "state": "working",
@@ -2927,6 +2906,18 @@
       ],
       "note": "Measured E353 road patch 194-198ms main Update; implement exact bounded published-anchor single-chart projection without duplicate regeneration, preserve provenance, roads clips, source cells, exact old output, split unchanged. If full runtime identity cannot be verified without Doti scope, retain original fallback/request handoff. No source changes Doti runtime/layout.",
       "updated": "2026-12-31T21:09:23+00:00"
+    },
+    {
+      "task": "WORLD-FLEET-LAUNCH-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/fleet/",
+        "docs/world-design/fleet-launch.md",
+        "examples/support/forest_session_station_autoproof.rs"
+      ],
+      "note": "One same agent: combine already pushed f0868f44 proof with native opt-in distinct exact art-stage flag/immutable pins and launcher. Old canonical profile remains verified. No product release claim or fake readiness. Only existing previous own proof file and launcher scope.",
+      "updated": "2026-12-31T21:11:04+00:00"
     }
   ],
   "acks": [
@@ -3148,5 +3139,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:10:01+00:00"
+  "reported_at": "2026-12-31T21:11:09+00:00"
 }
