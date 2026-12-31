@@ -220,3 +220,43 @@ Gras steht in der inneren Schale, Blätter schweben beidseitig des warmen
 Bogens. Datei lokal `e341-art-direction-ring-preview.png`, ausdrücklich
 Ring-Only-CPU-Artbeleg, keine native Spielszene. Neue native Bild-/Animation-
 und erster Planetframe-Abnahme bleibt beim gemeinsamen Kernteam-Build.
+
+## Viertes Art-Feedback: einzelne Eiszapfen statt wiederholter Reihen
+
+Der Nutzer hat den übrigen Art-Direction-Pass `071b1083` im echten
+CPU-Ringbeleg akzeptiert und nur die mehrfach skalierten Eiszapfen-Cluster
+beanstandet. Dieser kleine Folgepass ändert ausschließlich die Eiszapfen;
+Schneeauflage, offenes 15°–345°-Ringprofil, Gras, Blätter, Originalplanet,
+Lade-Gates, Fallback und begrenzte Vorwärmekamera bleiben unverändert.
+
+- Neun **jeweils individuell gezeichnete, zusammenhängende polygonale
+  Silhouetten**, keine wiederverwendete Cluster-/Gruppentextur. Fünf
+  verschieden lange und breite Zapfen direkt am abgerundeten Startende,
+  vier unregelmäßig verteilte Einzelzapfen weiter auf der kalten Innenseite.
+  Jeder einzelne besitzt einen unterschiedlich geformten, angefrorenen Hals,
+  eigenen asymmetrischen Spitz-/Schulterverlauf und separate schattierte
+  Eisfacetten. Keine waagerechte Schneeleiste als gemeinsames Trägerobjekt.
+- Am Start folgt jeder Ansatz mit seinem eigenen `x` exakt der unteren
+  Kreiskappe (`sqrt(r²−dx²)`), weiter auf dem Bogen dem inneren sichtbaren
+  Kreisrand. Kleine echte Überdeckung in die Leiste statt freier Lücke.
+  Alle Zapfen hängen senkrecht in Bildschirm-Schwerkraftrichtung. Sichtbarkeit
+  pro Einzelzapfen über tatsächlich erreichte gefüllte Bogenabdeckung der
+  realen Ansatzkoordinate (nicht bloß über eine Winkel-Schätzung); bei
+  Rücknahme verschwinden unbestätigte Zapfen sofort. Alle Einzelsprites
+  unveränderlich 80×80 RGBA8, 204,8 kB zusätzlicher Speicher gegenüber
+  der alten einen gemeinsamen Icicle-Textur. Kein laufender Textur-Upload.
+
+**Prüfungen:** 8/8 direkte isolierte Rust-Quelltests PASS (0,14 s), inklusive
+neun tatsächlich verschiedene und jeweils zusammenhängende Alpha-Masken,
+alle Hals-Ansatzkoordinaten, minimaler bestätigter Sichtbarkeitsschritt an
+der tatsächlichen Ring-Geometrie und bestehender Schnee-/Globus-/Gate-
+Regressionssuite. Der strenge zusammenhängende Rastertest erkannte zunächst
+bei einem Entwurf eine zweigeteilte oberste Pixelzeile; konkrete Kontur
+korrigiert und vollständigen Testlauf wiederholt. Aktualisierte tatsächliche
+CPU-Ringvorschau `e341-individual-icicles-ring-preview.png` 1200×1100 aus den
+Produktions-Rasterfunktionen neu erzeugt und visuell geprüft: natürliche,
+getrennte unterschiedlich lange Zapfen direkt an der Bar, ohne wiederholte
+Trägerreihen; übriges Bild erhalten. Vollständiges Bevy-0.20.1-Metadata-
+Typchecking inkl. ECS-Testsignaturen PASS, Rustfmt/Git-Diff-Prüfung sauber.
+Keine neue native GPU-Abnahme in diesem Arbeitspaket; gemeinsamer nativer
+Ladebild-Nachweis weiterhin erforderlich.
