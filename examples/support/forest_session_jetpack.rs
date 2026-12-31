@@ -136,7 +136,7 @@ fn load_originals(mut commands:Commands,root:Res<OriginalRoot>,assets:Res<AssetS
             let file=std::fs::File::open(root.0.join(path)).map_err(|e|format!("{path}: {e}"))?;
             let mut raw=Vec::new();file.take(MAX_WAV+1).read_to_end(&mut raw).map_err(|e|format!("{path}: {e}"))?;
             if raw.is_empty()||raw.len() as u64>MAX_WAV{return Err(format!("{path}: invalid original PCM size"));}
-            let clip=pcm::PcmClip::from_wav(&raw).map_err(|e|format!("{path}: {e}"))?;
+            let clip=pcm::PcmClip::from_wav(&raw).and_then(|clip| clip.with_variants(path)).map_err(|e|format!("{path}: {e}"))?;
             if !(0.05..=3.0).contains(&clip.seconds()){return Err(format!("{path}: invalid original PCM length"));}
             values.push(clip);
         }

@@ -221,7 +221,7 @@ impl SessionMenuCues {
     pub fn load_originals(root:&std::path::Path,clips:&mut Assets<PcmClip>)->Result<Self,String>{
         let decoded=MENU_CUES.iter().map(|p|{
             let bytes=std::fs::read(root.join(p)).map_err(|e|format!("{p}: {e}"))?;
-            PcmClip::from_wav(&bytes).map_err(|e|format!("{p}: {e}"))
+            PcmClip::from_wav(&bytes).and_then(|clip| clip.with_variants(p)).map_err(|e|format!("{p}: {e}"))
         }).collect::<Result<Vec<_>,_>>()?;
         let handles=decoded.into_iter().map(|cue| clips.add(cue)).collect::<Vec<_>>();
         let handles=handles.try_into().map_err(|_|"incomplete original menu cue bank")?;
