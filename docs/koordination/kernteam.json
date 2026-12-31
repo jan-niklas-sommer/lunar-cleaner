@@ -2883,13 +2883,13 @@
     },
     {
       "task": "WORLD-STATION-AUTOPROOF-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station_autoproof.rs"
       ],
-      "note": "Opt-in entirely in-process actual fresh Solo menu intent and guarded release/normal exit on isolated V2 QA test slot; same agent narrow own station.rs, forest_fieldbook_session.rs and prior launcher scopes. No invented receipts, no desktop UI automation, no user save, no external communications.",
-      "updated": "2026-12-31T19:56:55+00:00"
+      "note": "0a31f14e pushed 17/17 launcher, 2/2 extracted decision tests, actual full native rustc metadata Exit0 46.43s; actual three-size startup/paid/Koop/save remain",
+      "updated": "2026-12-31T20:10:39+00:00"
     }
   ],
   "acks": [
@@ -3111,5 +3111,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:08:05+00:00"
+  "reported_at": "2026-12-31T20:10:40+00:00"
 }
