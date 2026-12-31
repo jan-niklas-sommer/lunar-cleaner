@@ -212,6 +212,28 @@ fn legacy_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
         Cow::Owned(bytes)=>Cow::Owned(pre_e290_layout_recipe_bytes(&bytes).into_owned()),
     }
 }
+// Only the constructor's exact V1-or-V2 marker guard changed. The actual
+// terrain formulas and selected V1 branches are byte-identical. Verify BOTH
+// complete source digests before recovering the exact pre-extension bytes.
+const V1_TERRAIN_BEFORE_DIGEST:[u8;32]=[0x7a,0x8d,0xf1,0x64,0x13,0x94,0xa7,0x13,0x69,0xbf,0xe6,0xff,0xd7,0x5d,0x53,0x49,0xc4,0x1d,0x57,0x6a,0x51,0x4a,0x51,0x24,0x3b,0xda,0x8b,0x68,0x40,0x5d,0x13,0x97];
+const V2_TERRAIN_GUARD_DIGEST:[u8;32]=[0x76,0xde,0x15,0x0a,0x0f,0x21,0x0e,0x3d,0x47,0xa0,0xe8,0xf5,0xae,0xc4,0x67,0x06,0xb8,0xe4,0xe5,0x1b,0x63,0xe1,0x14,0xe5,0x31,0xaa,0x72,0xe0,0x87,0x0a,0x32,0xe3];
+const V1_TERRAIN_GUARD:&str="if recipe.version != 1 || recipe.biome_version != biome::BIOME_RECIPE_VERSION";
+const V2_TERRAIN_GUARD:&str="if !matches!(recipe.version, 1 | 2) || recipe.biome_version != biome::BIOME_RECIPE_VERSION";
+fn selected_v1_terrain_bytes(source:&[u8])->Cow<'_,[u8]>{
+    let name=b"selected-terrain-relief";
+    if isolated_source_recipe_digest(name,source)!=V2_TERRAIN_GUARD_DIGEST{return Cow::Borrowed(source);}
+    let Ok(text)=std::str::from_utf8(source)else{return Cow::Borrowed(source);};
+    let normalized=text.replace("\r\n","\n");
+    if normalized.matches(V2_TERRAIN_GUARD).count()!=1{return Cow::Borrowed(source);}
+    let old=normalized.replacen(V2_TERRAIN_GUARD,V1_TERRAIN_GUARD,1);
+    if isolated_source_recipe_digest(name,old.as_bytes())!=V1_TERRAIN_BEFORE_DIGEST{return Cow::Borrowed(source);}
+    Cow::Owned(old.into_bytes())
+}
+fn compiled_selected_v1_terrain_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||selected_v1_terrain_bytes(include_bytes!("terrain.rs"))).as_ref()
+}
+
 fn compiled_unreserved_layout_recipe()->&'static [u8]{
     static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
     RECIPE.get_or_init(||unreserved_layout_recipe_bytes(include_bytes!("layout.rs"))).as_ref()
@@ -236,6 +258,17 @@ fn compiled_legacy_support_recipe()->&'static [u8]{
 #[cfg(test)]
 mod layout_recipe_tests {
     use super::*;
+    #[test]
+    fn exact_curated_marker_guard_preserves_selected_v1_terrain_bytes_only(){
+        let source=include_bytes!("terrain.rs");
+        let name=b"selected-terrain-relief";
+        assert_eq!(isolated_source_recipe_digest(name,source),V2_TERRAIN_GUARD_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_terrain_bytes(source)),V1_TERRAIN_BEFORE_DIGEST);
+        let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_terrain_bytes(crlf.as_bytes())),V1_TERRAIN_BEFORE_DIGEST);
+        let mut changed=source.to_vec();changed.extend_from_slice(b"\n// any other terrain change remains hashed\n");
+        assert_eq!(selected_v1_terrain_bytes(&changed).as_ref(),changed.as_slice());
+    }
     #[test]
     fn exact_selected_arch_patch_preserves_old_support_recipe_only(){
         let source=include_bytes!("preview_world_support.rs");
@@ -318,6 +351,46 @@ const E244_VALIDATION_TEST: &str = r#"    #[test]
 
 "#;
 
+// Exact V2 module re-export and marker-gated placement dispatch. V1/legacy
+// still execute their old body. Never ignore arbitrary new placement code:
+// accept only these exact full source versions and verify the recovered bytes.
+const PLACEMENT_V1_SOURCE_DIGEST:[u8;32]=[0x4f,0x24,0x93,0xb9,0x61,0x90,0x57,0xf7,0x1a,0xe6,0x22,0x76,0xc6,0x94,0x15,0x4d,0xa1,0xb8,0x66,0x90,0x8d,0x3e,0xf1,0xd2,0x7c,0xbe,0x2c,0x5c,0x48,0xdb,0xe7,0xce];
+const PLACEMENT_V2_EXPORT_DIGEST:[u8;32]=[0x67,0xd6,0x3a,0xce,0xf3,0x16,0x9c,0x6f,0x5c,0x61,0xdd,0x69,0x9c,0x21,0x65,0x82,0x4d,0xbd,0xb6,0x51,0xdd,0x49,0xe3,0x30,0xf2,0x53,0xa9,0x40,0x57,0xab,0x70,0x03];
+const PLACEMENT_V2_DISPATCH_DIGEST:[u8;32]=[0x61,0x3b,0xe0,0x8d,0xc5,0xe7,0x8e,0x81,0xf6,0x0c,0x67,0xa4,0x55,0x90,0x08,0xc3,0x3b,0xe4,0x43,0xe1,0x62,0xa5,0x38,0xae,0x20,0x43,0x31,0xbd,0xba,0xca,0xfb,0xaf];
+const PLACEMENT_V2_EXPORT:&str=r#"// Separate explicitly selected new-world recipe. The frozen v1 placement
+// function and all of its current save/replica consumers remain unchanged.
+#[path = "world_design/village_layout.rs"]
+mod village_layout;
+pub use village_layout::{
+    place_village_v2, VillageArchetype, VillageDecorAnchor, VillageDecorKind,
+    VillageLayoutV2, VillagePlaza, VILLAGE_LAYOUT_V2_VERSION,
+};
+
+"#;
+const PLACEMENT_V2_DISPATCH:&str=r#"    if terrain.selected_planet_recipe().is_some_and(|r| r.version()==2) {
+        return place_village_v2(layout,terrain,id).map(|p|p.buildings);
+    }
+"#;
+fn selected_v1_placement_bytes(source:&[u8])->Cow<'_,[u8]>{
+    let name=b"settlement-placement";
+    let digest=isolated_source_recipe_digest(name,source);
+    if digest!=PLACEMENT_V2_EXPORT_DIGEST&&digest!=PLACEMENT_V2_DISPATCH_DIGEST{return Cow::Borrowed(source);}
+    let Ok(text)=std::str::from_utf8(source)else{return Cow::Borrowed(source);};
+    let normalized=text.replace("\r\n","\n");
+    if normalized.matches(PLACEMENT_V2_EXPORT).count()!=1{return Cow::Borrowed(source);}
+    let mut old=normalized.replacen(PLACEMENT_V2_EXPORT,"",1);
+    if digest==PLACEMENT_V2_DISPATCH_DIGEST{
+        if old.matches(PLACEMENT_V2_DISPATCH).count()!=1{return Cow::Borrowed(source);}
+        old=old.replacen(PLACEMENT_V2_DISPATCH,"",1);
+    }
+    if isolated_source_recipe_digest(name,old.as_bytes())!=PLACEMENT_V1_SOURCE_DIGEST{return Cow::Borrowed(source);}
+    Cow::Owned(old.into_bytes())
+}
+fn compiled_v1_placement_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||selected_v1_placement_bytes(include_bytes!("preview_world_placements.rs"))).as_ref()
+}
+
 fn settlement_recipe_bytes(source: &[u8]) -> Cow<'_, [u8]> {
     let Ok(text) = std::str::from_utf8(source) else {
         return Cow::Borrowed(source);
@@ -344,10 +417,22 @@ mod settlement_recipe_tests {
 
     fn digest(source: &[u8]) -> [u8; 32] {
         let mut h = Recipe::new();
-        h.recipe(b"settlement-placement", &settlement_recipe_bytes(source));
+        h.recipe(b"settlement-placement", &settlement_recipe_bytes(&selected_v1_placement_bytes(source)));
         h.finish()
     }
 
+    #[test]
+    fn exact_curated_extension_preserves_v1_placement_bytes_only(){
+        let source=include_bytes!("preview_world_placements.rs");
+        let name=b"settlement-placement";
+        let raw=isolated_source_recipe_digest(name,source);
+        assert!(raw==PLACEMENT_V2_EXPORT_DIGEST||raw==PLACEMENT_V2_DISPATCH_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_placement_bytes(source)),PLACEMENT_V1_SOURCE_DIGEST);
+        let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_placement_bytes(crlf.as_bytes())),PLACEMENT_V1_SOURCE_DIGEST);
+        let mut changed=source.to_vec();changed.extend_from_slice(b"\n// any other placement change remains hashed\n");
+        assert_eq!(selected_v1_placement_bytes(&changed).as_ref(),changed.as_slice());
+    }
     #[test]
     fn exact_e244_validation_patch_preserves_old_placement_recipe() {
         // Settlement-placement-only Recipe digest of exact Git blob
@@ -433,14 +518,21 @@ fn global_save_profile_inner(
     }
     let mut h = Recipe::new();
     if let Some(size) = selected_size {
-        h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-sized-v1\0");
+        if size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION{
+            h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-sized-curated-v2\0");
+        }else{
+            h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-sized-v1\0");
+        }
         h.u64(size.version().into());
         h.recipe(b"planet-size", size.size().key().as_bytes());
         h.u64(size.compact_snapshot_version().into());
         h.u64(crate::terrain::biome::BIOME_RECIPE_VERSION.into());
         h.u64(crate::terrain::SELECTED_TERRAIN_RELIEF_VERSION.into());
         h.recipe(b"biome-recipe", include_bytes!("biome.rs"));
-        h.recipe(b"selected-terrain-relief", include_bytes!("terrain.rs"));
+        let terrain_bytes=if size.version()==planet_size::PLANET_SIZE_PROFILE_VERSION {
+            compiled_selected_v1_terrain_recipe()
+        }else{include_bytes!("terrain.rs").as_slice()};
+        h.recipe(b"selected-terrain-relief", terrain_bytes);
     } else {
         // Exact old hash input/order (including FINE_FACE_RESOLUTION below).
         h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-v1\0");
@@ -485,10 +577,14 @@ fn global_save_profile_inner(
     }else{
         h.recipe(b"layout",compiled_legacy_layout_recipe());
     }
-    h.recipe(
-        b"settlement-placement",
-        &settlement_recipe_bytes(include_bytes!("preview_world_placements.rs")),
-    );
+    if selected_size.is_some_and(|size|size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION){
+        // Explicit new domain: pin actual full V2 source including the separate
+        // placement module. Never project V2 back to the V1 geometry recipe.
+        h.recipe(b"settlement-placement",include_bytes!("preview_world_placements.rs"));
+        h.recipe(b"curated-village-layout-v2",include_bytes!("world_design/village_layout.rs"));
+    }else{
+        h.recipe(b"settlement-placement",&settlement_recipe_bytes(compiled_v1_placement_recipe()));
+    }
     h.recipe(
         b"cabin-physical-data",
         include_bytes!("preview_building_data.rs"),
