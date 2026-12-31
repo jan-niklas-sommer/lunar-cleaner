@@ -2536,26 +2536,26 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Actual bounded E353 capture reached high-water before Play, 146273817 bytes complete candidate; analyze real startup trace and exact event frequency, implement explicit targeted Bevy RUST_LOG scope via wrapper to preserve frame/system/pulse and suppress over-detailed draw spam (no arbitrary filter/default change). No GPU/launch.",
-      "updated": "2026-12-31T20:34:42+00:00"
+      "note": "b96537f8+8e79c795 actual coarse real 707 Play, 779 exact anchors, 3 ~210ms Update hitches, real stderr worker/queue wall separate clocks; 35/35 harness tests. Targeted game spans a6730 integrated, native timing pending",
+      "updated": "2026-12-31T20:50:24+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "Prepare opt-in game-owned low-volume CPU spans at true central runtime paths (input/dispatch/snow prepare/async/current publication/decor etc). Actual initial Chrome 146MB startup before play due generic Bevy observer spans; selective filter suppresses generic, current source no per-game spans except markers. Scope prior own central/async; no default overhead or Doti edits; no build/GPU.",
-      "updated": "2026-12-31T20:37:26+00:00"
+      "note": "8f5cdff4 actual all3 curated layout graph28/56/128 genuine GlobalStreamRender+unchanged GlobalDecorBridge install PASS, old default reproduced exact Small/Large error, full metadata Exit0; actual normal fullstage build/retry queued",
+      "updated": "2026-12-31T20:50:21+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -3130,5 +3130,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:48:11+00:00"
+  "reported_at": "2026-12-31T20:50:26+00:00"
 }
