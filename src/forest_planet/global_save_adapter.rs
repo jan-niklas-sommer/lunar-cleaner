@@ -251,7 +251,8 @@ fn compiled_legacy_layout_recipe()->&'static [u8]{
 // independently pin the physical V1 source; unknown edits fail closed.
 const V2_DETAIL_SUPPORT_DIGEST:[u8;32]=[0x54,0xe2,0x5e,0xbd,0x02,0xbd,0x17,0xf3,0x1f,0x6d,0xb4,0x1d,0x7d,0x65,0xe2,0x54,0xb2,0xe2,0xc2,0x6f,0x6c,0xf2,0xe2,0xc9,0x9d,0x4d,0xf6,0xf0,0x4a,0x40,0xe0,0x8b];
 const V1_HOMEBASE_DIGEST:[u8;32]=[0xf2,0x56,0x2f,0x86,0x94,0xe3,0xed,0xde,0xe3,0x80,0x25,0xe3,0xcc,0x8d,0x7c,0xd8,0xcc,0xe1,0x45,0x41,0x32,0x3a,0xfa,0xad,0xb5,0x37,0x81,0x9d,0xdc,0xfc,0x2a,0xbf];
-const V2_HOMEBASE_DIGEST:[u8;32]=[0xf0,0xe8,0x02,0x6e,0x91,0x03,0x1b,0x6e,0xc1,0x66,0x16,0xe6,0xa8,0x49,0x7e,0xad,0x6a,0xab,0xf4,0xf0,0x7c,0xba,0xd4,0x06,0xbb,0xa9,0xdc,0x6b,0xe5,0x50,0x67,0xbd];
+const V2_HOMEBASE_INITIAL_DIGEST:[u8;32]=[0xf0,0xe8,0x02,0x6e,0x91,0x03,0x1b,0x6e,0xc1,0x66,0x16,0xe6,0xa8,0x49,0x7e,0xad,0x6a,0xab,0xf4,0xf0,0x7c,0xba,0xd4,0x06,0xbb,0xa9,0xdc,0x6b,0xe5,0x50,0x67,0xbd];
+const V2_HOMEBASE_DIGEST:[u8;32]=[0x71,0xb1,0xb4,0xbc,0xc3,0x79,0xda,0xd0,0x4a,0x83,0x4d,0xec,0x7d,0x93,0x22,0x95,0x4b,0x0d,0xa8,0xc9,0x14,0x25,0x33,0x9e,0x94,0x8a,0x38,0xfa,0x11,0xa6,0x9e,0xa2];
 fn selected_v1_support_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"building-support",V2_DETAIL_SUPPORT_DIGEST,E290_EXACT_SUPPORT_DIGEST,
         "// V2_DETAIL_SUPPORT_BEGIN\n","// V2_DETAIL_SUPPORT_END\n",10)
@@ -275,8 +276,13 @@ fn compiled_legacy_support_recipe()->&'static [u8]{
     RECIPE.get_or_init(||legacy_support_recipe_bytes(include_bytes!("preview_world_support.rs"))).as_ref()
 }
 fn selected_v1_homebase_bytes(source:&[u8])->Cow<'_,[u8]>{
-    exact_extension_projection(source,b"normal-homebase-construction",V2_HOMEBASE_DIGEST,V1_HOMEBASE_DIGEST,
-        "// CURATED_V2_HOMEBASE_BEGIN\n","// CURATED_V2_HOMEBASE_END\n",8)
+    // Two independently proven complete files, both projecting to identical
+    // historical bytes. The earlier exact candidate is not a wildcard.
+    let (digest,count)=if isolated_source_recipe_digest(b"normal-homebase-construction",source)==V2_HOMEBASE_INITIAL_DIGEST{
+        (V2_HOMEBASE_INITIAL_DIGEST,8)
+    }else{(V2_HOMEBASE_DIGEST,25)};
+    exact_extension_projection(source,b"normal-homebase-construction",digest,V1_HOMEBASE_DIGEST,
+        "// CURATED_V2_HOMEBASE_BEGIN\n","// CURATED_V2_HOMEBASE_END\n",count)
 }
 fn compiled_homebase_recipe_digest(curated:bool)->&'static [u8;32]{
     static V1:OnceLock<[u8;32]>=OnceLock::new();
@@ -607,13 +613,22 @@ fn global_save_profile_inner(
         h.f64(value);
     }
     let reserved=layout.normal_homebase_exclusions();
-    if !reserved.is_empty(){
+    if selected_size.is_some_and(|size|size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION){
+        // A curated homebase is physical world identity even when it excludes
+        // zero vegetation slots. Pin full current layout and construction bytes
+        // in that new recipe domain; never project to historical V1.
+        h.recipe(b"layout",include_bytes!("layout.rs"));
+        h.add(b"normal-homebase-construction-v2\0");
+        h.add(compiled_homebase_recipe_digest(true));
+        h.u64(reserved.len() as u64);
+        for id in reserved{h.u64(id.0);}
+    }else if !reserved.is_empty(){
         // New Normal worlds pin their actual deterministic construction
         // reservation. Neither a raw foreign layout nor different reserved
         // slots can authenticate against this immutable identity.
         h.recipe(b"layout",include_bytes!("layout.rs"));
         h.add(b"normal-homebase-construction-v1\0");
-        h.add(compiled_homebase_recipe_digest(selected_size.is_some_and(|size|size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION)));
+        h.add(compiled_homebase_recipe_digest(false));
         h.u64(reserved.len() as u64);
         for id in reserved{h.u64(id.0);}
     }else if selected_size.is_some(){
@@ -1099,7 +1114,7 @@ mod size_recipe_tests {
         let old_t=v1.terrain(42).unwrap();
         let new_t=v2.terrain(42).unwrap();
         let old_layout=ForestLayout::new(&old_t,v1.layout_settings()).unwrap();
-        let new_layout=ForestLayout::new(&new_t,v2.layout_settings()).unwrap();
+        let mut new_layout=ForestLayout::new(&new_t,v2.layout_settings()).unwrap();
         let old=global_save_profile_for_size(&old_t,&old_layout,0.15,v1).unwrap();
         let new=global_save_profile_for_size(&new_t,&new_layout,0.15,v2).unwrap();
         assert_eq!(old.face_resolution(),new.face_resolution());
@@ -1115,6 +1130,12 @@ mod size_recipe_tests {
         // nor its economy and object frost ledger; actual world identity wins.
         assert_eq!(old.selected_size(),Some(v1));
         assert_eq!(new.selected_size(),Some(v2));
+        assert!(new_layout.normal_homebase_exclusions().is_empty());
+        let raw=(0..new_layout.coarse_cell_count()).find_map(|i|new_layout.vegetation_for_cell(&new_t,crate::layout::NodeId(i as u32)).first().map(|anchor|anchor.id)).expect("actual raw curated forest slot");
+        new_layout.set_normal_homebase_exclusions(std::iter::once(raw).collect()).unwrap();
+        let reserved=global_save_profile_for_size(&new_t,&new_layout,0.15,v2).unwrap();
+        assert_ne!(reserved.identity(),new.identity());
+        assert_eq!(reserved.rebuild(&reserved.recreate_terrain().unwrap(),&new_layout).unwrap(),reserved);
     }
     #[test]
     fn matching_medium_geometry_is_not_an_implicit_save_migration() {
