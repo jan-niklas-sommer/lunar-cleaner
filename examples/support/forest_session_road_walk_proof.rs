@@ -1,6 +1,7 @@
 //! Explicit private native V2 HD Solo slow-walk visual regression probe.
 //! Uses real FieldIntent and the already admitted ordinary movement queue.
 use super::*;
+use bevy::diagnostic::FrameCount;
 use bevy::{
     camera::{
         RenderTarget,
@@ -124,6 +125,47 @@ impl PhysicalOffer {
         self.forward != 0. || self.right != 0.
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CaptureReceipt {
+    native_frame: u32,
+    proof_frame: u64,
+    path: PathBuf,
+}
+#[derive(Default)]
+struct CaptureLedger {
+    last: Option<CaptureReceipt>,
+    requested: usize,
+}
+impl CaptureLedger {
+    /// Bevy allows one request per render target in an actual frame. The
+    /// local proof counter can advance within that same PostUpdate call.
+    fn admit(
+        &mut self,
+        native_frame: u32,
+        proof_frame: u64,
+        path: PathBuf,
+        can_request: bool,
+    ) -> Option<(CaptureReceipt, bool)> {
+        if let Some(old) = self
+            .last
+            .as_ref()
+            .filter(|r| r.native_frame == native_frame)
+        {
+            return Some((old.clone(), false));
+        }
+        if !can_request {
+            return None;
+        }
+        let receipt = CaptureReceipt {
+            native_frame,
+            proof_frame,
+            path,
+        };
+        self.last = Some(receipt.clone());
+        self.requested += 1;
+        Some((receipt, true))
+    }
+}
 #[derive(Resource)]
 struct WalkProof {
     start: Instant,
@@ -154,6 +196,8 @@ struct WalkProof {
     event_shots: usize,
     pending: Arc<AtomicUsize>,
     complete: Arc<AtomicUsize>,
+    captures: CaptureLedger,
+    final_capture: Option<CaptureReceipt>,
     finishing: Option<(Instant, bool)>,
     last_sample_distance: f64,
 }
@@ -269,6 +313,8 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
         event_shots: 0,
         pending: default(),
         complete: default(),
+        captures: default(),
+        final_capture: None,
         finishing: None,
         last_sample_distance: -10.,
     });
@@ -515,36 +561,44 @@ fn steer(world: &mut World) {
         }
     });
 }
-fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) {
-    if proof.pending.load(Ordering::Acquire) >= 3 {
-        return;
-    }
-    let file = proof
+fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<CaptureReceipt> {
+    let Some(native_frame) = world.get_resource::<FrameCount>().map(|f| f.0) else {
+        eprintln!("ROAD_WALK screenshot_unavailable reason=missing_actual_frame_count kind={kind}");
+        return None;
+    };
+    let path = proof
         .out
         .join(format!("walk-{:06}-{kind}.png", proof.counts.frames));
-    if !absent(&file) {
-        return;
+    let can_request = proof.pending.load(Ordering::Acquire) < 3 && absent(&path);
+    let (receipt, new) =
+        proof
+            .captures
+            .admit(native_frame, proof.counts.frames, path, can_request)?;
+    if !new {
+        println!(
+            "ROAD_WALK screenshot_reused native_frame={} frame={} kind={kind} existing_frame={} path={:?}",
+            native_frame, proof.counts.frames, receipt.proof_frame, receipt.path
+        );
+        return Some(receipt);
     }
+    let file = receipt.path.clone();
     let pending = proof.pending.clone();
     let complete = proof.complete.clone();
-    let frame = proof.counts.frames;
+    let frame = receipt.proof_frame;
     pending.fetch_add(1, Ordering::AcqRel);
-    println!("ROAD_WALK screenshot_requested frame={frame} kind={kind}");
-    world
-        .spawn(Screenshot::primary_window())
-        .observe(move |event: On<ScreenshotCaptured>| {
-            let (w, h) = (event.image.width(), event.image.height());
-            if absent(&file) {
-                save_to_disk(file.clone())(event);
-            }
-            if std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() > 0) {
-                complete.fetch_add(1, Ordering::AcqRel);
-                println!(
-                    "ROAD_WALK screenshot_complete frame={frame} width={w} height={h} path={file:?}"
-                );
-            }
-            pending.fetch_sub(1, Ordering::AcqRel);
-        });
+    println!(
+        "ROAD_WALK screenshot_requested frame={frame} kind={kind} native_frame={native_frame}"
+    );
+    world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>|{
+        let(w,h)=(event.image.width(),event.image.height());
+        if absent(&file){save_to_disk(file.clone())(event);}
+        if std::fs::metadata(&file).is_ok_and(|m|m.is_file()&&m.len()>0){
+            complete.fetch_add(1,Ordering::AcqRel);
+            println!("ROAD_WALK screenshot_complete frame={frame} width={w} height={h} path={file:?} native_frame={native_frame}");
+        }else{eprintln!("ROAD_WALK screenshot_failed frame={frame} native_frame={native_frame} path={file:?}");}
+        pending.fetch_sub(1,Ordering::AcqRel);
+    });
+    Some(receipt)
 }
 fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
     if proof.finishing.is_some() {
@@ -567,7 +621,7 @@ fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
     );
     let _ = proof.log.flush();
     proof.finishing = Some((Instant::now(), ok));
-    capture(world, proof, "final");
+    proof.final_capture = capture(world, proof, "final");
 }
 fn observe(world: &mut World) {
     world.resource_scope(|world,mut proof:Mut<WalkProof>|{
@@ -575,8 +629,10 @@ fn observe(world: &mut World) {
         if let Some((at,ok))=proof.finishing {
             if proof.pending.load(Ordering::Acquire)==0||at.elapsed()>Duration::from_secs(8){
                 let captures=proof.complete.load(Ordering::Acquire);let pending=proof.pending.load(Ordering::Acquire);
-                println!("ROAD_WALK EXIT complete={captures} missing={pending}");proof.finished=true;
-                world.write_message(if ok&&captures>0&&pending==0{AppExit::Success}else{AppExit::error()});
+                let requested=proof.captures.requested;
+                let final_saved=proof.final_capture.as_ref().is_some_and(|r|std::fs::metadata(&r.path).is_ok_and(|m|m.is_file()&&m.len()>0));
+                println!("ROAD_WALK EXIT complete={captures} missing={pending} requested={requested} final_saved={final_saved}");proof.finished=true;
+                world.write_message(if ok&&captures>0&&pending==0&&captures==requested&&final_saved{AppExit::Success}else{AppExit::error()});
             }return;
         }
         if !absent(&proof.slot){finish(world,&mut proof,false,"private save unexpectedly created");return;}
@@ -609,7 +665,7 @@ fn observe(world: &mut World) {
             if proof.physical_this.is_some_and(PhysicalOffer::interactive)||proof.raw_this.0||proof.raw_this.2{
                 proof.manual_interaction=true;proof.manual_frames+=1;
             }
-            println!("ROAD_WALK passive_frame_observation_begin");capture(world,&mut proof,"before");
+            println!("ROAD_WALK passive_frame_observation_begin");let _=capture(world,&mut proof,"before");
         }
         // Diagnostic observation continues through the very gates under test.
         if !exact_solo {finish(world,&mut proof,false,"selected Solo owner changed");return;}
@@ -640,9 +696,9 @@ fn observe(world: &mut World) {
         let write=writeln!(proof.log,"{frame}\t{elapsed}\t{real_dt:?}\t{queued_dt:?}\t{body:?}\t{heading:?}\t{camera_forward:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
         if write.is_err(){finish(world,&mut proof,false,"walk evidence write failed");return;}
         if frame<=10||frame%30==0{if proof.log.flush().is_err(){finish(world,&mut proof,false,"walk evidence flush failed");return;}}
-        if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;capture(world,&mut proof,"gate-change");let _=proof.log.flush();}
+        if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;let _=capture(world,&mut proof,"gate-change");let _=proof.log.flush();}
         else if (frame%12==0||distance-proof.last_sample_distance>=1.5)&&proof.sample_shots<MAX_SAMPLE_SHOTS{
-            proof.sample_shots+=1;proof.last_sample_distance=distance;capture(world,&mut proof,"sample");
+            proof.sample_shots+=1;proof.last_sample_distance=distance;let _=capture(world,&mut proof,"sample");
         }
         let c=&proof.counts;
         if c.distance>=WALK_LIMIT||(!proof.manual_interaction&&proof.walk_start.is_some()&&proof.at>=proof.route.len())||proof.observed_start.unwrap().elapsed()>Duration::from_secs(100){
@@ -666,6 +722,25 @@ mod tests {
             foot: active,
             road_ack: active,
         }
+    }
+    #[test]
+    fn one_actual_screenshot_receipt_per_native_frame_even_when_local_count_changes() {
+        let mut book = CaptureLedger::default();
+        let (first, new) = book.admit(41, 0, "before.png".into(), true).unwrap();
+        assert!(new);
+        let (reused, new) = book.admit(41, 1, "sample.png".into(), false).unwrap();
+        assert!(!new);
+        assert_eq!(reused, first);
+        let (final_reuse, new) = book.admit(41, 1, "final.png".into(), true).unwrap();
+        assert!(!new);
+        assert_eq!(final_reuse, first);
+        assert_eq!(book.requested, 1);
+        assert!(book.admit(42, 1, "final.png".into(), false).is_none());
+        assert_eq!(book.requested, 1);
+        let (next, new) = book.admit(42, 2, "final.png".into(), true).unwrap();
+        assert!(new);
+        assert_ne!(next, first);
+        assert_eq!(book.requested, 2);
     }
     #[test]
     fn queued_physical_offer_detects_look_independently_of_walk() {
