@@ -2528,14 +2528,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "ce00efcf+ba4195d9 capture and real raw A/B p99 39.97→24.58, 13→4 >100ms. Prepare explicit cold-home existing scripted actual trace capture (no manual user UI approval), proof caveats and normal exit; no second GPU/Cargo.",
-      "updated": "2026-12-31T19:54:25+00:00"
+      "note": "d6c72010 scripted actual cold-home trace route, 28/28 Python, manual markers optional only scripted, explicit failure status; diagnostic build underway",
+      "updated": "2026-12-31T19:56:52+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2749,14 +2749,14 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Optional exact QA flag carried through V2 private launcher plus programmatic native proof route plan; no user UI access or forged transactions",
-      "updated": "2026-12-31T19:54:22+00:00"
+      "note": "8d3fadae QA explicit V2 only, 15/15 launcher tests; real in-process proof design documented",
+      "updated": "2026-12-31T19:56:49+00:00"
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
@@ -2880,6 +2880,16 @@
       ],
       "note": "0cd78e2a actual 2/2 isolated SHA/JSON plus real native transaction sources; full integrated typecheck pending",
       "updated": "2026-12-31T19:54:19+00:00"
+    },
+    {
+      "task": "WORLD-STATION-AUTOPROOF-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_autoproof.rs"
+      ],
+      "note": "Opt-in entirely in-process actual fresh Solo menu intent and guarded release/normal exit on isolated V2 QA test slot; same agent narrow own station.rs, forest_fieldbook_session.rs and prior launcher scopes. No invented receipts, no desktop UI automation, no user save, no external communications.",
+      "updated": "2026-12-31T19:56:55+00:00"
     }
   ],
   "acks": [
@@ -3101,5 +3111,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:54:30+00:00"
+  "reported_at": "2026-12-31T19:56:57+00:00"
 }
