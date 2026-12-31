@@ -2713,16 +2713,16 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "264dcc11 exact actual Rust2/2 all prior source generations and new32 same normalized V1; full V2 source digest changed, no alias; root integrated afb98bd3",
-      "updated": "2026-12-31T21:18:01+00:00"
+      "note": "Measured road mesh ~240-279ms; additive exact water_kind helper only for triangle center (no unnecessary 4 normal elevation probes), same original normalization/moisture/elevation/water math. Preserve existing sample bytes, exact new V1 guard projection + previous pins, no V2 alias. Test actual classification all sizes/seeds/thresholds and invalids, coordinate road-local usage slot5. No shared GPU/Cargo.",
+      "updated": "2026-12-31T21:19:06+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
@@ -3152,5 +3152,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:18:06+00:00"
+  "reported_at": "2026-12-31T21:19:08+00:00"
 }
