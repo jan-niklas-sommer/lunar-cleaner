@@ -21,6 +21,7 @@ struct FrameTrace {
 /// No extra systems or allocation in ordinary play (env flag absent).
 pub(super) fn install(app: &mut App) {
     install_render(app);
+    install_occlusion(app);
     let Some(path) = std::env::var_os("FOREST_PERF_FRAMES") else {
         return;
     };
@@ -213,4 +214,66 @@ fn report_timestamp_features(
         features.contains(F::TIMESTAMP_QUERY_INSIDE_PASSES),
         features.contains(F::TIMESTAMP_QUERY_INSIDE_ENCODERS)
     );
+}
+
+// Explicit A/B experiment only: absent flag means the shipping/default camera
+// owner is untouched. Keep DepthPrepass-only separate from GPU occlusion.
+use bevy::core_pipeline::prepass::{DepthPrepass, DeferredPrepass};
+use bevy::render::{
+    batching::gpu_preprocessing::GpuPreprocessingSupport,
+    occlusion_culling::OcclusionCulling,
+    renderer::{RenderAdapter, RenderDevice},
+    view::NoIndirectDrawing,
+};
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+enum OcclusionTrial { Depth, Occlusion }
+#[derive(Resource)]
+struct TrialSupport(bool);
+#[derive(Component)]
+struct TrialDepth;
+#[derive(Component)]
+struct TrialOcclusion;
+fn install_occlusion(app: &mut App) {
+    let mode=match std::env::var("FOREST_PERF_OCCLUSION").as_deref(){
+        Ok("depth")=>OcclusionTrial::Depth,
+        Ok("occlusion")=>OcclusionTrial::Occlusion,
+        Ok(other)=>{eprintln!("FOREST_PERF_OCCLUSION unknown mode {other}");return;},
+        Err(_)=>return,
+    };
+    app.insert_resource(mode)
+        .add_systems(Startup, check_occlusion_device)
+        .add_systems(PostUpdate, apply_occlusion_trial);
+}
+fn check_occlusion_device(world:&mut World){
+    let support=world.contains_resource::<RenderDevice>()
+        && world.contains_resource::<RenderAdapter>()
+        && GpuPreprocessingSupport::from_world(world).is_culling_supported();
+    eprintln!("FOREST_PERF_OCCLUSION gpu_culling_supported={support}");
+    world.insert_resource(TrialSupport(support));
+}
+fn apply_occlusion_trial(
+    mut commands: Commands,
+    trial: Res<OcclusionTrial>,
+    support: Option<Res<TrialSupport>>,
+    play: Option<Res<crate::NativeSessionPlay>>,
+    cameras: Query<(Entity,&Camera,Has<DepthPrepass>,Has<DeferredPrepass>,Has<NoIndirectDrawing>,
+        Has<OcclusionCulling>,Has<TrialDepth>,Has<TrialOcclusion>),
+        (With<Camera3d>, Or<(With<crate::GlobalCamera>,With<crate::native_split_camera::SplitPartnerCamera>)>)>,
+){
+    for (id,camera,depth,deferred,no_indirect,occ,owned_depth,owned_occ) in &cameras {
+        let allowed=play.is_some() && camera.is_active && !deferred && !no_indirect
+            && (*trial==OcclusionTrial::Depth || support.as_ref().is_some_and(|s|s.0));
+        if !allowed {
+            if owned_occ {commands.entity(id).remove::<(TrialOcclusion,OcclusionCulling)>();}
+            if owned_depth {commands.entity(id).remove::<(TrialDepth,DepthPrepass)>();}
+            continue;
+        }
+        if !depth {
+            commands.entity(id).insert((TrialDepth,DepthPrepass));
+        }
+        if *trial==OcclusionTrial::Occlusion && !occ {
+            commands.entity(id).insert((TrialOcclusion,OcclusionCulling));
+            eprintln!("FOREST_PERF_OCCLUSION enabled camera={id:?}");
+        }
+    }
 }
