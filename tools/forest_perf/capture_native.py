@@ -63,7 +63,7 @@ def verify_stage(root, expected, source):
     return manifest, len(seen)
 
 
-def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False, bounded_seconds=None, profile_filter=None):
+def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False, bounded_seconds=None, profile_filter=None, road_async=None):
     env = {k:v for k,v in prior.items() if not k.upper().startswith(("FOREST_", "RESTSCANNER_", "WGPU_"))
            and k.upper() not in ("TRACE_CHROME", "RUST_LOG")}
     env.update(FOREST_ASSET_ROOT=str(assets), FOREST_FIELDBOOK="1",
@@ -80,6 +80,10 @@ def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=
     if profile_filter is not None:
         require(diagnostic and profile_filter in PROFILE_FILTERS,"profile filter requires a reviewed diagnostic preset")
         env.update(RUST_LOG=PROFILE_FILTERS[profile_filter])
+    if road_async is not None:
+        require(type(road_async) is int and road_async in (0,1) and diagnostic and scripted and bounded_seconds is not None and not overflow,
+                "road A/B mode requires bounded scripted diagnostic without snow overflow probe")
+        env.update(FOREST_ROAD_ASYNC=str(road_async))
     if diagnostic:
         env.update(TRACE_CHROME=str(run / "chrome-cpu.json"), FOREST_PERF_TRACE_MARKERS="1")
     return env
@@ -208,6 +212,17 @@ def write_json(path, obj):
         f.write("\n")
 
 
+def exe_has_marker(path, needle):
+    # Verify a reviewed flag is present in the pinned EXE without loading it all.
+    carry=b""
+    with path.open("rb") as f:
+        while chunk:=f.read(1024*1024):
+            if needle in carry+chunk:
+                return True
+            carry=chunk[-len(needle):]
+    return False
+
+
 def main():
     if len(sys.argv)>1 and sys.argv[1]=="raw":
         p=argparse.ArgumentParser(description="Raw existing CSV diagnostic only; not artifact-verified capture")
@@ -233,24 +248,22 @@ def main():
     p.add_argument("--overflow-probe",action="store_true",help="explicit FOREST_SNOW_PAGES=overflow-probe; only on reviewed compatible build")
     p.add_argument("--bounded-seconds",type=int,choices=range(8,13),help="reviewed bounded native cutoff build; scripted diagnostic only")
     p.add_argument("--profile-filter",choices=tuple(PROFILE_FILTERS),help="reviewed static-target RUST_LOG preset; diagnostic only")
+    p.add_argument("--road-async",type=int,choices=(0,1),help="explicit matched sync/async road comparison, bounded scripted diagnostic only")
     p.add_argument("--preflight",action="store_true",help="do not launch or create run; still verify hashes")
     a=p.parse_args()
     require(os.name=="nt","Windows capture only")
     require(a.profile_filter is None or a.mode=="diagnostic","profile filter requires diagnostic mode")
     require(a.bounded_seconds is None or a.scripted_cold_home and a.mode=="diagnostic",
             "bounded seconds require scripted diagnostic")
+    require(a.road_async is None or a.mode=="diagnostic" and a.scripted_cold_home and a.bounded_seconds is not None and not a.overflow_probe,
+            "road A/B mode requires bounded scripted diagnostic without snow overflow probe")
     if a.bounded_seconds is not None:
         # Explicit reviewed native executable, not an old build that silently
         # ignores the environment flag. Verify marker literal in pinned bytes
         # without reading the whole executable into RAM.
-        needle=b"FOREST_PERF_BOUNDED_SECONDS"
-        found=False;carry=b""
-        with a.exe.open("rb") as f:
-            while chunk:=f.read(1024*1024):
-                if needle in carry+chunk:
-                    found=True;break
-                carry=chunk[-len(needle):]
-        require(found,"pinned EXE lacks bounded capture implementation marker")
+        require(exe_has_marker(a.exe,b"FOREST_PERF_BOUNDED_SECONDS"),"pinned EXE lacks bounded capture implementation marker")
+    if a.road_async is not None:
+        require(exe_has_marker(a.exe,b"FOREST_ROAD_ASYNC"),"pinned EXE lacks road mode implementation marker")
     require(COMMIT.fullmatch(a.commit) and 1<=a.max_mib<=512,"invalid build commit or trace size cap")
     exe=a.exe.resolve(strict=True)
     assets=a.assets.resolve(strict=True)
@@ -264,6 +277,7 @@ def main():
               scenario=a.scenario,settings=a.settings,profile="dev-eisplanet-opt2"+("+perf-chrome-trace" if a.mode=="diagnostic" else ""),
               telemetry=a.telemetry,scripted_cold_home=a.scripted_cold_home,overflow_probe=a.overflow_probe,
               bounded_seconds=a.bounded_seconds,profile_filter=a.profile_filter,rust_log_filter=PROFILE_FILTERS.get(a.profile_filter),
+              max_mib=a.max_mib,road_async=a.road_async,
               scope=("fresh legacy direct Compact Solo; existing scripted cold-home proof; AppExit" if a.scripted_cold_home
                      else "fresh legacy direct Compact Solo; manual real input; app close normally"))
     if a.preflight:
@@ -272,7 +286,7 @@ def main():
     require(run.resolve(strict=True)==run,"output redirected")
     private=Path(tempfile.mkdtemp(prefix=".e353-native-",dir=Path.home().resolve(strict=True)))
     require(private.parent==Path.home().resolve(strict=True),"private slot not under owner home")
-    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe,a.bounded_seconds,a.profile_filter)
+    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe,a.bounded_seconds,a.profile_filter,a.road_async)
     write_json(run/"capture.json",meta)
     print("New private test only. Start Solo, compare chosen settings, real heat input for 5–10 seconds, close using normal game/window exit.",flush=True)
     with (run/"game-out.log").open("xb") as out,(run/"game-err.log").open("xb") as err:
@@ -337,7 +351,7 @@ def main():
             "captured_bounded_diagnostic_cutoff_not_acceptance" if cutoff is not None else
             "captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance")
     write_json(run/"capture-result.json",dict(status=status,game_exit=proc.returncode,exit_witness=exit_witness,
-                native_metrics_exit=normal_exit,raw_rows=raw["rows"],bounded_cutoff=cutoff,
+                native_metrics_exit=normal_exit,raw_rows=raw["rows"],bounded_cutoff=cutoff,road_async=a.road_async,
                 profiler_log=profiler_selection["selected"],profiler_log_reason=profiler_selection["reason"],
                 manual_stage_pairs_observed=trace_witness["manual_stage_pairs_observed"] if trace_witness else None,
                 full_e339_acceptance=False,manual_causality_acceptance=False))
