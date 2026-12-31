@@ -57,6 +57,19 @@ class FleetLaunchTests(unittest.TestCase):
             launch.frozen_env({"FOREST_STATION_NATIVE_QA":"0"},root,slot,"medium",True,True)
         self.assertNotIn("FOREST_STATION_NATIVE_QA",launch.frozen_env({"FOREST_STATION_NATIVE_QA":"1"},root,slot.with_name(launch.SLOT_NAME),"medium"))
 
+    def test_autoproof_explicit_qa_v2_only(self):
+        root=Path("E:/stage")
+        slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        normal=launch.frozen_env({},root,slot,"large",True,True)
+        proof=launch.frozen_env({},root,slot,"large",True,True,True)
+        self.assertEqual(proof,{**normal,"FOREST_STATION_NATIVE_AUTOPROOF":"1"})
+        with self.assertRaisesRegex(ValueError,"explicit Station QA V2"):
+            launch.frozen_env({},root,slot,"large",True,False,True)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({"FOREST_STATION_NATIVE_AUTOPROOF":"1"},root,slot,"large",True,True)
+        with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
+            launch.frozen_env({"FOREST_STATION_NATIVE_AUTOPROOF":"0"},root,slot,"large",True,True,True)
+
     def test_v2_rejects_protected_inherited_roles_network_and_slots(self):
         root, slot = Path("E:/stage"), Path("C:/private/v2") / launch.V2_SLOT_NAME
         for key,value in (("Forest_Book_Paged_Solo_Slot","old"), (launch.V2_SLOT_KEY,"wrong"),
@@ -219,6 +232,25 @@ class FleetLaunchTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"must be absent"):
                     launch.launch_native(exe,run,env,True,selected)
                 self.assertEqual(popen.call_count,1)
+
+    def test_autoproof_refuses_wrong_budget_detach_and_child_flag(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();home=root/"home";home.mkdir();assets=root/"assets";assets.mkdir()
+            manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"mock original manifest")
+            run=home/"actual-station-proof";exe=root/"game.exe";exe.write_bytes(b"mock actual binary")
+            slot=run/launch.V2_SLOT_NAME
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"small",True,True,True)
+            selected={"generation":"v2","planet_size":"small","rev":"a"*40,"exe_sha256":launch.sha(exe),
+                      "asset_stage_rev":launch.REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),
+                      "station_qa":True,"station_autoproof":True,"test_budget":True}
+            with patch.object(launch.subprocess,"Popen") as popen:
+                for choice,wait in (({**selected,"test_budget":False},True),(selected,False)):
+                    with self.assertRaisesRegex(ValueError,"dedicated 500k"):
+                        launch.launch_native(exe,run,env,wait,choice)
+                wrong=dict(env);wrong.pop("FOREST_STATION_NATIVE_AUTOPROOF")
+                with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
+                    launch.launch_native(exe,run,wrong,True,selected)
+                popen.assert_not_called();self.assertFalse(run.exists())
 
     def test_detach_never_fabricates_exit_or_window(self):
         with tempfile.TemporaryDirectory() as work:

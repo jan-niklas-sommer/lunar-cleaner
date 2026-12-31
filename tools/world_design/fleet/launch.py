@@ -65,7 +65,9 @@ def slot_name(generation_v2: bool) -> str:
     return V2_SLOT_NAME if generation_v2 else SLOT_NAME
 
 
-def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool, station_qa: bool = False) -> dict[str, str]:
+def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool, station_qa: bool = False,
+                         station_autoproof: bool = False) -> dict[str, str]:
+    require(not station_autoproof or station_qa and generation_v2, "Native startup proof requires explicit Station QA V2 Solo")
     require(not station_qa or generation_v2, "Station QA requires explicit V2 Solo")
     require(size in {"small", "medium", "large"}, "Invalid selected planet size")
     require(slot.name == slot_name(generation_v2), "Selected private slot filename differs from world generation")
@@ -76,6 +78,8 @@ def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool,
         selected["FOREST_PLANET_GENERATION_V2"] = "1"
     if station_qa:
         selected["FOREST_STATION_NATIVE_QA"] = "1"
+    if station_autoproof:
+        selected["FOREST_STATION_NATIVE_AUTOPROOF"] = "1"
     return selected
 
 
@@ -89,14 +93,14 @@ def reject_v2_conflicts(prior: dict[str, str], expected: dict[str, str]) -> None
         elif key.startswith(("FOREST_BOOK_", "FOREST_SESSION_", "FOREST_PLANET_JOIN_", "FOREST_PRODUCT_")) or key in {
             "FOREST_PRODUCT", "FOREST_GLOBAL_PROOF", "FOREST_GLOBAL_GAMEPLAY_PROOF", "FOREST_FLEET_PROOF"}:
             require(False, f"Protected private slot/network/proof selection incompatible with V2: {key}")
-        elif key in V2_INCOMPATIBLE or key == "FOREST_STATION_NATIVE_QA":
+        elif key in V2_INCOMPATIBLE or key in {"FOREST_STATION_NATIVE_QA", "FOREST_STATION_NATIVE_AUTOPROOF"}:
             require(value == "0", f"Incompatible V2 local Solo role/proof: {key}")
 
 
-def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False) -> dict[str, str]:
+def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False) -> dict[str, str]:
     # Windows env keys are case-insensitive. Existing V1 keeps its exact
     # isolated defaults. V2 additionally rejects protected inherited roles.
-    selected = selected_environment(root, slot, size, generation_v2, station_qa)
+    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof)
     if generation_v2:
         reject_v2_conflicts(prior, selected)
     result = {k: v for k, v in prior.items() if not k.upper().startswith("FOREST_")}
@@ -141,7 +145,10 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
                 "Original stage manifest changed after preflight")
         station_qa = selected.get("station_qa", False)
         require(type(station_qa) is bool, "Invalid native Station QA selection")
-        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa)
+        station_autoproof = selected.get("station_autoproof", False)
+        require(type(station_autoproof) is bool and (not station_autoproof or selected.get("test_budget") is True and wait),
+                "Native startup proof requires exact dedicated 500k test stage and observed exit")
+        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof)
         require({k: v for k, v in env.items() if k.upper().startswith("FOREST_")} == expected,
                 "Native role/environment/private slot changed after exact preflight")
         require(selected["rev"] != REV and selected["exe_sha256"] != EXE_HASH if generation_v2
@@ -318,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--size", choices=("small", "medium", "large"), default="small")
     ap.add_argument("--generation-v2", action="store_true", help="Explicit curated QA local Solo only, never V1 by fallback")
     ap.add_argument("--station-qa", action="store_true", help="Opt-in actual native Station/Fleet evidence hooks; V2 Solo only")
+    ap.add_argument("--station-autoproof", action="store_true", help="Actual native fresh V2 Solo startup proof only; requires QA, prepared 500k stage, observed exit")
     ap.add_argument("--v2-build-rev", help="Full reviewed V2 integrated source commit")
     ap.add_argument("--v2-exe-sha256", help="Measured SHA256 of the actual new V2 native executable")
     ap.add_argument("--budget500k", action="store_true", help="Use explicitly prepared isolated 500k test stage")
@@ -329,14 +337,20 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         require(not args.station_qa or args.generation_v2, "Station QA requires explicit V2 Solo")
+        require(not args.station_autoproof or args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
+                "Native startup proof requires explicit Station QA V2 Solo, verified 500k stage, and --wait")
         repo, exe, root = [p.resolve() for p in (args.repo, args.exe, args.assets)]
         rev, exe_hash = build_pin(repo, exe, args.generation_v2, args.v2_build_rev, args.v2_exe_sha256)
         if args.station_qa:
             helper = git(repo, "show", rev + ":examples/support/forest_session_station_qa.rs")
             require(b"FOREST_STATION_NATIVE_QA" in helper and b"WORLD_STATION_QA" in helper,
                     "Reviewed V2 source has no actual Station QA event hooks")
+        if args.station_autoproof:
+            helper = git(repo, "show", rev + ":examples/support/forest_session_station_autoproof.rs")
+            require(b"FOREST_STATION_NATIVE_AUTOPROOF" in helper and b"WORLD_STATION_AUTOPROOF PASS" in helper,
+                    "Reviewed V2 source has no actual fresh native startup proof driver")
         run = private_run_path(args.run_dir, root)
-        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa)
+        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof)
         bad = optical_audit(repo, rev)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
@@ -367,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
                     "slot": str(run / slot_name(args.generation_v2)), "v2_matching_stage_source_rows": compatible}
         if args.generation_v2:
             selected["station_qa"] = args.station_qa
+            selected["station_autoproof"] = args.station_autoproof
         print(json.dumps({"status": "preflight_only", **selected,
                           "argv": [str(exe)], "environment": {k: v for k, v in env.items() if k.startswith("FOREST_")},
                           "native_gameplay_proof": False}, indent=2), flush=True)
