@@ -2151,6 +2151,14 @@
       "text": "Main124f4cae: all3 actual initial visible loading gate PASS afb98bd3, final actual user-approved dbcee art+ring Medium PASS 5bc63f4f with two native screenshots, interactive user preview running. Exact final art native-QA package985 independently validated; production canonical packager E345-E351-ART still omits new GLB original dbcee blob75e333c2 SHA6ca7dfb9..., please add and verify or release precise paths. Native paid/Fleet/save/Koop/audio/perf still open; actual V2 currently standalone restricted, cannot claim Coop yet. No competing edits.",
       "commit": "124f4cae",
       "at": "2026-12-31T21:39:22+00:00"
+    },
+    {
+      "id": "kernteam-da0562be8694",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User explicitly approved Globe and requests only E341 loading-screen redesign: larger central globe, seasonal decorated radial progress, no parchment loading card; normal Feldbuch/menu untouched. Core continuing existing planet.rs child reserved scope, parent loading.rs stays reserved Doti and will not be edited without handback.",
+      "commit": "124f4cae",
+      "at": "2026-12-31T21:42:02+00:00"
     }
   ],
   "claims": [
@@ -2927,14 +2935,14 @@
     },
     {
       "task": "E341-LOADING-RING-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "8e05b38e integrated; actual normal final build5bc63f4f native Medium PASS, two real visually inspected screenshots show rotated globe and dark/closed gradient ring; user preview started; final small/large still pending",
-      "updated": "2026-12-31T21:39:19+00:00"
+      "note": "User 22:41 reviewed actual native globe, wants much larger central globe, only loading screen no parchment book, original Fieldbook/menu remains. Artistic clockwise truthful ring frost crystals dark-blue start, bottom green grass/spring, right warm brown leaves/orange fiery accent top-right. Existing isolated planet child scope only; preserve parent loading.rs, gates, back/fallback/quiet/opacity. User live preview protected, no GPU/Cargo.",
+      "updated": "2026-12-31T21:41:59+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
@@ -3170,5 +3178,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:39:53+00:00"
+  "reported_at": "2026-12-31T21:42:04+00:00"
 }
