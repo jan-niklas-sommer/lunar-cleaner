@@ -101,6 +101,7 @@ fn main() -> AppExit {
             price_label: format!("Preis  ·  {:.2}", price).replace('.', ","),
             action_label:book::CatalogActionLabel::PurchaseRequest,
             available: false,
+            live:None,
             availability_label: "Nur Ansicht · kein Rundenguthaben verbunden".into(),
         }
     })

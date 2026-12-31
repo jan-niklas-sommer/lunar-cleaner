@@ -735,14 +735,25 @@ fn navigation_action(
         _=>{},
     }
 }
+type MenuFocusKey=(cozy_menu::Page,cozy_menu::Action);
+fn update_menu_focus(prior:&mut Option<MenuFocusKey>,current:Option<MenuFocusKey>)->bool {
+    let changed=*prior!=current&&current.is_some();
+    *prior=current;
+    changed
+}
 fn focus_cue(
     focus:Res<InputFocus>,state:Res<cozy_menu::FieldState>,access:Res<cozy_menu::ForestBookAccess>,
-    buttons:Query<(),(With<cozy_menu::Action>,Without<InteractionDisabled>)>,
-    mut prior:Local<Option<Entity>>,mut queue:ResMut<MenuQueue>,window:Single<&Window,With<PrimaryWindow>>,
+    buttons:Query<&cozy_menu::Action,Without<InteractionDisabled>>,
+    mut prior:Local<Option<MenuFocusKey>>,mut queue:ResMut<MenuQueue>,window:Single<&Window,With<PrimaryWindow>>,
 ) {
-    let current=if state.is_hidden()||access.busy||!window.focused {None}else{focus.get().filter(|e|buttons.contains(*e))};
-    if *prior!=current&&current.is_some() {queue.offer(MenuCue::Focus);}
-    *prior=current;
+    // Fieldbook rebuilds replace entities and restore the same Action when
+    // language, display settings or access readback changes. A fresh Entity
+    // generation is not a new logical selection. Include Page so a genuinely
+    // different screen's Back (etc.) still has its normal focus feedback.
+    let current=if state.is_hidden()||access.busy||!window.focused {None}else{
+        focus.get().and_then(|e|buttons.get(e).ok()).map(|action|(state.page,*action))
+    };
+    if update_menu_focus(&mut prior,current){queue.offer(MenuCue::Focus);}
 }
 fn present_menu_audio(
     mut commands:Commands,cues:Option<Res<SessionMenuCues>>,mut queue:ResMut<MenuQueue>,
@@ -761,6 +772,29 @@ fn present_menu_audio(
     // FieldState.quiet is explicitly reduced motion, not an audio-mute alias.
     // Existing GlobalVolume is the sole master; only this actual UI voice
     // receives the independently selected UI-group gain. World never gates UI.
+}
+
+#[cfg(test)]
+mod menu_focus_tests {
+    use super::*;
+    use cozy_menu::{Action,Page};
+    #[test]
+    fn same_logical_action_after_entity_rebuild_has_no_extra_focus_cue(){
+        let mut world=World::new();
+        let mut prior=None;
+        let first=world.spawn(Action::Settings).id();
+        let key=(Page::Home,*world.get::<Action>(first).unwrap());
+        assert!(update_menu_focus(&mut prior,Some(key)));
+        assert!(world.despawn(first));
+        let replaced=world.spawn(Action::Settings).id();
+        assert_ne!(first,replaced);
+        let key=(Page::Home,*world.get::<Action>(replaced).unwrap());
+        assert!(!update_menu_focus(&mut prior,Some(key)));
+        assert!(update_menu_focus(&mut prior,Some((Page::Home,Action::Back))));
+        assert!(update_menu_focus(&mut prior,Some((Page::Settings,Action::Back))));
+        assert!(!update_menu_focus(&mut prior,None)); // hidden, busy or unfocused
+        assert!(update_menu_focus(&mut prior,Some((Page::Settings,Action::Back))));
+    }
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use bevy::{
     render::{Extract,ExtractSchedule,Render,RenderApp,RenderSystems,camera::ExtractedCamera,
         render_asset::RenderAssets,render_resource::TextureFormat,sync_world::MainEntity,
         texture::GpuImage,view::ViewTarget},
-    ui::UiTargetCamera,
+    ui::{UiTargetCamera,BackgroundGradient,ColorStop,LinearGradient},
     window::PrimaryWindow,
     world_serialization::{WorldAssetRoot,WorldInstance,WorldInstanceSpawner},
 };
@@ -36,10 +36,10 @@ impl MenuScene {
     pub(super) fn active(&self)->bool { self.stage.is_some() }
 }
 struct Stage {
-    root:Entity, camera:Entity, ui:Entity, photo:Entity, logo:Entity, wait:Entity,
+    root:Entity, camera:Entity, ui:Entity, photo:Entity, scrim:Entity, logo:Entity, wait:Entity,
     models:[Entity;3], gltf:Handle<Gltf>, home_gltf:Handle<Gltf>, target:Handle<Image>,
     players:Vec<(Entity,AnimationNodeIndex,f32)>, fire:Fire,
-    submitted:Arc<AtomicU32>,ready:bool,shown:bool,quiet:Option<bool>,narrow:Option<bool>,next_frame:f64,
+    submitted:Arc<AtomicU32>,ready:bool,shown:bool,quiet:Option<bool>,narrow:Option<bool>,scrim_narrow:Option<bool>,next_frame:f64,
 }
 struct Fire{atlas:Handle<Image>,cards:[Entity;2],cells:Vec<Handle<Mesh>>}
 impl Fire{
@@ -72,7 +72,7 @@ impl Fire{
     }
 }
 #[derive(Clone,Copy,Debug)]
-pub(super) struct Layout { pub book_offset:Vec2, pub zoom:f32, logo:Rect, picture:Rect }
+pub(super) struct Layout { pub book_offset:Vec2, pub zoom:f32, pub(super) logo:Rect, picture:Rect }
 fn rect(origin:Vec2,size:Vec2)->Rect{Rect::from_corners(origin,origin+size)}
 fn fit(area:Rect, aspect:f32)->Rect{
     let size=area.size();let w=size.x.min(size.y*aspect).max(0.);
@@ -90,14 +90,14 @@ fn camera_pose(narrow:bool)->Transform{
 }
 /// Full-bleed 16:9 rendered cabin, aspect-preserving cover. The same book
 /// stays in an independently reserved safe zone without framing the scene.
-pub(super) fn layout(screen:Vec2,book:Vec2)->Layout{
+pub(super) fn layout(screen:Vec2,book:Vec2,premium_home:bool)->Layout{
     let s=screen.max(Vec2::ONE);
     let margin=(s.min_element()*0.03).clamp(4.,28.).min(s.min_element()*0.05);
     let narrow=s.x<s.y*1.35;
     let (book_box,logo)=if !narrow{
         let col=(s.x*0.43).min(s.y*0.68);
         let width=(col-2.*margin).max(1.);
-        let title_h=(s.y*0.18).min(210.);
+        let title_h=if premium_home{(s.y*0.28).min(260.)}else{(s.y*0.18).min(210.)};
         let logo=fit(rect(Vec2::splat(margin),Vec2::new(width,title_h)),2.);
         let book_box=rect(Vec2::new(margin,title_h+margin*1.5),
             Vec2::new(width,(s.y-title_h-2.5*margin).max(1.)));
@@ -115,6 +115,15 @@ pub(super) fn layout(screen:Vec2,book:Vec2)->Layout{
     let full=source*cover;
     let offset=(s-full)*Vec2::new(if narrow{0.52}else{0.57},0.58);
     Layout{book_offset,zoom,logo,picture:rect(offset,full)}
+}
+fn home_scrim(narrow:bool)->BackgroundGradient{
+    let tone=|alpha|Color::srgba(0.047,0.114,0.133,alpha);
+    let stops=if narrow{vec![ColorStop::new(tone(0.88),percent(0)),ColorStop::new(tone(0.72),percent(45)),
+        ColorStop::new(tone(0.),percent(70)),ColorStop::new(tone(0.),percent(100))]}
+    else{vec![ColorStop::new(tone(0.87),percent(0)),ColorStop::new(tone(0.62),percent(24)),
+        ColorStop::new(tone(0.17),percent(44)),ColorStop::new(tone(0.),percent(57)),ColorStop::new(tone(0.),percent(100))]};
+    let angle=if narrow{LinearGradient::TO_TOP}else{LinearGradient::TO_RIGHT};
+    LinearGradient::new(angle,stops).into()
 }
 fn requested(state:&FieldState, access:Option<&ForestBookAccess>, loading:Option<&LoadingScreen>)->bool{
     !state.is_hidden() && access.is_some_and(|a| !a.can_leave&&!a.busy)
@@ -172,11 +181,14 @@ fn spawn(world:&mut World,ui_camera:Entity)->Stage{
     // background, never a framed snapshot; the opaque matte stays only until
     // real submission. The logo and independent fieldbook stay on top.
     let photo=world.spawn((ChildOf(ui),ImageNode::new(target.clone()),Visibility::Hidden,pos(0.,0.,1.,1.),Pickable::IGNORE)).id();
+    let scrim=world.spawn((Name::new("E347 cinematic readability fade"),ChildOf(ui),Pickable::IGNORE,
+        Node{position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),..default()},
+        home_scrim(false))).id();
     let logo=world.spawn((Name::new("A Little Warmer approved logo"),ChildOf(ui),logo_image,pos(0.,0.,1.,1.),Pickable::IGNORE)).id();
     let wait=world.spawn((ChildOf(ui),Text::new(""),font,TextColor(brand::CREAM),TextLayout::justify(Justify::Center),
         pos(0.,0.,1.,1.),Pickable::IGNORE)).id();
-    Stage{root,camera,ui,photo,logo,wait,models,gltf:server.load(CAT),home_gltf:server.load(CABIN),target,players:vec![],fire,
-        submitted:Arc::new(AtomicU32::new(0)),ready:false,shown:false,quiet:None,narrow:None,next_frame:0.}
+    Stage{root,camera,ui,photo,scrim,logo,wait,models,gltf:server.load(CAT),home_gltf:server.load(CABIN),target,players:vec![],fire,
+        submitted:Arc::new(AtomicU32::new(0)),ready:false,shown:false,quiet:None,narrow:None,scrim_narrow:None,next_frame:0.}
 }
 
 fn clear(world:&mut World,stage:Stage){
@@ -280,8 +292,16 @@ fn sync(world:&mut World){
         });
         let Some(size)=wh else{return};
         let size=size/world.resource::<UiScale>().0.max(0.01);
-        let l=layout(size,Vec2::new(600.,704.));
+        let premium_home=world.resource::<FieldState>().page==Page::Home;
+        let l=layout(size,Vec2::new(600.,704.),premium_home);
         let narrow=size.x<size.y*1.35;
+        if stage.scrim_narrow!=Some(narrow){
+            stage.scrim_narrow=Some(narrow);
+            if let Some(mut gradient)=world.get_mut::<BackgroundGradient>(stage.scrim){gradient.set_if_neq(home_scrim(narrow));}
+        }
+        if let Some(mut v)=world.get_mut::<Visibility>(stage.scrim){
+            v.set_if_neq(if premium_home{Visibility::Inherited}else{Visibility::Hidden});
+        }
         if stage.narrow!=Some(narrow){
             stage.narrow=Some(narrow);
             if let Some(mut v)=world.get_mut::<Transform>(stage.camera){v.set_if_neq(camera_pose(narrow));}
@@ -331,7 +351,7 @@ mod tests{
     #[test]fn book_cat_and_logo_never_overlap(){
         let book=Vec2::new(600.,704.);
         for s in [Vec2::new(1280.,720.),Vec2::new(1920.,1080.),Vec2::new(3440.,1440.),Vec2::new(720.,1280.),Vec2::new(800.,600.)]{
-            let l=layout(s,book);
+            let l=layout(s,book,true);
             let actual=rect(l.book_offset+(book-book*l.zoom)*0.5,book*l.zoom);
             for r in [actual,l.logo]{assert!(r.min.cmpge(Vec2::splat(-0.02)).all()&&r.max.cmple(s+Vec2::splat(0.02)).all());}
             let no_overlap=|a:Rect,b:Rect|a.max.x<=b.min.x+0.02||b.max.x<=a.min.x+0.02||a.max.y<=b.min.y+0.02||b.max.y<=a.min.y+0.02;

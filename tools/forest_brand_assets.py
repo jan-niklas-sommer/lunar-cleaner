@@ -23,6 +23,19 @@ LOGO_BYTES = 1909668
 MAX_MANIFEST = 512 * 1024
 PATH = re.compile(r"assets/ui/alw/(?:foundation|menu|hud|shop|map_settings|icons/raster)/[a-z0-9][a-z0-9_-]*\.png\Z")
 
+# Existing original model portraits are reused by the wide equipment shop while
+# each new illustrated icon is individually approved. Explicit (not a glob):
+# no other catalogue assets, proof files or old icon bank are staged.
+BRAND_CATALOG_PORTRAITS = frozenset(
+    f"assets/ui/catalog/{name}.png"
+    for name in (
+        "atem", "feuerstock", "feuerzeug", "sturmfeuerzeug", "bunsenbrenner",
+        "unkrautbrenner", "doppel_unkrautbrenner", "flammenwerfer",
+        "grosser_flammenwerfer", "lava_gun", "lavawerfer", "plasmapistole",
+        "plasmagewehr", "plasmawerfer", "jetpack",
+    )
+)
+
 
 def unique_object(items):
     out = {}
@@ -51,7 +64,7 @@ def load_brand_manifest(inventory, read_source):
     if not isinstance(rows, dict) or not 1 <= len(rows) <= 1024:
         raise ValueError("Invalid branded runtime file count")
     for path, row in rows.items():
-        if not PATH.fullmatch(path) or not isinstance(row, dict) or set(row) != {"git_blob", "sha256", "bytes"}:
+        if (not PATH.fullmatch(path) and path not in BRAND_CATALOG_PORTRAITS) or not isinstance(row, dict) or set(row) != {"git_blob", "sha256", "bytes"}:
             raise ValueError(f"Unsafe or invalid branded runtime record: {path}")
         if (not re.fullmatch(r"[0-9a-f]{40}", str(row["git_blob"])) or inventory.get(path) != row["git_blob"]
                 or not re.fullmatch(r"[0-9a-f]{64}", str(row["sha256"])) or type(row["bytes"]) is not int
@@ -71,14 +84,14 @@ def verify_brand_bytes(path, data, row):
 
 def check_brand_manifest(report, rows, digest):
     expected = {path: {"path": path[len("assets/"):], **row} for path, row in rows.items()}
-    actual = {path: row for path, row in report.get("files", {}).items() if path.startswith(BRAND_ROOT)}
+    actual = {path: row for path, row in report.get("files", {}).items() if path.startswith(BRAND_ROOT) or path in rows}
     if actual != expected or report.get("branding_profile") != (BRAND_PROFILE if rows else None) or report.get("branding_manifest_sha256") != digest:
         raise ValueError("Staged A Little Warmer runtime closure differs from selected immutable inventory")
 
 
 def check_brand_namespace(out, rows):
     """Reject stale, unlisted, indirect files even if absent from prior manifest."""
-    wanted = {p[len("assets/"):] for p in rows}
+    wanted = {p[len("assets/"):] for p in rows if p.startswith(BRAND_ROOT)}
     root = out / "ui" / "alw"
     actual = set()
     if root.exists() or root.is_symlink():

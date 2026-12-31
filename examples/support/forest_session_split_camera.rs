@@ -136,17 +136,33 @@ impl SplitHud{
         let panel_image=material.image(assets.load(material.path));
         let root=world.spawn((Name::new("E292 P2 confirmed HUD"),UiTargetCamera(camera),Pickable::IGNORE,
             Node{position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),..default()})).id();
-        let panel=world.spawn((ChildOf(root),Pickable::IGNORE,
-            Node{position_type:PositionType::Absolute,left:px(14.),top:px(14.),width:px(342.),max_width:percent(86.),
-                flex_direction:FlexDirection::Column,row_gap:px(4.),padding:UiRect::all(px(12.)),
+        // A P2 camera owns its own logical viewport. Keep identity/tool and
+        // confirmed shared economy in opposite small corners; long input or
+        // shop instructions belong at the lower edge rather than a tall
+        // top-left sheet expanding through the actual play area. Same
+        // passive labels, shared material, active camera and authority.
+        let corner=|left:bool|Node{
+            position_type:PositionType::Absolute,top:px(14.),
+            left:if left{px(14.)}else{Val::Auto},right:if left{Val::Auto}else{px(14.)},
+            width:percent(43.),max_width:px(300.),flex_direction:FlexDirection::Column,
+            padding:UiRect::axes(px(12.),px(7.)),border_radius:BorderRadius::all(px(brand::RADIUS)),
+            ..default()
+        };
+        let identity=world.spawn((ChildOf(root),Pickable::IGNORE,Name::new("P2 actual identity and selected tool"),
+            corner(true),BackgroundColor(material.fallback),panel_image.clone())).id();
+        let statistics=world.spawn((ChildOf(root),Pickable::IGNORE,Name::new("P2 confirmed team funds and progress"),
+            corner(false),BackgroundColor(material.fallback),panel_image.clone())).id();
+        let status_panel=world.spawn((ChildOf(root),Pickable::IGNORE,Name::new("P2 actual state / control guidance"),
+            Node{position_type:PositionType::Absolute,left:px(14.),bottom:px(14.),width:percent(83.),max_width:px(660.),
+                flex_direction:FlexDirection::Column,padding:UiRect::axes(px(12.),px(7.)),
                 border_radius:BorderRadius::all(px(brand::RADIUS)),..default()},
             BackgroundColor(material.fallback),panel_image)).id();
-        let label=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
-            TextFont{font:bold.into(),..TextFont::from_font_size(18.)},TextColor(brand::CREAM))).id();
-        let metrics=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
-            TextFont{font:mono.into(),..TextFont::from_font_size(13.)},TextColor(brand::ICE))).id();
-        let status=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
-            TextFont{font:regular.into(),..TextFont::from_font_size(13.)},TextColor(brand::MUTED))).id();
+        let label=world.spawn((ChildOf(identity),Pickable::IGNORE,Text::new(""),
+            TextFont{font:bold.into(),..TextFont::from_font_size(17.)},TextColor(brand::CREAM))).id();
+        let metrics=world.spawn((ChildOf(statistics),Pickable::IGNORE,Text::new(""),
+            TextFont{font:mono.into(),..TextFont::from_font_size(14.)},TextColor(brand::CREAM))).id();
+        let status=world.spawn((ChildOf(status_panel),Pickable::IGNORE,Text::new(""),
+            TextFont{font:regular.into(),..TextFont::from_font_size(14.)},TextColor(brand::CREAM))).id();
         let reticle=world.spawn((ChildOf(root),Pickable::IGNORE,ImageNode::new(reticle_image),
             Node{position_type:PositionType::Absolute,left:percent(50.),top:percent(50.),width:px(23.),height:px(23.),
                 margin:UiRect{left:px(-11.5),top:px(-11.5),..default()},..default()},Visibility::Hidden)).id();
@@ -163,7 +179,7 @@ impl SplitHud{
         let title=format!("{} · {}",lang.text("Spieler 2","Player 2"),view.tool_name);
         let activity=if view.paused{lang.text("Pausiert","Paused")}else if view.controls_ready{lang.text("Bereit","Ready")}
             else{lang.text("Eingabe gesperrt","Controls locked")};
-        let metrics=format!("{} {}  ·  {} {} m²",
+        let metrics=format!("{} {}\n{} {} m²",
             lang.text("Teamkasse","Shared funds"),lang.plain_decimal(view.shared_balance,2),
             lang.text("Aufgetaut","Thawed"),lang.plain_decimal(view.shared_area_m2,2));
         let near=lang.text("Lokaler Koop · zu Fuß","Local co-op · on foot");

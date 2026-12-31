@@ -41,7 +41,14 @@ pub struct Transition{
 /// Re-target from current sampled pose when input changes mid-transition;
 /// caller removes completed transitions rather than polling every UI widget.
 pub fn transition(from:Pose,state:State,kind:MotionKind,policy:MotionPolicy)->Transition{
-    transition_to(from,Pose::for_state(state),kind,policy)
+    let to=Pose::for_state(state);
+    // Disabling a live control is a semantic change, not a hover exit.
+    // Remove any residual lift/press immediately; the independent focus ring
+    // and disabled explanation remain the caller's responsibility.
+    if state==State::Disabled{
+        return Transition{from:to,to,elapsed:0.,duration:0.};
+    }
+    transition_to(from,to,kind,policy)
 }
 /// Dialog, page and receipt animations use explicit poses rather than
 /// inventing input states. The semantic text/result appears immediately.
@@ -108,6 +115,41 @@ pub const fn cue(origin:FeedbackOrigin)->Option<FeedbackCue>{
         assert!(active.done());assert_eq!(reduced.scale,1.);assert_eq!(reduced.lift_px,0.);
         let zero=transition(sample,State::Selected,MotionKind::Select,MotionPolicy::Reduced);
         assert!(zero.done());assert_eq!(zero.sample().lift_px,0.);
+    }
+    #[test]fn disabling_an_inflight_control_immediately_settles_without_masking_focus(){
+        let mut hover=transition(Pose::default(),State::Hover,MotionKind::Hover,MotionPolicy::Full);
+        let moving=hover.advance(0.055,MotionPolicy::Full);
+        assert_ne!(moving,Pose::default());
+        let visual=VisualState{hovered:true,pressed:true,focused:true,selected:true,disabled:true,..Default::default()};
+        for policy in [MotionPolicy::Full,MotionPolicy::Reduced]{
+            let disabled=transition(moving,visual.state(),MotionKind::Press,policy);
+            assert!(disabled.done());
+            assert_eq!(disabled.sample(),Pose::default());
+            assert!(visual.focus_ring());
+        }
+    }
+    #[test]fn monotonic_finite_finish_at_supported_frame_rates(){
+        for fps in [30.,60.,144.]{
+            let dt=1./fps;
+            let target=Pose::for_state(State::Hover);
+            let mut t=transition(Pose::default(),State::Hover,MotionKind::Hover,MotionPolicy::Full);
+            let mut last=t.sample();
+            let frames=(MotionKind::Hover.seconds()/dt).ceil() as usize;
+            for _ in 0..=frames{
+                let next=t.advance(dt,MotionPolicy::Full);
+                assert!(next.lift_px>=last.lift_px&&next.lift_px<=target.lift_px);
+                last=next;
+            }
+            assert!(t.done());assert_eq!(last,target);
+        }
+    }
+    #[test]fn switching_reduced_motion_mid_transition_preserves_semantics_without_replay(){
+        let mut t=transition(Pose::default(),State::Pressed,MotionKind::Press,MotionPolicy::Full);
+        t.advance(0.025,MotionPolicy::Full);
+        let settled=t.advance(0.,MotionPolicy::Reduced);
+        assert!(t.done());assert_eq!(settled.scale,1.);assert_eq!(settled.lift_px,0.);
+        assert_eq!(settled.accent,Pose::for_state(State::Pressed).accent);
+        assert_eq!(t.advance(0.5,MotionPolicy::Full),settled);
     }
     #[test]fn visual_samples_and_remote_replays_never_play_sfx(){
         assert_eq!(cue(FeedbackOrigin::VisualOnly),None);

@@ -4,6 +4,34 @@ use super::*;
 
 const GROUPS:usize=4;
 const RIBBON:usize=3;
+const SHOP_ROWS:usize=5;
+/// View-only typed terms from the actual current offer. No balance or game
+/// action is reconstructed from localized strings.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum CatalogViewRole { Local, Guest, Sandbox }
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum CatalogHeat {
+    Direct { area_m2_s:f64, reach_m:f64 },
+    Configured { area_m2_pulse:f64, cadence_s:f64, reach_m:f64 },
+}
+impl CatalogHeat {
+    pub fn from_offer(budget:f64,step:f64,reach:f64,configured:bool)->Option<Self>{
+        if !budget.is_finite()||budget<=0.||!step.is_finite()||step<=0.||!reach.is_finite()||reach<=0.{return None;}
+        if configured {Some(Self::Configured{area_m2_pulse:budget,cadence_s:step,reach_m:reach})}
+        else{let area_m2_s=budget/step;(area_m2_s.is_finite()&&area_m2_s>0.).then_some(Self::Direct{area_m2_s,reach_m:reach})}
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct CatalogLive{
+    pub owned:bool,pub equipped:bool,pub price_euros:Option<f64>,pub heat:Option<CatalogHeat>,pub role:CatalogViewRole,
+}
+/// Separate live read to avoid rebuilding controls or losing focus while
+/// automatic robots keep earning funds. No independent wallet or command.
+#[derive(Resource,Clone,Copy,Debug,PartialEq)]
+pub struct ForestBookShopWallet{pub balance:f64}
+#[derive(Component,Clone,Copy)]
+pub(super) enum ShopWalletText{Balance,After}
+
 use super::brand::{self, CREAM, WARM};
 const ALBUM: &str="ui/alw/shop/equipment-stage.png";
 const INDUSTRY: &str="ui/alw/shop/industry-stage.png";
@@ -13,14 +41,15 @@ pub(super) struct ShopOrderBinding {
     id:String,
     price:String,
     verb:CatalogActionLabel,
+    live:Option<CatalogLive>,
 }
 /// Exactly the visible purchase/equip row. Current ownership, funds and
 /// placement are additionally revalidated by the unchanged native receiver.
 pub(super) fn selected_order(state:&FieldState,data:&BookData,binding:&ShopOrderBinding)->Option<String>{
     if state.hidden||state.page!=Page::Shop{return None;}
     data.catalog.get(state.catalog_index).filter(|item|
-        item.available&&item.id==binding.id&&item.price_label==binding.price&&item.action_label==binding.verb
-        &&matches!(item.action_label,CatalogActionLabel::PurchaseRequest|CatalogActionLabel::Equip))
+        shop_order_available(item)&&item.id==binding.id&&item.price_label==binding.price&&item.action_label==binding.verb
+        &&item.live==binding.live)
         .map(|item|item.id.clone())
 }
 fn tool_category(id:&str)->u8{
@@ -40,8 +69,8 @@ fn tool_group_label(group:u8,lang:Language)->&'static str{
 }
 fn recommended(data:&BookData,group:Option<u8>)->Option<usize>{
     let valid=|i:&CatalogItem|group.is_none_or(|g|g==tool_category(&i.id));
-    data.catalog.iter().position(|i|valid(i)&&i.available&&i.action_label==CatalogActionLabel::PurchaseRequest)
-        .or_else(||data.catalog.iter().position(|i|valid(i)&&i.action_label==CatalogActionLabel::PurchaseRequest))
+    data.catalog.iter().position(|i|valid(i)&&shop_order_available(i)&&i.action_label==CatalogActionLabel::PurchaseRequest&&!i.live.is_some_and(|r|r.owned))
+        .or_else(||data.catalog.iter().position(|i|valid(i)&&i.action_label==CatalogActionLabel::PurchaseRequest&&!i.live.is_some_and(|r|r.owned)))
         .or_else(||data.catalog.iter().position(|i|valid(i)))
 }
 fn group_members<T>(rows:&[T],group:u8,category:impl Fn(&T)->u8)->Vec<usize>{
@@ -233,19 +262,6 @@ fn abbreviate(title:&str,max:usize)->String{
     if title.chars().count()<=max{return title.to_owned();}
     title.chars().take(max.saturating_sub(1)).chain(std::iter::once('…')).collect()
 }
-fn tool_ribbon_label(item:&CatalogItem,lang:Language)->String{
-    let short=match item.id.as_str(){
-        "atem"=>lang.text("Atem","Breath"),"feuerstock"=>lang.text("Feuer-\nstein","Flint"),
-        "feuerzeug"=>lang.text("Feuer-\nzeug","Lighter"),"sturmfeuerzeug"=>lang.text("Sturm-\nfeuer","Storm\nlighter"),
-        "bunsenbrenner"=>lang.text("Bunsen","Bunsen"),"unkrautbrenner"=>lang.text("Unkraut","Weed\nburner"),
-        "doppel_unkrautbrenner"=>lang.text("Doppel","Twin"),"flammenwerfer"=>lang.text("Flamme","Flamer"),
-        "grosser_flammenwerfer"=>lang.text("Groß-\nflamme","Large\nflamer"),
-        "lava_gun"=>lang.text("Lava-Gun","Lava gun"),"lavawerfer"=>lang.text("Lava-\nwerfer","Lava\nthrower"),
-        "plasmapistole"=>lang.text("Plasma-\npistole","Plasma\npistol"),"plasmagewehr"=>lang.text("Plasma-\ngewehr","Plasma\nrifle"),
-        "plasmawerfer"=>lang.text("Plasma-\nwerfer","Plasma\nthrower"),"jetpack"=>"Jetpack",
-        _=>return abbreviate(&lang.equipment_name(&item.id,&item.name),8),
-    };short.to_owned()
-}
 fn industry_ribbon_label(row:&ForestIndustryOption,lang:Language)->String{
     match row.command{
         ForestIndustryCommand::PurchaseRank{track,rank}|ForestIndustryCommand::InspectRank{track,rank}=>{
@@ -272,57 +288,213 @@ fn industry_ribbon_label(row:&ForestIndustryOption,lang:Language)->String{
 fn footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(Action,Entity)>){
     compact(c,p,a,Action::Back,lang.text("‹  Zurück","‹  Back"),[74.,646.,442.,48.],false,true,40,buttons);
 }
+fn shop_order_available(item:&CatalogItem)->bool{
+    item.available&&matches!(item.action_label,CatalogActionLabel::PurchaseRequest|CatalogActionLabel::Equip)
+        &&!item.live.is_some_and(|r|r.equipped)
+}
+/// The 14 canonical tools fit in four categories of at most five rows.
+/// Future catalogue rows stay inspectable through explicit page endpoints.
+fn shop_members_on_page(members:&[usize],index:usize)->&[usize]{
+    let at=members.iter().position(|&i|i==index).unwrap_or(0);
+    let start=at/SHOP_ROWS*SHOP_ROWS;
+    &members[start..members.len().min(start+SHOP_ROWS)]
+}
+fn shop_price(item:&CatalogItem,lang:Language)->String{
+    if let Some(live)=item.live{
+        if live.equipped{return lang.text("Ausgerüstet","Equipped").into();}
+        if live.owned{return lang.text("Im Besitz","Owned").into();}
+        if live.role==CatalogViewRole::Sandbox&&live.heat.is_some(){return lang.text("Sandbox: kostenlos","Sandbox: free").into();}
+        if let Some(price)=live.price_euros.filter(|p|p.is_finite()&&*p>=0.){return format!("{} €",lang.plain_decimal(price,2));}
+    }
+    item.price_label.clone()
+}
+fn shop_caption(item:&CatalogItem,lang:Language)->&'static str{
+    if let Some(live)=item.live{
+        if live.equipped{return lang.text("Ausgerüstet","Equipped");}
+        if live.owned&&matches!(item.action_label,CatalogActionLabel::Equip|CatalogActionLabel::PurchaseRequest){return lang.text("Ausrüsten","Equip");}
+        if item.action_label==CatalogActionLabel::PurchaseRequest{
+            return match live.role{
+                CatalogViewRole::Local=>lang.text("Kaufen","Buy"),
+                CatalogViewRole::Guest=>lang.text("Kauf anfragen","Request purchase"),
+                CatalogViewRole::Sandbox=>lang.text("Freischalten","Unlock"),
+            };
+        }
+    }
+    item.action_label.text(lang)
+}
+fn post_buy_balance(item:&CatalogItem,wallet:Option<f64>)->Option<f64>{
+    let wallet=wallet.filter(|v|v.is_finite()&&*v>=0.)?;
+    let live=item.live?;
+    if !shop_order_available(item)||live.owned||live.equipped||live.role==CatalogViewRole::Sandbox
+        ||item.action_label!=CatalogActionLabel::PurchaseRequest{return None;}
+    let price=live.price_euros.filter(|v|v.is_finite()&&*v>=0.&&*v<=wallet)?;
+    Some(wallet-price)
+}
+/// Direct and configured effects have different canonical units; never use
+/// a guessed DPS conversion or present theoretical maxima as actual receipts.
+fn heat_summary(heat:CatalogHeat,lang:Language)->(String,String){
+    match heat{
+        CatalogHeat::Direct{area_m2_s,reach_m}=> (
+            format!("{} m²/s",lang.plain_decimal(area_m2_s,3)),
+            format!("{} m",lang.plain_decimal(reach_m,2))),
+        CatalogHeat::Configured{area_m2_pulse,cadence_s,reach_m}=> (
+            format!("{} {} / {} s",lang.plain_decimal(area_m2_pulse,3),lang.text("m²/Impuls","m²/pulse"),lang.plain_decimal(cadence_s,2)),
+            format!("{} m",lang.plain_decimal(reach_m,2))),
+    }
+}
+fn selected_comparison(data:&BookData,item:&CatalogItem)->Option<(usize,CatalogHeat,CatalogHeat)>{
+    let candidate=item.live?.heat?;
+    let (index,baseline)=data.catalog.iter().enumerate().find_map(|(i,row)|{
+        let actual=row.live?;
+        (actual.equipped&&row.id!=item.id).then_some((i,actual.heat?))
+    })?;
+    Some((index,baseline,candidate))
+}
+fn receipt_balance(wallet:Option<Res<ForestBookShopWallet>>)->Option<f64>{
+    wallet.as_ref().map(|w|w.balance).filter(|v|v.is_finite()&&*v>=0.)
+}
+/// Repaint only two localized readouts as the actual wallet changes. No
+/// optimistic ownership, debit or resource change is made by this system.
+pub(super) fn update_shop_wallet(wallet:Option<Res<ForestBookShopWallet>>,data:Res<BookData>,state:Res<FieldState>,
+    language:Option<Res<ForestBookLanguage>>,mut labels:Query<(&ShopWalletText,&mut Text)>)
+{
+    if state.hidden||state.page!=Page::Shop{return;}
+    let changed=wallet.as_ref().is_none_or(|v|v.is_changed())||data.is_changed()||state.is_changed()
+        ||language.as_ref().is_some_and(|v|v.is_changed());
+    let balance=receipt_balance(wallet);
+    let lang=language.as_ref().map_or(Language::De,|v|v.0);
+    let current=data.catalog.get(state.catalog_index);
+    for (field,mut label) in &mut labels{
+        if !changed&&!label.is_added(){continue;}
+        let value=match field{
+            ShopWalletText::Balance=>balance.map(|v|format!("{} €",lang.plain_decimal(v,2)))
+                .unwrap_or_else(||lang.text("Nicht bestätigt","Not confirmed").into()),
+            ShopWalletText::After=>current.and_then(|r|post_buy_balance(r,balance)).map(|v|format!("{} {} €",lang.text("Nach Kauf voraussichtlich:","Estimated after purchase:"),lang.plain_decimal(v,2)))
+                .unwrap_or_default(),
+        };
+        if label.0!=value{label.0=value;}
+    }
+}
+fn shop_heading(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,lang:Language){
+    image(c,p,a,"alw-logo",37.,20.,234.,105.);
+    text(c,p,a,lang.text("Werkbank","Workbench"),280.,32.,670.,45.,true,CREAM);
+    text(c,p,a,lang.text("Ausrüstung für den nächsten Schritt.","Gear for the next step."),284.,88.,700.,21.,false,brand::MUTED);
+    panel(c,p,server,1070.,28.,286.,95.);
+    text(c,p,a,lang.text("BESTÄTIGTE TEAMKASSE","CONFIRMED TEAM FUNDS"),1090.,39.,250.,15.,true,brand::ICE);
+    let e=text(c,p,a,lang.text("Nicht bestätigt","Not confirmed"),1090.,72.,250.,28.,true,WARM);
+    c.entity(e).insert(ShopWalletText::Balance);
+}
 fn shop_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool){
     if native_access{
-        // Reuse the same actual fieldbook transition; Studio (no real native
-        // access) never shows an affordance with no owner.
-        compact(c,p,a,Action::Industry,lang.text("Versorgung & Forschung ›","Supply & research ›"),[74.,646.,282.,48.],false,true,39,buttons);
-        compact(c,p,a,Action::Back,lang.text("‹ Zurück","‹ Back"),[362.,646.,154.,48.],false,true,40,buttons);
-    }else{footer(c,p,a,lang,buttons);}
+        compact(c,p,a,Action::Industry,lang.text("Versorgung & Forschung >","Supply & research >"),[42.,680.,420.,57.],false,true,40,buttons);
+        compact(c,p,a,Action::Back,lang.text("< Zurück","< Back"),[475.,680.,225.,57.],false,true,41,buttons);
+    }else{
+        compact(c,p,a,Action::Back,lang.text("< Zurück","< Back"),[42.,680.,658.,57.],false,true,41,buttons);
+    }
+}
+fn shop_row(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,item:&CatalogItem,index:usize,selected:bool,y:f32,lang:Language,buttons:&mut Vec<(Action,Entity)>,order:i32){
+    // Secondary rows remain dark regardless of selected state; independent
+    // selected marker/focus ring from the shared brand, not a second UI owner.
+    let state=if selected{brand::State::Selected}else{brand::State::Normal};
+    let key=Action::ShopSelect(index);
+    let name=lang.equipment_name(&item.id,&item.name);
+    let e=c.spawn((ChildOf(p),Name::new(name.clone()),Button,key,Hovered::default(),BrandedAction,
+        TabIndex(order),a.button(brand::Tone::Secondary,state),pos(42.,y,658.,72.))).id();
+    if selected{c.entity(e).insert(BrandedSelected);}
+    buttons.push((key,e));
+    art(c,e,server,catalog_art(item,96),13.,7.,58.,58.);
+    // Separate non-interactive content preserves the semantic accent colors.
+    // Shared button style recolors its direct labels only; all row actions
+    // are always inspectable even when their actual purchase is unavailable.
+    let content=c.spawn((ChildOf(e),Pickable::IGNORE,pos(0.,0.,658.,72.))).id();
+    text(c,content,a,&name,84.,7.,364.,21.,true,CREAM);
+    let status=shop_price(item,lang);
+    let color=if item.live.is_some_and(|r|r.owned){brand::SUCCESS}else if shop_order_available(item){WARM}else{brand::MUTED};
+    text(c,content,a,&status,457.,11.,186.,19.,true,color);
+    text(c,content,a,&item.availability_label,85.,39.,555.,15.,false,if shop_order_available(item){brand::ICE}else{brand::MUTED});
+    let ring=image(c,e,a,"alw-focus",-2.,-2.,662.,76.);
+    c.entity(ring).insert((Ring(e),Visibility::Hidden));
+}
+fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,buttons:&mut Vec<(Action,Entity)>){
+    let enabled=shop_order_available(item);
+    let visual=if enabled{brand::State::Normal}else{brand::State::Disabled};
+    let caption=shop_caption(item,lang);
+    let e=c.spawn((ChildOf(p),Name::new(caption),Button,Action::Order,Hovered::default(),BrandedAction,Primary,
+        a.button(brand::Tone::Primary,visual),pos(725.,680.,630.,57.))).id();
+    if enabled{c.entity(e).insert((TabIndex(35),ShopOrderBinding{id:item.id.clone(),price:item.price_label.clone(),verb:item.action_label,live:item.live}));buttons.push((Action::Order,e));}
+    else{c.entity(e).insert(InteractionDisabled);}
+    let label=if item.live.is_some_and(|v|v.owned||v.equipped){caption.into()}
+        else if item.live.and_then(|v|v.price_euros).is_some(){format!("{caption}  ·  {}",shop_price(item,lang))}
+        else{caption.into()};
+    text(c,e,a,&label,22.,13.,590.,24.,true,if enabled{INK}else{brand::MUTED});
+    let ring=image(c,e,a,"alw-focus",-2.,-2.,634.,61.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+}
+/// Current already-authored GLB catalogue illustrations are retained as a
+/// detail-sized candidate only for exact known identity, never an unknown ID.
+/// Individually approved art will replace it through the official alias map.
+fn shop_hero_art(item:&CatalogItem)->(String,bool){
+    if let Some(path)=brand::approved_icon_path(&item.id,192){return (path,true);}
+    match item.id.as_str(){
+        "atem"|"feuerstock"|"feuerzeug"|"sturmfeuerzeug"|"bunsenbrenner"|"unkrautbrenner"|"doppel_unkrautbrenner"
+        |"flammenwerfer"|"grosser_flammenwerfer"|"lava_gun"|"lavawerfer"|"plasmapistole"|"plasmagewehr"|"plasmawerfer"|"jetpack"=>
+            (format!("ui/catalog/{}.png",item.id),false),
+        _=>(item.illustration.clone(),true),
+    }
 }
 pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,state:&mut FieldState,data:&BookData,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool){
+    shop_heading(c,p,a,server,lang);
     let Some(index)=data.catalog.get(state.catalog_index).map(|_|state.catalog_index).or_else(||recommended(data,None)) else {
-        text(c,p,a,lang.text("Noch kein bestätigter Katalog.","No confirmed catalogue yet."),83.,282.,425.,24.,true,INK);
+        text(c,p,a,lang.text("Noch kein bestätigter Katalog.","No confirmed catalogue yet."),46.,210.,1285.,29.,true,CREAM);
         shop_footer(c,p,a,lang,buttons,native_access);return;
     };
     state.catalog_index=index;let item=&data.catalog[index];let group=tool_category(&item.id);
     let mut available=[false;GROUPS];for row in &data.catalog{available[tool_category(&row.id)as usize]=true;}
-    tabs(c,p,a,lang,group,available,false,buttons);
-    let members=group_members(&data.catalog,group,|i|tool_category(&i.id));page_turns(c,p,a,&members,index,false,lang,buttons);
-    for (slot,&i) in ribbon(&members,index).iter().enumerate(){
-        let row=&data.catalog[i];let selected=i==index;
-        let label=lang.equipment_name(&row.id,&row.name);
-        let x=126.+114.*slot as f32;
-        // Every thumbnail points to the exact current stable catalogue row.
-        let e=compact(c,p,a,Action::ShopSelect(i),"",[x,283.,110.,56.],selected,true,21+slot as i32,buttons);
-        c.entity(e).insert(Name::new(label.clone()));
-        art(c,e,server,catalog_art(row,96),5.,7.,37.,37.);
-        text(c,e,a,&tool_ribbon_label(row,lang),44.,7.,64.,13.,true,if selected{INK}else{CREAM});
+    for g in 0..GROUPS as u8{
+        compact(c,p,a,Action::ShopCategory(g),tool_group_label(g,lang),[42.+165.*f32::from(g),142.,158.,55.],g==group,available[g as usize],10+i32::from(g),buttons);
     }
-    panel(c,p,server,74.,357.,442.,170.);
-    art(c,p,server,ALBUM,84.,361.,146.,146.);
-    art(c,p,server,catalog_art(item,192),92.,369.,130.,130.);
+    let members=group_members(&data.catalog,group,|i|tool_category(&i.id));
+    let page=shop_members_on_page(&members,index);
+    text(c,p,a,&format!("{}  ·  {} {}",tool_group_label(group,lang),members.len(),lang.text("Werkzeuge","tools")),46.,207.,420.,17.,true,brand::ICE);
+    text(c,p,a,lang.text("PREIS / BESITZ","PRICE / OWNERSHIP"),496.,207.,200.,15.,true,brand::ICE);
+    for (slot,&i) in page.iter().enumerate(){shop_row(c,p,a,server,&data.catalog[i],i,i==index,234.+80.*slot as f32,lang,buttons,20+slot as i32);}
+    if members.len()>SHOP_ROWS{
+        compact(c,p,a,Action::ShopPrev,"<",[42.,637.,54.,39.],false,previous_next(&members,index,false).is_some(),18,buttons);
+        compact(c,p,a,Action::Browse,">",[646.,637.,54.,39.],false,previous_next(&members,index,true).is_some(),29,buttons);
+        let at=members.iter().position(|&i|i==index).map_or(0,|i|i+1);
+        text(c,p,a,&format!("{} {at} / {}",lang.text("Eintrag","Item"),members.len()),111.,645.,520.,16.,false,brand::MUTED);
+    }
     let title=lang.equipment_name(&item.id,&item.name);
-    text(c,p,a,&title,236.,366.,264.,23.,true,CREAM);
-    text(c,p,a,&item.price_label,236.,408.,264.,21.,true,WARM);
-    text(c,p,a,&item.caption,236.,446.,263.,17.,false,CREAM);
-    let owned=matches!(item.action_label,CatalogActionLabel::Equipped|CatalogActionLabel::Equip);
-    text(c,p,a,&item.availability_label,84.,532.,425.,16.,owned,SECONDARY);
-    // A real neighboring catalogue row is the baseline; no invented
-    // percentage, performance stat bar, affordability or next-tier price.
-    if let Some(prior)=index.checked_sub(1).and_then(|i|data.catalog.get(i)){
-        if !prior.caption.is_empty()&&prior.caption.chars().count()<57&&item.availability_label.chars().count()<92
-            &&prior.id!="jetpack"&&item.id!="jetpack"{
-            let compare=format!("{} {}",lang.text("Vorher:","Previous:"),prior.caption);
-            text(c,p,a,&compare,84.,568.,425.,13.,false,SECONDARY);
-        }
+    text(c,p,a,&format!("{}   ·   {:02} / {:02}",lang.text("AUSGEWÄHLTES WERKZEUG","SELECTED TOOL"),index+1,data.catalog.len()),725.,142.,630.,15.,true,brand::ICE);
+    text(c,p,a,&title,725.,172.,630.,35.,true,CREAM);
+    let (hero,square)=shop_hero_art(item);
+    panel(c,p,server,725.,230.,310.,230.);
+    if square{art(c,p,server,ALBUM,772.,238.,215.,215.);art(c,p,server,hero,788.,254.,183.,183.);}
+    else{art(c,p,server,hero,742.,247.,276.,200.);}
+    let price=shop_price(item,lang);
+    text(c,p,a,&price,1060.,231.,288.,30.,true,WARM);
+    if let Some(heat)=item.live.and_then(|r|r.heat){
+        let (performance,reach)=heat_summary(heat,lang);
+        text(c,p,a,lang.text("MAXIMALE AUFTAUFLÄCHE","MAX. THAWED AREA"),1060.,283.,288.,15.,true,brand::ICE);
+        text(c,p,a,&performance,1060.,307.,288.,28.,true,CREAM);
+        text(c,p,a,&format!("{} {reach}",lang.text("Reichweite:","Reach:")),1060.,384.,288.,21.,false,brand::MUTED);
+    }else{text(c,p,a,&item.caption,1060.,294.,288.,21.,false,CREAM);}
+    if let Some((prior,now,next))=selected_comparison(data,item){
+        let baseline=&data.catalog[prior];
+        let title=lang.equipment_name(&baseline.id,&baseline.name);
+        text(c,p,a,&format!("{} {title}",lang.text("VERGLEICH MIT","COMPARE WITH")),725.,474.,630.,17.,true,brand::ICE);
+        let (now_power,now_reach)=heat_summary(now,lang);let (next_power,next_reach)=heat_summary(next,lang);
+        text(c,p,a,lang.text("Aktuell","Current"),725.,505.,298.,16.,false,brand::MUTED);
+        text(c,p,a,lang.text("Auswahl","Selected"),1060.,505.,298.,16.,true,WARM);
+        text(c,p,a,&now_power,725.,529.,298.,22.,true,CREAM);text(c,p,a,&next_power,1060.,529.,298.,22.,true,WARM);
+        text(c,p,a,&format!("{} {now_reach}",lang.text("Reichweite:","Reach:")),725.,568.,298.,18.,false,brand::MUTED);
+        text(c,p,a,&format!("{} {next_reach}",lang.text("Reichweite:","Reach:")),1060.,568.,298.,18.,true,WARM);
+    }else{
+        text(c,p,a,lang.text("Kein bestätigtes anderes aktives Werkzeug zum Vergleich.","No other confirmed equipped tool to compare."),725.,505.,630.,19.,false,brand::MUTED);
     }
-    let caption=item.action_label.text(lang);
-    let e=action_sized(c,p,a,Action::Order,caption,"icon-settings",591.,true,0,52.);
-    c.entity(e).insert(ShopOrderBinding{id:item.id.clone(),price:item.price_label.clone(),verb:item.action_label});
-    if item.available&&matches!(item.action_label,CatalogActionLabel::Equip|CatalogActionLabel::PurchaseRequest){
-        buttons.push((Action::Order,e));
-    }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+    text(c,p,a,&item.availability_label,725.,609.,630.,19.,true,if shop_order_available(item){brand::SUCCESS}else{brand::MUTED});
+    if !state.notice.is_empty(){text(c,p,a,&state.notice,725.,637.,630.,16.,false,brand::ICE);}
+    shop_primary(c,p,a,item,lang,buttons);
+    let balance=text(c,p,a,"",727.,745.,628.,16.,false,brand::MUTED);c.entity(balance).insert(ShopWalletText::After);
     shop_footer(c,p,a,lang,buttons,native_access);
 }
 fn industry_caption(command:ForestIndustryCommand,lang:Language)->&'static str{
@@ -383,7 +555,7 @@ mod tests{
     use super::*;
     fn item(id:&str,verb:CatalogActionLabel,price:&str,available:bool)->CatalogItem{
         CatalogItem{id:id.into(),name:id.into(),caption:"actual terms".into(),illustration:"native.png".into(),price_label:price.into(),
-            action_label:verb,available,availability_label:"actual status".into()}
+            action_label:verb,available,availability_label:"actual status".into(),live:None}
     }
     #[test]fn category_navigation_includes_locked_and_future_items_and_prefers_real_next_purchase(){
         let data=BookData{catalog:vec![item("atem",CatalogActionLabel::Equipped,"owned",false),
@@ -398,6 +570,28 @@ mod tests{
         navigate_shop(&mut ui,&data,Action::ShopCategory(0));assert_eq!(ui.catalog_index,1);
         navigate_shop(&mut ui,&data,Action::ShopPrev);assert_eq!(ui.catalog_index,0);
     }
+    #[test]fn every_current_row_is_directly_selectable_and_future_pages_have_no_gaps(){
+        let ids=[0,1,2,3,4];for i in ids{assert_eq!(shop_members_on_page(&ids,i),&ids);}
+        let future=[0,1,2,3,4,5,6];assert_eq!(shop_members_on_page(&future,4),&future[..5]);assert_eq!(shop_members_on_page(&future,5),&future[5..]);
+    }
+    #[test]fn typed_live_purchase_compare_and_after_balance_never_use_guessed_values(){
+        let mut baseline=item("feuerzeug",CatalogActionLabel::PurchaseRequest,"owned",true);
+        baseline.live=Some(CatalogLive{owned:true,equipped:true,price_euros:None,
+            heat:CatalogHeat::from_offer(0.18*0.05,0.05,0.8,false),role:CatalogViewRole::Local});
+        let mut chosen=item("sturmfeuerzeug",CatalogActionLabel::PurchaseRequest,"localized quote",true);
+        chosen.live=Some(CatalogLive{owned:false,equipped:false,price_euros:Some(9.),
+            heat:CatalogHeat::from_offer(0.45*0.05,0.05,1.2,false),role:CatalogViewRole::Local});
+        let data=BookData{catalog:vec![baseline.clone(),chosen.clone()],..default()};
+        assert_eq!(selected_comparison(&data,&chosen).unwrap().0,0);
+        assert!(!shop_order_available(&baseline));assert_eq!(post_buy_balance(&chosen,Some(10.)),Some(1.));
+        assert_eq!(post_buy_balance(&chosen,None),None);assert_eq!(post_buy_balance(&chosen,Some(8.99)),None);
+        assert_eq!(post_buy_balance(&baseline,Some(10.)),None);
+        chosen.available=false;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);chosen.available=true;
+        chosen.live.as_mut().unwrap().role=CatalogViewRole::Sandbox;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);
+        chosen.live=None;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);
+        assert!(CatalogHeat::from_offer(1.,0.,0.8,false).is_none());
+        assert_eq!(CatalogHeat::from_offer(1.,2.,3.,true),Some(CatalogHeat::Configured{area_m2_pulse:1.,cadence_s:2.,reach_m:3.}));
+    }
     #[test]fn unapproved_icon_and_completed_rank_keep_read_only_presentation(){
         let row=item("e349-test-unapproved",CatalogActionLabel::Unavailable,"-",false);
         assert_eq!(catalog_art(&row,192),row.illustration);
@@ -410,12 +604,20 @@ mod tests{
     #[test]fn stale_tool_button_never_buys_a_different_id_price_or_verb(){
         let mut data=BookData{catalog:vec![item("feuerzeug",CatalogActionLabel::PurchaseRequest,"10",true)],..default()};
         let ui=FieldState{page:Page::Shop,..default()};
-        let old=ShopOrderBinding{id:"feuerzeug".into(),price:"10".into(),verb:CatalogActionLabel::PurchaseRequest};
+        let old=ShopOrderBinding{id:"feuerzeug".into(),price:"10".into(),verb:CatalogActionLabel::PurchaseRequest,live:None};
         assert_eq!(selected_order(&ui,&data,&old).as_deref(),Some("feuerzeug"));
         data.catalog[0].price_label="11".into();assert!(selected_order(&ui,&data,&old).is_none());
         data.catalog[0]=item("sturmfeuerzeug",CatalogActionLabel::PurchaseRequest,"10",true);assert!(selected_order(&ui,&data,&old).is_none());
         data.catalog[0]=item("feuerzeug",CatalogActionLabel::Equip,"10",true);assert!(selected_order(&ui,&data,&old).is_none());
         data.catalog[0]=item("feuerzeug",CatalogActionLabel::PurchaseRequest,"10",false);assert!(selected_order(&ui,&data,&old).is_none());
+        // A live quote/ownership/active-state change may leave the very same
+        // localized displayed price; the typed binding must still fail closed.
+        data.catalog[0]=item("feuerzeug",CatalogActionLabel::PurchaseRequest,"10",true);
+        data.catalog[0].live=Some(CatalogLive{owned:false,equipped:false,price_euros:Some(10.),heat:None,role:CatalogViewRole::Local});
+        let current=ShopOrderBinding{id:"feuerzeug".into(),price:"10".into(),verb:CatalogActionLabel::PurchaseRequest,live:data.catalog[0].live};
+        assert_eq!(selected_order(&ui,&data,&current).as_deref(),Some("feuerzeug"));
+        data.catalog[0].live.as_mut().unwrap().price_euros=Some(10.00001);assert!(selected_order(&ui,&data,&current).is_none());
+        data.catalog[0].live=current.live;data.catalog[0].live.as_mut().unwrap().equipped=true;assert!(selected_order(&ui,&data,&current).is_none());
     }
     #[test]fn new_confirmed_offer_is_selected_not_dispatched_and_survives_list_edits(){
         let row=|cmd:ForestIndustryCommand,title:&str|ForestIndustryOption{command:cmd,title:title.into(),detail:"actual".into(),availability:"actual".into(),enabled:true};
