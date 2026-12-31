@@ -17,10 +17,11 @@ use bevy::{
     camera::primitives::Aabb,
     light::NotShadowCaster,
     math::{Affine3A, DVec3},
+    mesh::Indices,
     prelude::*,
 };
 use geometry::{Face, Surface};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const MAX_CAPS: usize = 512;
 const MAX_SCENES: usize = 4096;
@@ -48,7 +49,6 @@ struct Source {
     root: Entity,
     lod: DecorLod,
     pose: DecorBodyPose,
-    path: String,
 }
 impl Source {
     fn level(&self) -> usize {
@@ -80,6 +80,9 @@ struct Cap {
     entity: Entity,
     mesh: Handle<Mesh>,
     surface: Surface,
+    // Number of triangles in the actual render index buffer, independent of
+    // the complete CPU support topology retained for canonical refresh.
+    visible_triangles: usize,
     applied: Option<ObjectPresentationStamp>,
     animating: bool,
     refresh: bool,
@@ -130,16 +133,13 @@ fn visible(world: &World, e: Entity) -> bool {
 }
 fn sources(world: &mut World, observer: DVec3) -> Result<Vec<Source>, BuildError> {
     let mut q = world.query::<(Entity, &DecorScene, &ChildOf, &Name)>();
-    let scenes = q
-        .iter(world)
-        .take(MAX_SCENES + 1)
-        .map(|(e, s, parent, name)| (e, *s, parent.parent(), name.as_str().to_owned()))
-        .collect::<Vec<_>>();
-    if scenes.len() > MAX_SCENES {
-        return Err(BuildError::Limit);
-    }
     let mut result = Vec::new();
-    for (scene, s, slot, path) in scenes {
+    // No intermediate vector or name copies for unrelated/inactive scenes.
+    // Count every candidate as before so a malformed overflowing world still
+    // fails closed and never yields a misleading partial resident prefix.
+    for (index, (scene, s, parent, _name)) in q.iter(world).take(MAX_SCENES + 1).enumerate() {
+        if index == MAX_SCENES { return Err(BuildError::Limit); }
+        let slot = parent.parent();
         if s.frost
             || !matches!(s.id, DecorId::Vegetation(_))
             || !visible(world, scene)
@@ -170,7 +170,6 @@ fn sources(world: &mut World, observer: DVec3) -> Result<Vec<Source>, BuildError
             root,
             lod: s.lod,
             pose,
-            path,
         });
     }
     result.sort_by(|a, b| {
@@ -209,8 +208,12 @@ fn derive(
     frame: LocalFrame,
     allowance: usize,
 ) -> Result<Surface, BuildError> {
-    let tree = source.path.contains("/trees/") || source.path.contains("/conifers/");
-    let st = geometry::style(&source.path, tree, source.level());
+    let path = world.get::<Name>(source.scene).ok_or(BuildError::Pending)?.as_str();
+    let tree = path.contains("/trees/") || path.contains("/conifers/");
+    let mut st = geometry::style(path, tree, source.level());
+    // The existing conservative 15 vertices/face allowance is applied before
+    // the partial top-K face ranking instead of sorting then discarding rows.
+    st.cap = st.cap.min(allowance.min(MAX_CAP_VERTICES) / 15);
     let Some(meshes) = world.get_resource::<Assets<Mesh>>() else {
         return Err(BuildError::Pending);
     };
@@ -259,9 +262,7 @@ fn derive(
     // Stable object-oriented metre space; origin and planet frame no longer
     // influence drift, tessellation or mark radius. Same shared geometry.
     let at = GlobalTransform::from(Transform::from_scale(source.pose.scale));
-    let mut chosen = geometry::choose_faces(&exposed, &at, st);
-    // Each face can produce at most 15 vertices with boundary skirts.
-    chosen.truncate(allowance.min(MAX_CAP_VERTICES) / 15);
+    let chosen = geometry::choose_faces(&exposed, &at, st);
     if chosen.is_empty() {
         return Err(if exposed.is_empty() {
             BuildError::Empty
@@ -283,28 +284,46 @@ fn apply_targets(
     source: &Source,
     marks: &dyn ConfirmedObjectFrostRead,
     immediate: bool,
-) -> (bool,bool) {
+    has_marks: bool,
+) -> (bool,bool,bool,bool) {
     // Second value is purely an optical consumer witness. The existing
     // animation/coverage actions, including incomplete-read behavior, are
     // unchanged and the additional bit is accumulated in this same loop.
     let mut animating = false;
     let mut targets_clear = !s.anchors.is_empty();
+    let mut shown_changed = false;
+    let mut mask_changed = false;
+    // The top/rim charts duplicate immutable physical points intentionally.
+    // With actual marks, reuse the exact same confirmed read at that point
+    // for the duration of this call only. Unmarked objects avoid a map entirely.
+    let mut samples = has_marks.then(HashMap::<[u32; 3], f32>::new);
+    let mut sample = |point: Vec3| -> Option<f32> {
+        let Some(samples) = &mut samples else { return marks.coverage_at(&source.site(point)); };
+        let key = point.to_array().map(f32::to_bits);
+        if let Some(&v) = samples.get(&key) { return Some(v); }
+        let v = marks.coverage_at(&source.site(point))?;
+        samples.insert(key, v);
+        Some(v)
+    };
     for a in &mut s.anchors {
         let full = a.base + a.direction * a.depth;
-        let Some(a0) = marks.coverage_at(&source.site(a.base)) else {
-            return (false,false);
+        let Some(a0) = sample(a.base) else {
+            return (false,false,shown_changed,mask_changed);
         };
-        let Some(a1) = marks.coverage_at(&source.site(full)) else {
-            return (false,false);
+        let Some(a1) = (if full == a.base { Some(a0) } else { sample(full) }) else {
+            return (false,false,shown_changed,mask_changed);
         };
         a.target = a0.min(a1);
         if immediate {
+            let was_covering = a.covering();
+            shown_changed |= a.shown != a.target;
             a.shown = a.target;
+            mask_changed |= was_covering != a.covering();
         }
         animating |= a.shown != a.target;
         targets_clear &= a.target == 0.;
     }
-    (animating,targets_clear)
+    (animating,targets_clear,shown_changed,mask_changed)
 }
 fn bounds(s: &Surface) -> Aabb {
     let mut lo = Vec3::splat(f32::INFINITY);
@@ -323,16 +342,28 @@ fn visibility(s: &Surface) -> Visibility {
         Visibility::Inherited
     }
 }
-fn publish_geometry(world: &mut World, cap: &Cap) {
+fn publish_geometry(world: &mut World, cap: &mut Cap, topology_changed: bool, mask_changed: bool) {
+    let mut update_triangles = false;
     if let Some(mut mesh) = world.resource_mut::<Assets<Mesh>>().get_mut(&cap.mesh) {
-        *mesh = geometry::mesh_from_anchors(&cap.surface.anchors, &cap.surface.indices);
+        if topology_changed || !geometry::update_animated_mesh(&mut mesh, &cap.surface.anchors) {
+            let visible = cap.surface.visible_indices();
+            cap.visible_triangles = visible.len() / 3;
+            *mesh = geometry::mesh_from_anchors(&cap.surface.anchors, &visible);
+            update_triangles = true;
+        } else if mask_changed {
+            let visible = cap.surface.visible_indices();
+            cap.visible_triangles = visible.len() / 3;
+            mesh.insert_indices(Indices::U32(visible.into_owned()));
+            update_triangles = true;
+        }
     }
     if world.get_entity(cap.entity).is_ok() {
-        world.entity_mut(cap.entity).insert((
-            bounds(&cap.surface),
-            visibility(&cap.surface),
-            TreeSurface::Caps(vec![(cap.surface.indices.len() / 3, None)]),
-        ));
+        let mut entity = world.entity_mut(cap.entity);
+        // Full-thickness conservative bounds stay unchanged during ordinary
+        // melt; triangle-range metadata follows the actual render buffer.
+        if topology_changed { entity.insert(bounds(&cap.surface)); }
+        if update_triangles { entity.insert(TreeSurface::Caps(vec![(cap.visible_triangles, None)])); }
+        set_component_if_changed(&mut entity, visibility(&cap.surface));
     }
 }
 impl GlobalVegetationCaps {
@@ -511,11 +542,17 @@ impl GlobalVegetationCaps {
                 if (dirty || retry_refine || (step && cap.animating))
                     && update_work + cap.surface.anchors.len() <= FRAME_ANIMATION_VERTICES
                 {
+                    let mut topology_changed = false;
+                    let mut shown_changed = false;
+                    let mut mask_changed = false;
                     if dirty || retry_refine {
                         let (added, pending) = cap.surface.refine_progress(mark_slice, allowance);
+                        topology_changed = added > 0;
                         vertices += added;
                         cap.refine_pending = pending;
-                        let (animating,targets_clear)=apply_targets(&mut cap.surface, &source, marks, cap.refresh);
+                        let (animating,targets_clear,changed,mask)=apply_targets(&mut cap.surface, &source, marks, cap.refresh, !mark_slice.is_empty());
+                        shown_changed |= changed;
+                        mask_changed |= mask;
                         cap.animating=animating;
                         cap.targets_clear=targets_clear;
                         if dirty {
@@ -527,16 +564,22 @@ impl GlobalVegetationCaps {
                         let amount = dt / THAW_SECONDS;
                         cap.animating = false;
                         for a in &mut cap.surface.anchors {
+                            let old = a.shown;
+                            let was_covering = a.covering();
                             a.shown += (a.target - a.shown).clamp(-amount, amount);
                             if (a.target - a.shown).abs() < 0.0001 {
                                 a.shown = a.target;
                             }
                             cap.animating |= a.shown != a.target;
+                            shown_changed |= old != a.shown;
+                            mask_changed |= was_covering != a.covering();
                         }
                     }
                     update_work += cap.surface.anchors.len();
-                    publish_geometry(world, cap);
-                    stats.updated += 1;
+                    if topology_changed || shown_changed {
+                        publish_geometry(world, cap, topology_changed, mask_changed);
+                        stats.updated += 1;
+                    }
                 } else if dirty || cap.animating || cap.refine_pending {
                     stats.deferred += 1;
                 }
@@ -579,11 +622,13 @@ impl GlobalVegetationCaps {
                 .saturating_sub(vertices + s.anchors.len())
                 .min(MAX_CAP_VERTICES.saturating_sub(s.anchors.len()));
             let (_, refine_pending) = s.refine_progress(mark_slice, allowance);
-            let (_,targets_clear)=apply_targets(&mut s, &source, marks, true);
+            let (_,targets_clear,_,_)=apply_targets(&mut s, &source, marks, true, !mark_slice.is_empty());
             vertices += s.anchors.len();
+            let visible = s.visible_indices();
+            let visible_triangles = visible.len() / 3;
             let mesh = world
                 .resource_mut::<Assets<Mesh>>()
-                .add(geometry::mesh_from_anchors(&s.anchors, &s.indices));
+                .add(geometry::mesh_from_anchors(&s.anchors, &visible));
             let tr = source.transform(frame);
             let entity = world
                 .spawn((
@@ -601,7 +646,7 @@ impl GlobalVegetationCaps {
                         source_scene: source.scene,
                         produced_frame: frame,
                     },
-                    TreeSurface::Caps(vec![(s.indices.len() / 3, None)]),
+                    TreeSurface::Caps(vec![(visible_triangles, None)]),
                 ))
                 .id();
             // Same shared picker and conservative cap AABB; owner=None
@@ -617,6 +662,7 @@ impl GlobalVegetationCaps {
                         entity,
                         mesh,
                         surface: s,
+                        visible_triangles,
                         applied: version,
                         animating: false,
                         refresh: false,
@@ -638,5 +684,50 @@ impl GlobalVegetationCaps {
         stats.replacement_pending = self.replacement_waiting.len();
         stats.refinement_pending = self.caps.values().filter(|c| c.refine_pending).count();
         stats
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct CountingReader(Cell<usize>);
+    impl ConfirmedObjectFrostRead for CountingReader {
+        fn revision(&self) -> u64 { 1 }
+        fn scalar_at(&self, site: &ObjectFrostSite) -> Option<u8> {
+            self.coverage_at(site).map(|v| (v * 255.).round() as u8)
+        }
+        fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
+            self.0.set(self.0.get() + 1);
+            Some(site.object_point_m.x.clamp(0., 1.))
+        }
+    }
+
+    #[test]
+    fn same_confirmed_sample_is_reused_across_cap_rim_charts() {
+        let source = Source {
+            id: DecorId::Vegetation(crate::layout::VegetationId(1)),
+            scene: Entity::PLACEHOLDER,
+            root: Entity::PLACEHOLDER,
+            lod: DecorLod::Lod0,
+            pose: DecorBodyPose { origin: DVec3::ZERO, x: DVec3::X, y: DVec3::Y, z: DVec3::Z, scale: Vec3::ONE },
+        };
+        let face = Face::new([Vec3::ZERO, Vec3::Z, Vec3::X]).unwrap();
+        let mut plain = geometry::surface(&[face], 0.06, |_, _| 1.);
+        let mut cached = geometry::surface(&[face], 0.06, |_, _| 1.);
+        assert_eq!(plain.anchors.len(), 15);
+        let uncached = CountingReader(Cell::new(0));
+        let shared = CountingReader(Cell::new(0));
+        assert_eq!(apply_targets(&mut plain, &source, &uncached, true, false),
+            apply_targets(&mut cached, &source, &shared, true, true));
+        assert_eq!(uncached.0.get(), 24); // 9 full-depth + 6 zero-depth anchors
+        assert_eq!(shared.0.get(), 6); // three physical base + three full-depth points
+        assert_eq!(plain.indices, cached.indices);
+        for (a,b) in plain.anchors.iter().zip(&cached.anchors) {
+            assert_eq!(a.target, b.target);
+            assert_eq!(a.position(), b.position());
+            assert_eq!(a.rgba(), b.rgba());
+        }
     }
 }

@@ -147,8 +147,8 @@ fn lod_num(lod: DecorLod) -> u8 {
     }
 }
 fn approved_path(path: &str, lod: DecorLod,bank:Option<&VerifiedOwnerTreeBank>) -> Option<(&'static str, [Option<[f32;4]>;MAX_ICICLES_PER_TREE],u8)> {
-    let suffix = format!("_lod{}.glb", lod_num(lod));
-    let stem = path.strip_prefix("forest/nature/")?.strip_suffix(&suffix)?;
+    let suffix = match lod { DecorLod::Lod0 => "_lod0.glb", DecorLod::Lod1 => "_lod1.glb", DecorLod::Lod2 => "_lod2.glb" };
+    let stem = path.strip_prefix("forest/nature/")?.strip_suffix(suffix)?;
     if let Some(bank)=bank {
         // Same runtime path does NOT imply same physical canopy. Only the
         // actual verified HD token admits this exact measured LOD0 slot table.
@@ -229,16 +229,13 @@ fn ready_source(world: &World, s: &Source, frame: LocalFrame) -> bool {
 fn sources(world: &mut World, frame: LocalFrame, observer: DVec3,
     hd_sources:&mut BTreeMap<(&'static str,u8),AssetId<WorldAsset>>) -> Option<Vec<Source>> {
     let mut q = world.query::<(Entity, &DecorScene, &ChildOf, &Name)>();
-    let candidates = q
-        .iter(world)
-        .take(MAX_SCENES + 1)
-        .map(|(e, s, p, n)| (e, *s, p.parent(), n.as_str().to_owned()))
-        .collect::<Vec<_>>();
-    if candidates.len() > MAX_SCENES {
-        return None;
-    }
     let mut all = Vec::new();
-    for (scene, s, slot, path) in candidates {
+    // Query only once, borrow the Name in-place, and filter before creating a
+    // candidate. Preserve the same malformed-world upper bound.
+    for (index, (scene, s, parent, name)) in q.iter(world).take(MAX_SCENES + 1).enumerate() {
+        if index == MAX_SCENES { return None; }
+        let slot = parent.parent();
+        let path = name.as_str();
         if s.frost
             || !matches!(s.id, DecorId::Vegetation(_))
             || !visible(world, scene)
@@ -247,9 +244,9 @@ fn sources(world: &mut World, frame: LocalFrame, observer: DVec3,
             continue;
         }
         let bank=world.get_resource::<VerifiedOwnerTreeBank>();
-        let Some((stem,table,mask))=approved_path(&path,s.lod,bank)else{continue;};
+        let Some((stem,table,mask))=approved_path(path,s.lod,bank)else{continue;};
         if let Some(bank)=bank{
-            if verified_hd_scene(world,bank,scene,&path,stem,s.lod,hd_sources).is_none(){continue;}
+            if verified_hd_scene(world,bank,scene,path,stem,s.lod,hd_sources).is_none(){continue;}
         }
         let Some(root) = world.get::<ChildOf>(slot).map(ChildOf::parent) else {
             continue;
