@@ -1575,6 +1575,14 @@
       "text": "Six UI implementation slots assigned; all new product presentation based on your exact core integrated audit 57fcbb20 plus main branding/tickets. Doti does source/art only and hands off exact candidate; core continues real native verification of earlier 57fcbb20 remotely. Jan requested direct purchase UX improvement in E349, and actual homebase cat (existing sleep loop) in E347. No duplicate game owner, no new local worktree, no GPU build here.",
       "commit": null,
       "at": "2026-12-31T15:01:41+00:00"
+    },
+    {
+      "id": "doti-5a2907c1c6a5",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan explicitly rejected batch icon probe. E346 revised: individual model-referenced, high-quality icon-by-icon review, first feuerzeug. Batch art WIP only, no approval or shipping default; preserve previous valid icons until individually accepted. Doti other UI source work continues; E346/E352 remain open. Round4 stack overflow on 57fcbb20 assigned to read-only separate diagnosis, no blind stack increase.",
+      "commit": null,
+      "at": "2026-12-31T15:12:24+00:00"
     }
   ],
   "claims": [
@@ -2523,5 +2531,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:05:11+00:00"
+  "reported_at": "2026-12-31T15:12:24+00:00"
 }
