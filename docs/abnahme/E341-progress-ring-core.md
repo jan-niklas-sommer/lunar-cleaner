@@ -58,3 +58,11 @@ segmentfreie Darstellung und sichtbaren Rückfall auf Logo/Balken bei fehlendem
 GLB. Headless ECS-Fallbacktest im gemeinsamen Rust-Testlauf ausführen. Echte
 Ladezeit und Frame-Thread-Responsivität bleiben getrennte technische Gates;
 dieser Ring ändert diese nicht und gibt E341/E250 nicht selbst frei.
+
+## Genuine final artwork and ring native proof, 22:37 CET
+
+Build `5bc63f4fefb304e361173fb5179b993d65038e4a`, exact normal Opt2 Exit0 after 412.802s, EXE SHA256 `88bab877e8cac0dd9d8fdb52fb9bb22edb964b562d692ed2684a6979bc580353`. User-approved artwork Git commit `dbcee9e4c3d7445f9a109d4312567e043649a58a`, original blob `75e333c2e0b14b6001a6de6f767ea1f35df34964`, separate verified final QA-only manifest `2d0e6b0bac5845358bb4bed0f6c8d269e6253b23ea0a8931123f4b3e73d7f0c0`, 985 source files / 987 actual package files. Explicitly not canonical shipping package approval.
+
+Actual Medium fresh native proof Exit0, elapsed7372ms, total launcher27.331s, profile6d4b2a71916c1edf, genuine opaque cover receipt, current local spawn render assets, verified partial/complete reveal and three stable frames all true, no save or paid Fleet assertion. Actual native two unedited screenshots `loading-final-01.png` (1280x800 SHA256 `2e714139ffcc7aee8c7f86577dbd7e0ccf267a56903524a2bb533b5766ded8a1`) and `loading-final-02.png` (1280x800 SHA256 `2648eac8b1ca942f577053f7849a288ac9cab0cc81703bd792af72d8105125d2`) captured from game during opaque cover; visually inspected, empty dark ring and completed clockwise color gradient, changed globe orientation, no duplicate horizontal meter, correct ready text. Both delivered to user. Evidence log `E341-final-globe-5bc63f4f-medium-native.log`. No manual loading time inflation or fabricated visuals.
+
+Same exact build opened at user's request as separate interactive Medium private 500k preview without autoproof or auto-exit, actual responsive window verified PID27752. This is a preview, not a full release gate; final Small/Large art+async retest, paid/Fleet/save/Koop/audio and matched road async diagnostic remain pending. Do not disturb live user preview with additional native GPU runs.
