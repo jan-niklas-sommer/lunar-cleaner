@@ -66,7 +66,7 @@ fn frost_paid_matches(surface: &FrostSurface, paid_m2: f64) -> Result<(), Global
     Ok(())
 }
 fn quantized_area_matches(story: &PreviewStory, paid_m2: f64) -> Result<(), GlobalStoryError> {
-    let view = story.hud(DVec3::Y);
+    let view = story.planet_counters();
     let credited_m2 = view.planet_thawed.as_m2();
     // Existing partition maintains one fractional unit remainder (up to two
     // near completion) per region, plus one outside bucket. Do not quantize
@@ -137,6 +137,9 @@ impl GlobalStoryAdapter {
         self.last_source_sequence()
             .checked_add(1)
             .ok_or(GlobalStoryError::SourceSequenceOverflow)
+    }
+    pub(crate) fn planet_counters(&self) -> crate::preview_story::PlanetCounters {
+        self.story.planet_counters()
     }
     pub fn hud(&self, direction: DVec3) -> StoryHud {
         self.story.hud(direction)
@@ -349,6 +352,9 @@ impl GlobalStoryView {
     }
     pub fn last_source_sequence(&self) -> u64 {
         self.story.last_source_sequence()
+    }
+    pub(crate) fn planet_counters(&self) -> crate::preview_story::PlanetCounters {
+        self.story.planet_counters()
     }
     pub fn hud(&self, direction: DVec3) -> StoryHud {
         self.story.hud(direction)

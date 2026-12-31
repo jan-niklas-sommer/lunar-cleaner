@@ -82,6 +82,15 @@ impl From<VillageView> for VillagePresentation {
     }
 }
 
+/// The authoritative integer counters already owned by Progression.
+/// No village status loop, nearest-territory query, snapshot or allocation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PlanetCounters {
+    pub(crate) planet_thawed: AreaUnits,
+    pub(crate) planet_total: AreaUnits,
+    pub(crate) villages_total: usize,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StoryHud {
     pub world: ProgressWorldId,
@@ -167,6 +176,14 @@ impl PreviewStory {
         match self.regions.partition().owner_at(direction)? {
             RegionOwner::Village(id) => self.village(id),
             RegionOwner::Outside => None,
+        }
+    }
+    pub(crate) fn planet_counters(&self) -> PlanetCounters {
+        let config = self.progression.config();
+        PlanetCounters {
+            planet_thawed: self.progression.planet_thawed(),
+            planet_total: config.planet_total_area,
+            villages_total: config.villages.len(),
         }
     }
     pub fn hud(&self, direction: DVec3) -> StoryHud {
@@ -452,6 +469,8 @@ mod tests {
         assert_eq!(r.new_rewards.len(), 3);
         assert_eq!(r.authority_new_area_m2, d.newly_thawed_m2);
         let first = story.hud(DVec3::X);
+        assert_eq!(story.planet_counters(), PlanetCounters{planet_thawed:first.planet_thawed,
+            planet_total:first.planet_total,villages_total:first.villages_total});
         assert_eq!(first.villages_restored, 1);
         assert!(first.nearby.unwrap().warm_lights);
         assert!(!first.planet_restored);
