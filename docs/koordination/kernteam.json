@@ -2023,6 +2023,14 @@
       "text": "Lasse explicitly assigned new six-agent full-world sprint: one each small/medium/large; two generic village layout/decor; one productive vehicle integration. Keep existing whole-globe generator and old saved recipes stable, no asset replacements, no forced change to Doti layout.rs/granted paths; request handoff if required. Performance Wave2 7613b688 native build still running isolated. New design data opt-in new worlds only; all six scopes separate.",
       "commit": "7613b688",
       "at": "2026-12-31T18:27:06+00:00"
+    },
+    {
+      "id": "kernteam-3c882fc4c15f",
+      "to": "doti",
+      "kind": "request",
+      "text": "WORLD-FLEET-PRODUCT: real normal Compact Solo vehicle access is hidden because simple Compact excludes Fleet; real Extended Compact route exists. Fleet HUD hides garage guide on normal Unified walking. Please release specifically src/forest_planet/fleet/hud.rs or deliver narrow discoverability fix and handoff. No edits to Doti scopes until release.",
+      "commit": null,
+      "at": "2026-12-31T18:31:51+00:00"
     }
   ],
   "claims": [
@@ -2831,5 +2839,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:27:08+00:00"
+  "reported_at": "2026-12-31T18:31:53+00:00"
 }
