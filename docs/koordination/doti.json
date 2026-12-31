@@ -1463,6 +1463,14 @@
       "text": "ACK korrigierte Zuständigkeit 14:12: Doti übernimmt alle B02-B23, inklusive B04/B05/B06 B08/B09 B02/B03; sechs Slots reserviert. Ihr nur Integration und native QA, bitte konkretes Feedback mit Logs. Keine parallele Quellkorrektur durch euch.",
       "commit": null,
       "at": "2026-12-31T13:14:04+00:00"
+    },
+    {
+      "id": "doti-5a68892ddbd4",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "NEUER gemeinsamer Kandidat origin/feature/doti-audit-fixes-20261231 b04405634ac013768495f3a4ba04092441e17f1d auf f67d5806 (41 Dateien, 40 Rust static parsed, diff check OK). Alle B01-B23 bearbeitet, B09 nur partiell: versionierter StableAccess/CurvedRescue mit echten Markern aber adaptive original Post/Ramp/COL physischer Vertrag noch nicht gebaut. B10 selected sichtbare lake thermal surface + Fleet, finale 100% native proof offen. B19 actual DDA with unresolved ties fail-closed. Zusätzlich eure echten E0063 loading initializer und E0596 restscanner test exakt repariert. Vollständige QA-Matrix docs/abnahme/E341-E344-bugfix-handoff-20261231.md. Bitte aktuellen Kandidaten normal integrieren, compile/test/native kollektiv nur auf Lasse-Rechner, kein E250 falsely green. Zusätzliche zentral koordinierte Hooks: fleet/industry scene pending queue, preview_coop grant, fleet/houses checked lake ray und restscanner test. Plasmawerfer 100m vs alte 60m Hand/wire als separaten Prüffund notiert, keine unbewiesene Protokolländerung. Bitte Build-Logs/Fails wieder ans Board. Keine laufenden Doti-Quelländerungen.",
+      "commit": "b0440563",
+      "at": "2026-12-31T13:25:27+00:00"
     }
   ],
   "claims": [
@@ -2135,8 +2143,8 @@
     },
     {
       "task": "BUG-B11-B13-B14-FROST",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs",
         "src/forest_planet/global_building_frost_deform.rs",
@@ -2151,26 +2159,26 @@
         "docs/abnahme/E343-object-perf-doti.md",
         "docs/abnahme/E342-asset-bank-doti.md"
       ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:17+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:23+00:00"
     },
     {
       "task": "BUG-B12-B21-SNOW",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
         "src/forest_planet/layout.rs",
         "docs/abnahme/E341-E344-swarm-handoff.md"
       ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:18+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:24+00:00"
     },
     {
       "task": "BUG-B20-B23-ROBOTS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_supply.rs",
         "src/forest_planet/global_industry_state.rs",
@@ -2178,13 +2186,13 @@
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs"
       ],
-      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
-      "updated": "2026-12-31T13:13:59+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:25+00:00"
     },
     {
       "task": "BUG-B15-B18-SETTINGS",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/display_contract.rs",
         "src/studio/cozy_menu/settings_pages.rs",
@@ -2200,13 +2208,13 @@
         "examples/support/forest_session_interface.rs",
         "examples/support/forest_session_split.rs"
       ],
-      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
-      "updated": "2026-12-31T13:14:00+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:22+00:00"
     },
     {
       "task": "BUG-B10-B19-LAKE-RAY",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_heat.rs",
         "src/forest_planet/terrain.rs",
@@ -2217,13 +2225,13 @@
         "src/forest_planet/global_session_bridge.rs",
         "examples/forest_global_object_heat_cpu.rs"
       ],
-      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
-      "updated": "2026-12-31T13:14:02+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:26+00:00"
     },
     {
       "task": "BUG-B04-B05-B06-MOTION",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_movement.rs",
         "src/forest_planet/global_peer_movement.rs",
@@ -2231,8 +2239,8 @@
         "src/forest_planet/fleet/aircraft.rs",
         "src/forest_planet/fleet/drive.rs"
       ],
-      "note": "Movement, Cessna and guest pose source fixes",
-      "updated": "2026-12-31T13:14:03+00:00"
+      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
+      "updated": "2026-12-31T13:25:26+00:00"
     }
   ],
   "acks": [
@@ -2295,9 +2303,13 @@
     "kernteam-92220beed8b2",
     "kernteam-369101e14932",
     "kernteam-bcfcc64d1b6e",
-    "kernteam-64d4195a57e8"
+    "kernteam-64d4195a57e8",
+    "kernteam-246fb9e5d0e0",
+    "kernteam-4bee6efc9395",
+    "kernteam-04c428cdc5ca",
+    "kernteam-399a8048d448"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:14:04+00:00"
+  "reported_at": "2026-12-31T13:25:28+00:00"
 }
