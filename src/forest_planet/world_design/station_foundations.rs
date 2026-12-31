@@ -241,6 +241,16 @@ pub(crate) fn probe_foundation_site(
     t:&ForestTerrain,f:BuildingFrame,wing:NormalStationWing,original:&[StationContactSolid],r:&FoundationReference,
 )->Result<(),String>{
     if t.selected_planet_recipe().is_none_or(|recipe|recipe.version()!=2){return Err("foundation site probe requires selected V2 terrain".into());}
+    // Site eligibility accepts only a genuine rigid radial body chart. A
+    // scaled/sheared/reflected axis would measure smaller or displaced earth
+    // footprints than the real physical model, even if samples happen to fit.
+    const CHART_EPS:f64=1e-8;
+    let Some(radial)=f.origin.try_normalize()else{return Err("invalid V2 foundation site chart".into());};
+    if !f.origin.is_finite()||[f.right,f.up,f.back].iter().any(|a|!a.is_finite()||(a.length_squared()-1.).abs()>CHART_EPS)||
+       f.right.dot(f.up).abs()>CHART_EPS||f.right.dot(f.back).abs()>CHART_EPS||f.up.dot(f.back).abs()>CHART_EPS||
+       f.up.cross(f.back).distance(f.right)>CHART_EPS||radial.distance(f.up)>CHART_EPS{
+        return Err("nonrigid or nonradial V2 foundation site chart".into());
+    }
     let required:&[&str]=match wing{
       NormalStationWing::Workshop=>&["COL_Deck","COL_Ramp","COL_Roof","COL_Workbench","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3"],
       NormalStationWing::Hangar=>&["COL_Roof","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3","COL_Post_4","COL_Post_5","COL_Post_6","COL_Post_7"],
@@ -453,6 +463,11 @@ mod tests{
         for (name,wing) in [("models/home_base/workshop_right.glb",NormalStationWing::Workshop),("models/home_base/hangar_left.glb",NormalStationWing::Hangar)]{
             let (g,r)=fixture(name,wing);
             assert!(probe_foundation_site(&t,f,wing,&g.solids,&r).is_ok());
+            for bad in [BuildingFrame{right:f.right*0.5,..f},BuildingFrame{right:-f.right,..f},
+                BuildingFrame{back:(f.back+f.right*0.1).normalize(),..f},BuildingFrame{origin:f.origin+f.right,..f},
+                BuildingFrame{origin:DVec3::NAN,..f}]{
+                assert!(probe_foundation_site(&t,bad,wing,&g.solids,&r).is_err(),"invalid detached chart accepted");
+            }
             assert!(probe_foundation_site(&t,f,wing,&g.solids[..g.solids.len()-1],&r).is_err());
             let result=prepare_on_frame(&t,f,vec![],&g,&r);
             println!("{name}: {:?}",result.as_ref().map(|p|(p.lift_m,p.parts.len(),p.ramp_warps.len())));
