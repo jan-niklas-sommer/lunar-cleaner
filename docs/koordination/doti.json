@@ -2087,14 +2087,14 @@
     },
     {
       "task": "E343-DOT-ROAD",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/road_proximity_index.rs",
         "docs/abnahme/E343-road-index.md"
       ],
-      "note": "Exact conservative road index and parity tests, no Core layout.rs conflict; handoff exact adapter",
-      "updated": "2026-12-31T12:04:23+00:00"
+      "note": "Exact borrowed cap candidate helper and source parity tests written; static rustfmt check passed. Core layout/example integration pending.",
+      "updated": "2026-12-31T12:08:30+00:00"
     },
     {
       "task": "E343-DOT-OBJECT-PERF",
@@ -2111,6 +2111,18 @@
       ],
       "note": "Extends existing object-mark presentation package with shared read-only cache and compatible Guest adapter, no Core snow renderer",
       "updated": "2026-12-31T12:07:41+00:00"
+    },
+    {
+      "task": "E343-DOT-SNOW-TRANSITION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_snow_work_plan.rs",
+        "examples/support/forest_snow_transition.rs",
+        "docs/abnahme/E343-snow-transition-doti.md"
+      ],
+      "note": "Linear stable triangle priority and bounded confirmed presentation transition helper; central Core snow renderer untouched until coordinated",
+      "updated": "2026-12-31T12:08:32+00:00"
     }
   ],
   "acks": [
@@ -2175,5 +2187,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:07:42+00:00"
+  "reported_at": "2026-12-31T12:08:33+00:00"
 }
