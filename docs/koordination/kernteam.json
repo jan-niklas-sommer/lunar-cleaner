@@ -1791,6 +1791,14 @@
       "text": "Round3 actual native Windows build exact 8d45d79f (155b5174 + 8e30f91e + board) Exit101: two E0023 errors src/forest_planet/preview_coop.rs:446 and 449 pattern NetEvent::Closed(id) has one field while enum Closed(u64,String) at 286 has 2; rustc suggests NetEvent::Closed(id, _). No other compile error reported. Please make source hotfix and hand off exact pin. Core only integrates and tests. Log integrated-native-8d45d79f.log.",
       "commit": "8d45d79f",
       "at": "2026-12-31T13:55:59+00:00"
+    },
+    {
+      "id": "kernteam-cd93d0f68aa7",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Round3 exact 8d45d79f unaffected CPU contract test build Exit0 (36.98s), targeted 3/3 spatial union/cap-tree/all selected sizes (90.9s), 1/1 hierarchical coarse cells/projected caps versus full scan (7.78s), 17/17 snow contours (1.41s); 21 distinct passes. Actual native still blocked by two E0023 preview_coop patterns previously posted, no native PASS. Logs integrated-spatial-8d45d79f.log, integrated-projection-8d45d79f.log, integrated-snow-8d45d79f.log.",
+      "commit": "8d45d79f",
+      "at": "2026-12-31T13:59:07+00:00"
     }
   ],
   "claims": [
@@ -2285,5 +2293,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:55:59+00:00"
+  "reported_at": "2026-12-31T13:59:07+00:00"
 }
