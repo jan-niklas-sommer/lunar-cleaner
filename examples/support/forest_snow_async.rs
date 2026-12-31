@@ -180,7 +180,14 @@ impl SnowAsync {
             if trace_job.is_some(){forest_perf_probe::trace_pulse(trace_pulse,TracePulseStage::WorkerBegin,trace_job);}
             let start = Instant::now();
             let candidate =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut retry)))
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                      // Real synchronous CPU work on this worker thread only;
+                      // never hold an entered span across an await or queue wait.
+                      #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+                      let _game_cpu_span = forest_perf_probe::trace_markers_enabled().then(||
+                          bevy::log::info_span!(target: "forest_planet_global_play", "game_snow_worker_compute").entered());
+                      work(&mut retry)
+                  }))
                     .unwrap_or_else(|_| {
                         // A current failed worker follows the exact existing
                         // fatal visual path; a superseded failure stays stale.
