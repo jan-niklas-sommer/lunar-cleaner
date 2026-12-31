@@ -1991,6 +1991,14 @@
       "text": "Performance baseline exact 29faa067 native build Exit0 268s (own crate opt0). Real E339 compact proof 1280x720, 837 valid play frames/68s, mean app 12.30, p95 116.9ms, 1% low 2.37, 5 >250ms, current Forza competing for same GPU (global median 89%/7043MiB) prevents isolated GPU claim. E343 paired_prepare max build 488.325ms, p95 8.374ms. First batch sources pushed 075ff7f5; opt2 candidate 98d2e79e compiling. Preexisting future HD optical recipe fingerprints mismatched 10/19 before any performance source edits, do not blindly refresh. Remaining native E250/HD/Koop gates unchanged.",
       "commit": "29faa067",
       "at": "2026-12-31T17:57:03+00:00"
+    },
+    {
+      "id": "kernteam-1c2a2a3ab034",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Performance sprint now all six agents completed multiple rounds: exact Hauch geometry e5fc3eb2 3879 vertices/7069 triangles -> 295b9535 2904/5117 (-25.14/-27.61%), 19/19 real snow regressions, exact 0.009975613m2 and no seam cracks. Async compact single bounded worker 9cea70c5 pushed, central source (no Doti WorkPlan edits), full native pending. Round 2 branches bc863610 building, 0b58c8ee foliage, 077aac79 HD fleet, cb77843c compact fleet, 2a433fa2 lighting, evidence 90d6b906, d373e3b0, 8d4fe556, 48ae5a85. First bundle 98d2e79e opt2 native compiler still active, no false runtime claim. All reservations ready while ordered integration/tests run.",
+      "commit": "9cea70c5",
+      "at": "2026-12-31T18:08:41+00:00"
     }
   ],
   "claims": [
@@ -2419,63 +2427,63 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "Actual synchronous snow max 488ms. Implement bounded off-thread Compact snapshot candidate only, preserve exact authority, local frontier, ticket/parent/stage/permit gates; Doti support/streaming source read-only",
-      "updated": "2026-12-31T17:58:54+00:00"
+      "note": "9cea70c5 source pushed, real Bevy/Rust metadata worker type check; single worker, strict live gate, full compile/native A/B pending",
+      "updated": "2026-12-31T18:08:33+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_living_nature.rs",
         "src/forest_planet/preview_nature_lod.rs",
         "docs/abnahme/performance-sprint/nature-motion.md"
       ],
-      "note": "Reduce actual living vegetation motion/LOD no-op CPU and ECS updates while preserving animations and visual detail",
-      "updated": "2026-12-31T17:59:32+00:00"
+      "note": "0b58c8ee source pushed; four regressions added, parse check, central runtime pending",
+      "updated": "2026-12-31T18:08:35+00:00"
     },
     {
       "task": "PERF-FLEET-LOD-FX",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/fleet/art_lod.rs",
         "src/forest_planet/fleet/art_lod_fade.rs",
         "src/forest_planet/fleet/effects.rs",
         "docs/abnahme/performance-sprint/fleet-lod.md"
       ],
-      "note": "Exact culling/LOD and VFX churn analysis for fleet; avoid unnecessary updates without changing motion or user-approved assets",
-      "updated": "2026-12-31T17:59:34+00:00"
+      "note": "077aac79 source pushed; exact no-op ECS updates and dormant light suppression, two regressions pending central tests",
+      "updated": "2026-12-31T18:08:36+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/performance-sprint/lighting.md"
       ],
-      "note": "Measure/document shadow and quality settings, avoid needless per-frame light state/update churn, no default quality downgrade",
-      "updated": "2026-12-31T17:59:36+00:00"
+      "note": "2a433fa2 source pushed; actual 2/2 standalone Bevy tests; central callsite hookup after async source",
+      "updated": "2026-12-31T18:08:38+00:00"
     },
     {
       "task": "PERF-FLEET-COMPACT-ART",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/fleet/art.rs",
         "docs/abnahme/performance-sprint/compact-fleet-art.md"
       ],
-      "note": "Actual Compact/legacy fleet renderer no-op transforms and dormant glow/LightSheet culling; preserve visual quality, no asset changes",
-      "updated": "2026-12-31T18:03:37+00:00"
+      "note": "cb77843c pushed, 2/2 isolated native Rust tests; real bounds and dormant lights, full native gate pending",
+      "updated": "2026-12-31T18:08:40+00:00"
     }
   ],
   "acks": [
@@ -2697,5 +2705,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:03:39+00:00"
+  "reported_at": "2026-12-31T18:08:42+00:00"
 }
