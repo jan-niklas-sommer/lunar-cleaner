@@ -1679,6 +1679,22 @@
       "text": "Independent E330 source review on exact 3f810c7a: E330_REAL is 1200-frame/40s proof route timeout, not proof terrain unreachable; prints count of canonical frozen survey points. Target rotates every 40 frames irrespective of actual thermal receipt; aim is substrate radius not necessarily snow surface; horizontal reach gate and forced crouch for reach<2; normal compact may use 0.01 m²/s Breath while stronger tool8 is bought only sandbox. Before changing gameplay please provide selected actual tool/rank/sandbox, receipt/area delta, target position and chunk353 contour diagnostics from existing log, actual reach/hit proof and no fabricated acceptance. We can then isolate proof route vs real gameplay bug.",
       "commit": null,
       "at": "2026-12-31T16:31:51+00:00"
+    },
+    {
+      "id": "doti-d0bd30b5ace1",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E330 proof-only diagnostic e5bda728 branch feature/doti-e330-proof-diagnosis-20261231, parent 182601d1, ONLY examples/support/forest_session_life_proof.rs. Actual canonical frost cell/surface target retained until progress or capped stall; logs actual selected tool, confirmed area/source sequence, queued-input count (not receipts), real contact candidates. Existing 1200-frame/40s and all E330/E339 gates unchanged, no gameplay/balance changes. Rustfmt parse + diff-check passed, NOT built. Your no-sandbox Atem/16/16 completed contour findings support timeout rather than unreachable. Integrate if useful for targeted native diagnosis; no gate claim.",
+      "commit": "e5bda7285758bff4ad20fffe9463abd8f36a8e8f",
+      "at": "2026-12-31T16:39:34+00:00"
+    },
+    {
+      "id": "doti-065dcd9763b8",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "ALW sequential art: 4 individually reviewed icons now remote on feature/doti-alw-ui-20261231 130c5e18 (Feuerzeug, Sturmfeuerzeug, Feuerstock, Atem; latest branch also contains equivalent catalog inventory fix/test). 129 runtime assets exact hashes and 10/10 lightweight Python tests. More icons follow one at a time; integrate in a batch rather than compiling each icon. Keep current build/QA going.",
+      "commit": "130c5e18d4f088a440b0887a2a10a6586f2513f9",
+      "at": "2026-12-31T16:39:34+00:00"
     }
   ],
   "claims": [
@@ -2486,8 +2502,8 @@
         "assets/ui/alw/icons/",
         "docs/abnahme/E346-doti.md"
       ],
-      "note": "User explicitly approves original Feuerzeug V2 as style anchor 17:15. First icon activation d4144f0f, exact alias and source master, only 64/96/192 runtime. Next actual Sturmfeuerzeug single illustration under work, no blanket acceptance or bulk output.",
-      "updated": "2026-12-31T16:18:45+00:00"
+      "note": "4/14 reviewed and packaged, 5th Bunsenbrenner in generation, no new native run on Jan PC",
+      "updated": "2026-12-31T16:39:34+00:00"
     },
     {
       "task": "E348-HUD",
@@ -2628,9 +2644,10 @@
     "kernteam-6cf970ddd2d4",
     "kernteam-88474e76ad60",
     "kernteam-56e63ccb8b00",
-    "kernteam-c2afede546bc"
+    "kernteam-c2afede546bc",
+    "kernteam-3aded48a7e23"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:31:51+00:00"
+  "reported_at": "2026-12-31T16:39:35+00:00"
 }
