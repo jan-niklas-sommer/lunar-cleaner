@@ -235,10 +235,18 @@ def proof_restore_receipts(run: Path, size: str, rev: str, exe_hash: str) -> tup
     balance=struct.unpack(">d",bytes.fromhex(balance_bits))[0]
     require(math.isfinite(balance) and balance>=0.,"Invalid actual proof wallet bits")
     cents=int(math.floor(balance*100.+0.5))
+    def native_slot_matches(value):
+        # Rust Windows canonicalize emits the explicit Win32 device prefix;
+        # accept only that spelling of the same absolute private slot, not
+        # a symlink/relative/foreign path or general alternate file.
+        if not isinstance(value,str):return False
+        if os.name=="nt" and value.startswith("\\\\?\\") and re.match(r"^[A-Za-z]:\\",value[4:]):
+            value=value[4:]
+        return Path(value)==slot
     events=[json.loads(line[len("WORLD_STATION_QA "):]) for line in text.splitlines() if line.startswith("WORLD_STATION_QA ")]
     saves=[e for e in events if e.get("event")=="save"]
     require(len(saves)==2 and all(e.get("pid")==pid and e.get("generation")==2 and e.get("world")==profile
-                and e.get("stage")==0 and e.get("slot")==str(slot) and e.get("owned")==[] and e.get("balance_cents")==cents
+                and e.get("stage")==0 and native_slot_matches(e.get("slot")) and e.get("owned")==[] and e.get("balance_cents")==cents
                 and type(e.get("seq")) is int and e["seq"]>0 for e in saves)
             and saves[0]["seq"]<saves[1]["seq"] and saves[-1].get("checkpoint_sha256")==checkpoint
             and not any(e.get("event") in {"station_paid","vehicle_paid"} for e in events),
