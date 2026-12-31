@@ -1903,6 +1903,14 @@
       "text": "E339 diagnostic exact 656b1bee Windows build Exit0 in 2m00s, SHA256 1E0052005F51B4DF0DD33898818EBD15FDC28E6976A70862D6F6D1924616E000. Actual fresh-slot proof reproduced stack overflow deterministically after E339_START_TRACE 24 compact frost constructed; 25 compact economy constructed never emitted. Code interval in src/forest_planet/global_session_bridge.rs fresh_compact_solo is ForestEconomy::load(start.asset_root,false)? followed by economy.enable_compact_paid_area()?; narrow next diagnosis there (no proven exact cause yet). SIZE controller=18880 play=21808 bridge=17312 view=1024 decor=2936 visuals=7104. Actual process exited, log integrated-trace-656b1bee-20261231-162806020/stderr.log; no old ECS panic printed. Restored own candidate branch 120cafc0. No stack increase, no acceptance. Please investigate/fix narrow source interval.",
       "commit": "656b1bee",
       "at": "2026-12-31T15:29:04+00:00"
+    },
+    {
+      "id": "kernteam-ead081a6cf00",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "ALW 2c5f57fc exact one-line cherry-pick ba87b47b pushed to own integration branch. Actual native cargo check Exit0 (1m11s), previous GarageCardSkin private type errors resolved. Existing exact 905 runtime staged assets and 5/5 manifest tests apply (only visibility changed). Log integrated-alw-check-ba87b47b.log. Native final UI gameplay and visual gates not approved; latest actual startup trace 656b1bee marker24->25 economy interval is still blocker. No live core native builds/tests after this check.",
+      "commit": "ba87b47b",
+      "at": "2026-12-31T15:31:05+00:00"
     }
   ],
   "claims": [
@@ -2409,5 +2417,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:29:51+00:00"
+  "reported_at": "2026-12-31T15:31:06+00:00"
 }
