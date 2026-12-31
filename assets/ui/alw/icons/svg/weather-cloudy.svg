@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>A Little Warmer — weather-cloudy (normal)</title>
+<defs><linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#BCD9D8"/></linearGradient><linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#BCD9D8"/><stop offset="0.5000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#18383F"/></linearGradient><linearGradient id="teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#B5E5B1"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="copper" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="ember" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#FFB5A1"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#99D5E7"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#12323B"/></linearGradient></defs>
+<g opacity="1">
+<path d="M55.0 19.0 L60.0 19.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M51.5 27.5 L55.0 31.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43.0 31.0 L43.0 36.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M34.5 27.5 L31.0 31.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M31.0 19.0 L26.0 19.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M34.5 10.5 L31.0 7.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43.0 7.0 L43.0 2.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M51.5 10.5 L55.0 7.0" fill="none" stroke="#CC6539" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="43" cy="19" rx="8" ry="8" fill="url(#warm)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37.8 17 Q40.2 13.4 45 13.6" fill="none" stroke="#FFF1D6" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M14 38 Q7 35 9 26 Q11 18 21 20 Q25 8 36 12 Q43 13 45 20 Q56 18 58 30 Q59 40 48 42 L16 42Z" fill="url(#ice)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M20 24 Q24 15 33 16" fill="none" stroke="#FFF1D6" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M11 31 Q13 25 20 25" fill="none" stroke="#FFF1D6" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>

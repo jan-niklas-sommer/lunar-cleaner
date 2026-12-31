@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>A Little Warmer — plasmagewehr (disabled)</title>
+<defs><linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#BCD9D8"/></linearGradient><linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#BCD9D8"/><stop offset="0.5000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#18383F"/></linearGradient><linearGradient id="teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#B5E5B1"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="copper" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="ember" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#FFB5A1"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#99D5E7"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#12323B"/></linearGradient></defs>
+<g opacity="0.52">
+<path d="M34 38 L30 54 L24 57 L19 53 L23 39Z" fill="url(#metal)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="21" y="45" width="9" height="11" rx="2" fill="url(#copper)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M22 26 L42 17 L56 24 L58 37 L44 48 L29 42Z" fill="url(#copper)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M31 26 L42 22 L52 26 L52 34 L37 40 L31 33Z" fill="url(#teal)" stroke="#18383F" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="49" cy="37" rx="5.5" ry="5.5" fill="url(#warm)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="49" cy="37" rx="3.5" ry="3.5" fill="#FFF1D6" stroke="#18383F" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M46.4 38.6 L49 37 L51.0 34.5" fill="none" stroke="#CC6539" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="49" cy="37" rx="0.9" ry="0.9" fill="#18383F" stroke="none" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M23 27 L12 20 L16 12 L32 18 L36 24Z" fill="url(#metal)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M15.00 14 Q11.00 18 15.00 22" fill="none" stroke="#F8B85A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M18.50 14 Q14.50 18 18.50 22" fill="none" stroke="#F8B85A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M22.00 14 Q18.00 18 22.00 22" fill="none" stroke="#F8B85A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M25.50 14 Q21.50 18 25.50 22" fill="none" stroke="#F8B85A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M12 15 Q4 5 4 16 Q4 24 11 20Z" fill="url(#ice)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M3 11 Q11 9 12 15 M5 22 Q12 22 12 18" fill="none" stroke="#99D5E7" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 24 L43 22" fill="none" stroke="#FFF1D6" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>

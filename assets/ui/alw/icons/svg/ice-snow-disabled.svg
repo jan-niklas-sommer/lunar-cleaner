@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>A Little Warmer — ice-snow (disabled)</title>
+<defs><linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#BCD9D8"/></linearGradient><linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#BCD9D8"/><stop offset="0.5000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#18383F"/></linearGradient><linearGradient id="teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#99D5E7"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#B5E5B1"/><stop offset="1.0000" stop-color="#285C65"/></linearGradient><linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="copper" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#F8B85A"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="ember" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="0.5000" stop-color="#FFB5A1"/><stop offset="1.0000" stop-color="#CC6539"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#FFF1D6"/><stop offset="1.0000" stop-color="#99D5E7"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0.0000" stop-color="#285C65"/><stop offset="1.0000" stop-color="#12323B"/></linearGradient></defs>
+<g opacity="0.52">
+<path d="M7 39 Q13 32 22 35 Q24 23 34 22 Q45 22 47 34 Q54 34 58 44 Q59 52 49 55 L16 55 Q5 54 7 39Z" fill="url(#ice)" stroke="#18383F" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L32.000 23.000" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32.000 27.496 L28.956 24.452" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32.000 27.496 L35.044 24.452" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L41.526 28.500" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37.633 30.748 L38.747 26.590" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37.633 30.748 L41.791 31.862" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L41.526 39.500" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37.633 37.252 L41.791 36.138" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37.633 37.252 L38.747 41.410" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L32.000 45.000" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32.000 40.504 L35.044 43.548" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32.000 40.504 L28.956 43.548" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L22.474 39.500" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M26.367 37.252 L25.253 41.410" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M26.367 37.252 L22.209 36.138" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M32 34 L22.474 28.500" fill="none" stroke="#285C65" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M26.367 30.748 L22.209 31.862" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M26.367 30.748 L25.253 26.590" fill="none" stroke="#285C65" stroke-width="1.705" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M14 43 Q18 38 24 40" fill="none" stroke="#FFF1D6" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>
