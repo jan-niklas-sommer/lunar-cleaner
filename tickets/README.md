@@ -15,7 +15,7 @@ Voxel-/Volumenwelt als Produkt verworfen; nur historische Referenz, kein zweiter
 | [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 E276 E277 E278 E280 E281 |
 | [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
 | [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
-| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 E287 E288 E289 E290 E291 E292 E293 E294 E295 E341 E342 E343 E344 |
+| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 E287 E288 E289 E290 E291 E292 E293 E294 E295 E341 E342 E343 E344 E352 |
 
 ### Waldplanet · Cozy-Art-Pass und Grafik-Polishing (Auftraggeber 28.12.2026)
 
@@ -148,6 +148,21 @@ Separates Folgepaket E330–E339, produktive Waldplanet-Integration: [verbindlic
 | [E343 · Waldplanet: Microstutter beim Schmelzen beseitigen und Schmelze kontinuierlich animieren (Playtest)](E343.md) | E245 E276 |
 | [E344 · Waldplanet: VSync frei wählbar und flexibler FPS-Limiter mit Slider](E344.md) | E293 |
 
+
+### A Little Warmer – verbindliche Logo-basierte UI-/HUD-Art-Direction (31.12.2026)
+
+Die bestätigte [Branding-Referenz](../art/branding/README.md) und das [Logo V1](../art/branding/a-little-warmer-logo-v1.png) gelten produktweit. E345 liefert zuerst einen gemeinsamen Art-/Komponentenvertrag; E346–E351 anschließend sechs getrennte Stilpakete mit festgelegten Schnittstellen. Bestehende echte Lunex-/Input-/Save-/Gameplay-Owner weiterverwenden. Das Hauptmenü zeigt unsere Hütte mit der vorhandenen Katze, kein abstraktes Standardmenü. E352 ist Pflichtgate für E250; keine personenbezogene Freigabe und keine doppelten GPU-Läufe als Warteblockade. Board-Reservierung vor Beginn, keinen zusätzlichen Worktree auf Jans PC.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E345 · A Little Warmer: verbindliches UI-Art-Direction- und Lunex-Designsystem](E345.md) | E241 |
+| [E346 · A Little Warmer: neue hochwertige ikonische SVG-/Illustrationsbibliothek](E346.md) | E345 |
+| [E347 · A Little Warmer: ikonisches Hauptmenü in der Cozy-Hütte mit unserer Katze](E347.md) | E345 E265 |
+| [E348 · A Little Warmer: ikonisches Gameplay-HUD, Feldbuch und Rückmeldungen](E348.md) | E345 E265 |
+| [E349 · A Little Warmer: hochwertiger Shop, Forschung, Flotte, Roboter und Industrie-UI](E349.md) | E345 E265 E269 |
+| [E350 · A Little Warmer: Karte, Einstellungen, Dialoge und vollständige Navigation im gleichen Stil](E350.md) | E345 E265 E293 E294 |
+| [E351 · A Little Warmer: hochwertige UI-Animation, Sound-Feedback und Accessibility](E351.md) | E345 E265 |
+| [E352 · A Little Warmer: verbindliche produktive UI-/HUD-Gesamtabnahme und Konsistenz-Gate](E352.md) | E346 E347 E348 E349 E350 E351 E341 E265 E293 E294 E344 |
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
