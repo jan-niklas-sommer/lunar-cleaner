@@ -26,3 +26,71 @@ New exact bounded `ExposureCache` exists **only for one exclusive `GlobalVegetat
 Actual focused direct cached CPU test **1/1 PASS, Exit 0**: actual Bevy Mesh/Assets/GlobalTransform and unchanged source geometry functions; exact source face position/normal/area/below float bits and all actual generated Bevy position/normal/UV0/tangent/color attributes plus indices identical for three distinct per-instance scales. One genuine miss/two repeated same-model hits; different actual Mesh handles, primitive order, exact affine bits, style and LOD distinguish keys. Force face-cap overflow twice and entry-cap overflow: original extraction still returned, bounded cache untouched/uncached as required. This fixture uses a real Mesh-backed small deterministic source, not a loaded production GLB or full ECS hierarchy; no claim that integrated derive has been independently typechecked or native walking FPS improved. The actual unchanged geometry/material/cap-owner body is used in the test. Direct cached `rustc --test --edition 2024 -C opt-level=2 -C debuginfo=0`, one 39.1-MB executable, no Cargo/GPU/shared-target change. Local evidence `lc-cap-exposure-proof-20261231/proof.txt` SHA256 `570e7999bfa2d8aa0887c7184fcb26f3ffe86054fa0e9431e65d586ce57f18e7`, exact isolated proof source `probe.rs` SHA256 `be5c7d7ea834637dbd16ef152401b3f9e65d61649aa7e07dc6be0342972c60be`, actual geometry excerpts `geometry.rs` SHA256 `d3ad5c9340963fba4b3101283bb5e749ed30ab3f8544a8bd3562c23a8408e9e2`.
 
 Remaining integration: combined Rust typecheck, actual cold/warm original GLB cache hit/miss/CPU trace and actual slow-walk imagery/p95 gate. The source-byte identity in any enabled original optical-motion recipe must be reconciled by the owning integration package after this exact review, not silently waived. This package does not change atomic LOD scene/contact publication, physics or camera/input gates; actual slow-walk control/flicker remain separate verified blockers.
+
+## 01.01.2027 tail-latency follow-up: persistent exact source exposure (a792c946)
+
+Actual bounded Medium walk trace 42d5: frame 870 115.695 ms (PostUpdate
+108.186 ms, game_object_frost_sync 97.521 ms); frame 1009 106.803 ms
+(PostUpdate 99.222 ms, game_object_frost_sync 88.659 ms). Marks revision 0,
+approximately 495–500 caps / 386k–438k cap vertices, no building reads/roofs.
+These are measured object-frost tails, not yet proven cap-only attribution.
+The preceding per-sync cache section was the initial implementation; it is now
+extended across sync calls. Registry: 44 historical model families + 2 E290,
+3 LODs each, i.e. at most 138 nominal original asset paths. The actual
+same-source geometry and exact relative transforms still determine reuse;
+there is no assumed hit rate. Stable existing caps do not rerun derivation.
+
+The persistent LRU retains only unscaled original `extract` + `exposed_faces`
+results using the previous full ordered source key. **New exact source input
+witness** compares the current original Mesh before every hit: triangle
+primitive topology, `Float32x3` position element bits (including signed zero),
+and complete index representation (`None`, U16, U32). A missing or unsupported
+position/topology contributes no extraction faces. A same-handle in-place edit
+therefore invalidates immediately, regardless of delayed Bevy AssetEvent
+publication. Neither unused normal/UV/color attributes nor material enter the
+extraction witness. Source ancestry, actual pose, ID, visibility, node/vertex/
+index bounds and mesh validity are still verified before the cache read; no
+hash-only acceptance, no root/LOD/scale quantization, no stale heat/mark reads.
+Fresh per-instance face ranking, exact allowance/topology, cap generation,
+mark refinement, animation, contact, and ownership unchanged. No old cap is
+kept against a mismatching active scene when LOD changes. Existing resident
+caps continue during ordinary mark/work deferrals by the original rules.
+
+The retained row limits are 64 entries (LRU), 240,000 face-vector capacity
+(~13.44 MB at 56 B/face+depth), 4,096 primitive-key capacity, and 4,000,000
+conservative 32-bit original source words (16 MB; boxed exact position/index
+payloads, u16 indices charged as u32). Thus <30 MB payload plus bounded
+key/snapshot/HashMap overhead. A single oversize source runs the original
+uncached derivation, no geometry truncation. Misses may copy original source
+and must still derive; valid hits are O(source positions + indices) exact
+comparisons, avoiding transformed-vertex vectors, triangle cross products,
+local ceiling hash map construction and source filtering. No hit cost/FPS
+claim without actual same-build trace. Entire cache cleared with normal
+presentation/authority clear; per-sync hit/miss/bypass counters reset only.
+
+**Actual direct cached Mesh CPU regressions: 2/2 PASS, Exit0.** Exact same
+production cache and unchanged geometry functions, three scales and full
+Bevy render position/normal/UV0/tangent/RGBA/indices equality. Explicit
+cross-frame tests with actual Bevy Assets<Mesh>: real hits across sync calls;
+same-handle position mutation without event delivery triggers miss and exact
+fresh geometry, unrelated normal mutation remains hit; index order change,
+U16→U32→implicit, removal of positions invalidate correctly; repeated
+unchanged inputs reuse, LRU evicts oldest row and capacity bounds hold;
+source over face cap bypasses without quality reduction. Separate metadata
+check PASS; Rustfmt parser (no formatting churn) and Git diff check PASS.
+Source geometry excerpts unchanged from 6433a312. Local direct proof
+`lc-cap-persistent-proof-20270101/proof.txt` SHA256
+`335319ba67b66223568856e68a772bc07318319d30c745ccc0236c15c11b09cb`, exact
+isolated `probe.rs` SHA256
+`17a04708dad45eb7d058061bb66a773a20cd4d9750c14925dcfbe81417b575ca`.
+No shared Cargo, native or GPU run. Synthetic real Mesh data, not a loaded
+production GLB. The integrated ECS derive/call path and optical source-byte
+recipe still require central revalidation; never silently waive its source pin.
+
+Trace-only (non-shipping `perf-chrome-trace`) spans distinguish
+`forest_vegetation_cap_sync`, `_sources`, `_derive`, `_source_exposure`,
+`_instance_surface`, and `forest_vegetation_icicle_sync`, `_sources`,
+`_ready_source`, `_publish`. Existing icicle hierarchy/readiness and publication
+logic unmodified. Next proof must attribute tails on the same actual native
+walk and record actual cache stats; no claim that cap derivation caused the
+previous full 97.521 ms object-frost interval or no visual regression.
