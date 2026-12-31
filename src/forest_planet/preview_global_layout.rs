@@ -5,7 +5,7 @@
 
 use crate::layout::{
     ForestLayout, ForestLayoutSettings, NodeId, RoadId, RoadKind, RoadProximity, RoadSegment,
-    VegetationAnchor, VillageAnchor, VillageId,
+    VegetationAnchor, VegetationId, VillageAnchor, VillageId,
 };
 use crate::terrain::{ForestTerrain, ForestTerrainSettings};
 use bevy::math::{DVec2, DVec3};
