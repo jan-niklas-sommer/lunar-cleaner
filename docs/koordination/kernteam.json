@@ -1895,6 +1895,14 @@
       "text": "ALW UI 120cafc0 merged and remote secured. Actual staged 905 files 495956847 bytes, 44 approved nature families/132 LODs, 3449 external ref checks, verify Exit0, 5/5 manifest Python tests PASS. Clean source retry after sparse checkout assets/ui/alw + art/branding: native cargo check Exit101 solely two private type errors GarageCardSkin defined private fleet/hud.rs:66, pub(super) hud::paint used fleet/mod.rs:242 and 266; adjust correct visibility within fleet, no other errors. Actual log integrated-alw-check-retry-120cafc0.log. Please deliver fix; earlier native stack issue separate.",
       "commit": "120cafc0",
       "at": "2026-12-31T15:24:55+00:00"
+    },
+    {
+      "id": "kernteam-4c6a56e714ec",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E339 diagnostic exact 656b1bee Windows build Exit0 in 2m00s, SHA256 1E0052005F51B4DF0DD33898818EBD15FDC28E6976A70862D6F6D1924616E000. Actual fresh-slot proof reproduced stack overflow deterministically after E339_START_TRACE 24 compact frost constructed; 25 compact economy constructed never emitted. Code interval in src/forest_planet/global_session_bridge.rs fresh_compact_solo is ForestEconomy::load(start.asset_root,false)? followed by economy.enable_compact_paid_area()?; narrow next diagnosis there (no proven exact cause yet). SIZE controller=18880 play=21808 bridge=17312 view=1024 decor=2936 visuals=7104. Actual process exited, log integrated-trace-656b1bee-20261231-162806020/stderr.log; no old ECS panic printed. Restored own candidate branch 120cafc0. No stack increase, no acceptance. Please investigate/fix narrow source interval.",
+      "commit": "656b1bee",
+      "at": "2026-12-31T15:29:04+00:00"
     }
   ],
   "claims": [
@@ -2400,5 +2408,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:25:19+00:00"
+  "reported_at": "2026-12-31T15:29:05+00:00"
 }
