@@ -1222,6 +1222,10 @@ impl GlobalBuildingFrostDeform {
         reads: &[ObjectVisualRead],
         dt_s: f32,
     ) -> BuildingDeformStats {
+        #[cfg(feature = "perf-chrome-trace")]
+        let _sync_span = bevy::log::info_span!("forest_building_frost_sync").entered();
+        #[cfg(feature = "perf-chrome-trace")]
+        let authority_span = bevy::log::info_span!("forest_building_frost_authority_rows").entered();
         let mut out = BuildingDeformStats::default();
         let Some(stamp) = marks.presentation_stamp() else {
             self.clear(w);
@@ -1249,7 +1253,15 @@ impl GlobalBuildingFrostDeform {
             self.mark_revision = Some(stamp);
         }
         out.authority_available = true;
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(authority_span);
+        #[cfg(feature = "perf-chrome-trace")]
+        let coatings_span = bevy::log::info_span!("forest_building_frost_coatings").entered();
         self.coatings.sync(w, d, marks, frame, &self.mark_cache, &self.versions, dt_s);
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(coatings_span);
+        #[cfg(feature = "perf-chrome-trace")]
+        let checks_span = bevy::log::info_span!("forest_building_frost_source_checks").entered();
         let dead = self
             .sources
             .iter()
@@ -1267,6 +1279,10 @@ impl GlobalBuildingFrostDeform {
             .values()
             .map(|s| s.vertices.len())
             .sum::<usize>();
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(checks_span);
+        #[cfg(feature = "perf-chrome-trace")]
+        let register_span = bevy::log::info_span!("forest_building_frost_source_registration").entered();
         for read in reads {
             let e = read.geometry.mesh;
             if read.revision != Some(stamp.revision)
@@ -1296,6 +1312,10 @@ impl GlobalBuildingFrostDeform {
                 Err(_) => out.deferred += 1,
             }
         }
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(register_span);
+        #[cfg(feature = "perf-chrome-trace")]
+        let animate_span = bevy::log::info_span!("forest_building_frost_deform_publish").entered();
         let mut frame_work = 0;
         let mut trees = BTreeMap::<DecorId,MarkTree>::new();
         for (&e, s) in &mut self.sources {
@@ -1441,6 +1461,8 @@ impl GlobalBuildingFrostDeform {
             out.updated += 1;
             out.removed_triangles += removed;
         }
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(animate_span);
         out.known = self.sources.len();
         out.vertices = total;
         for s in self.sources.values() {

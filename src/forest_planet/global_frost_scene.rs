@@ -230,6 +230,8 @@ pub fn sync_frost_scene(
     mut wants_building_read: impl FnMut(DecorId, Entity, u64) -> bool,
     coverage: impl Fn(&World, Entity) -> Option<SnowCoverageMode>,
 ) -> Result<FrostSceneTick, FrostSceneError> {
+    #[cfg(feature = "perf-chrome-trace")]
+    let preflight_span = bevy::log::info_span!("forest_frost_scene_preflight").entered();
     let Some(stamp) = marks.presentation_stamp() else {
         caps.clear(world);
         revoke_building_frost_contacts(world);
@@ -257,7 +259,11 @@ pub fn sync_frost_scene(
             return Err(e);
         }
     };
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(preflight_span);
     let revision = stamp.revision;
+    #[cfg(feature = "perf-chrome-trace")]
+    let caps_span = bevy::log::info_span!("forest_frost_scene_caps").entered();
     let mut out = FrostSceneTick {
         marks_revision: revision,
         caps: caps.sync(
@@ -276,6 +282,8 @@ pub fn sync_frost_scene(
         unavailable_meshes: 0,
         registered_tags: 0,
     };
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(caps_span);
     if !out.caps.authority_available || marks.presentation_stamp() != Some(stamp) {
         caps.clear(world);
         revoke_building_frost_contacts(world);
@@ -283,6 +291,8 @@ pub fn sync_frost_scene(
     }
     let max = input.building_vertex_budget.min(MAX_OBJECT_VERTEX_SAMPLES);
     let mut budget = max;
+    #[cfg(feature = "perf-chrome-trace")]
+    let building_read_span = bevy::log::info_span!("forest_frost_scene_building_reads").entered();
     for (id, scene) in buildings {
         let meshes = building_meshes(world, scene)?;
         for mesh in meshes {
@@ -338,6 +348,8 @@ pub fn sync_frost_scene(
             }
         }
     }
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(building_read_span);
     out.building_vertices = max - budget;
     Ok(out)
 }
