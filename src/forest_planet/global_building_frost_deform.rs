@@ -21,7 +21,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[path = "ice_shell/mod.rs"]
 mod ice_shell;
@@ -138,6 +138,9 @@ struct Source {
     /// Original source shape and site coordinates; refinements interpolate
     /// these immutable fields only, never a previously deformed position.
     vertices: Vec<Vertex>,
+    // Immutable union of original object-space sites. Every conforming
+    // midpoint lies inside it, so it remains exact for the source lifetime.
+    site_bounds: MarkBox,
     tris: Vec<[u32; 3]>,
     // Lazily rebuilt only after topology changes, never for undeformed meshes.
     rest_face_normals: Vec<Vec3>,
@@ -254,6 +257,30 @@ fn relative_transform(w: &World, mut e: Entity, ancestor: Entity) -> Option<Affi
     }
     None
 }
+/// Reproduce the per-vertex cross-check against the already validated,
+/// immutable current render transform. The caller has performed the complete
+/// shared active-geometry/pose/hierarchy validation once for this mesh.
+fn checked_rest_site(
+    witness: ObjectFrostSite, pose: DecorBodyPose, frame: LocalFrame,
+    global: &GlobalTransform, root_from_mesh: Affine3A, pos: Vec3,
+) -> Result<ObjectFrostSite, PrepareError> {
+    let read_local = global.transform_point(pos);
+    let read_body = frame.local_to_body(read_local.as_dvec3());
+    let d = read_body - pose.origin;
+    let read_model = DVec3::new(d.dot(pose.x), d.dot(pose.y), d.dot(pose.z)) / pose.scale.as_dvec3();
+    if !read_local.is_finite() || !read_body.is_finite() || !read_model.is_finite() {
+        return Err(PrepareError::Pending);
+    }
+    let model_point = root_from_mesh.transform_point3(pos).as_dvec3();
+    let metre = model_point * pose.scale.as_dvec3();
+    let body_point = pose.origin + pose.x * metre.x + pose.y * metre.y + pose.z * metre.z;
+    if !model_point.is_finite() || !body_point.is_finite() || !metre.as_vec3().is_finite()
+        || body_point.distance(read_body) > 0.001 {
+        return Err(PrepareError::Pending);
+    }
+    Ok(ObjectFrostSite { model_point, object_point_m: metre.as_vec3(), body_point, ..witness })
+}
+
 fn prepare(
     w: &World,
     d: &GlobalDecorRuntime,
@@ -339,12 +366,20 @@ fn prepare(
     {
         return Err(PrepareError::Unsupported);
     }
+    // Full shared active geometry, current origin and parent/child transform
+    // validation is independent of the sampled vertex. It is safe to do once
+    // because this entire source preparation borrows an immutable World.
+    let read_witness = object_site_at_mesh_point(w, g.mesh, frame, Vec3::ZERO)
+        .map_err(|_| PrepareError::Pending)?;
+    let global = w.get::<GlobalTransform>(g.mesh).ok_or(PrepareError::Pending)?;
     let mesh_to_plane = relative_transform(w, g.mesh, anchor).ok_or(PrepareError::Pending)?;
     let plane_to_mesh = mesh_to_plane.inverse();
     let root_to_plane = root_from_plane.inverse();
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
     let mut vertices = Vec::with_capacity(v.len());
+    let mut site_lo=Vec3::splat(f32::INFINITY);
+    let mut site_hi=Vec3::splat(f32::NEG_INFINITY);
     for i in 0..v.len() {
         let pos = Vec3::from_array(v[i]);
         let q = mesh_to_plane.transform_point3(pos);
@@ -353,22 +388,9 @@ fn prepare(
         }
         lo = lo.min(q);
         hi = hi.max(q);
-        let read_site =
-            object_site_at_mesh_point(w, g.mesh, frame, pos).map_err(|_| PrepareError::Pending)?;
-        // Cross-check the existing actual geometry reader, but retain the
-        // exact local authored coordinates rather than a render-space roundtrip.
-        let model_point = root_from_mesh.transform_point3(pos).as_dvec3();
-        let metre = model_point * pose.scale.as_dvec3();
-        let body_point = pose.origin + pose.x * metre.x + pose.y * metre.y + pose.z * metre.z;
-        if body_point.distance(read_site.body_point) > 0.001 {
-            return Err(PrepareError::Pending);
-        }
-        let site = ObjectFrostSite {
-            model_point,
-            object_point_m: metre.as_vec3(),
-            body_point,
-            ..read_site
-        };
+        let site = checked_rest_site(read_witness, pose, frame, global, root_from_mesh, pos)?;
+        site_lo=site_lo.min(site.object_point_m);
+        site_hi=site_hi.max(site.object_point_m);
         vertices.push(Vertex {
             p: pos,
             n: Vec3::from_array(n[i]),
@@ -406,6 +428,7 @@ fn prepare(
         root_to_plane,
         plane_to_mesh,
         vertices,
+        site_bounds: MarkBox {lo:site_lo,hi:site_hi,detail:f32::INFINITY},
         tris,
         rest_face_normals: Vec::new(),
         support: None,
@@ -542,22 +565,34 @@ fn build_support(
     }
     Ok(support)
 }
-fn support_vertices(s: &mut Source) {
-    let Some(support) = s.support.as_ref() else {
-        return;
-    };
-    s.paired_vertices = 0;
-    s.authored_fallback_vertices = 0;
-    for v in &mut s.vertices {
-        let p = s.mesh_to_plane.transform_point3(v.p);
+fn resolve_support_vertices(support: &Support, mesh_to_plane: Affine3A, vertices: &mut [Vertex]) -> (usize,usize) {
+    let mut paired = 0;
+    let mut fallback = 0;
+    for v in vertices {
+        let p = mesh_to_plane.transform_point3(v.p);
         if let Some(h) = support.height(p) {
             v.support_y = h;
-            s.paired_vertices += 1;
+            paired += 1;
         } else {
             v.support_y = 0.;
-            s.authored_fallback_vertices += 1;
+            fallback += 1;
         }
     }
+    (paired, fallback)
+}
+
+fn support_vertices(s: &mut Source, start: usize) {
+    let Some(support) = s.support.as_ref() else { return; };
+    // The paired support and authored rest positions are immutable. Midpoint
+    // refinement appends new vertices, so only those need height intersections.
+    // Initial support construction still populates and counts every vertex.
+    if start == 0 {
+        s.paired_vertices = 0;
+        s.authored_fallback_vertices = 0;
+    }
+    let (paired,fallback)=resolve_support_vertices(support,s.mesh_to_plane,&mut s.vertices[start..]);
+    s.paired_vertices+=paired;
+    s.authored_fallback_vertices+=fallback;
 }
 
 type PointKey = (i64, i64, i64);
@@ -623,8 +658,11 @@ impl MarkTree {
         }
         id
     }
+    fn touches_bounds(&self, bounds: MarkBox)->bool {
+        !self.nodes.is_empty() && self.query(0,bounds)
+    }
     fn touches(&self,v:[Vec3;3])->bool {
-        !self.nodes.is_empty() && self.query(0,MarkBox::from_tri(v))
+        self.touches_bounds(MarkBox::from_tri(v))
     }
     /// Smallest original refinement radius of all intersecting marks.
     /// The branch minimum can prune only when it cannot improve the answer.
@@ -678,7 +716,9 @@ fn push_split(out: &mut Vec<[u32; 3]>, t: [u32; 3], mid: [Option<u32>; 3]) {
 fn refine(s: &mut Source, marks: &MarkTree) -> usize {
     let before = s.vertices.len();
     for _ in 0..7 {
-        let mut edges = BTreeSet::new();
+        // Membership only; triangle iteration and render-index order stay
+        // deterministic. Hashing avoids repeated ordered-map comparisons.
+        let mut edges = HashSet::new();
         for tri in &s.tris {
             let v = tri.map(|i| s.vertices[i as usize]);
             if !marks.touches(v.map(|v|v.site.object_point_m)) {
@@ -713,7 +753,7 @@ fn refine(s: &mut Source, marks: &MarkTree) -> usize {
         {
             break;
         }
-        let mut mids = BTreeMap::new();
+        let mut mids = std::collections::HashMap::new();
         let mut out = Vec::with_capacity(s.tris.len() + split_count);
         for &t in &s.tris {
             let mut mid = [None; 3];
@@ -738,7 +778,7 @@ fn refine(s: &mut Source, marks: &MarkTree) -> usize {
         }
         s.tris = out;
     }
-    support_vertices(s);
+    support_vertices(s, before);
     s.vertices.len() - before
 }
 fn update_targets(s: &mut Source, marks: &dyn ConfirmedObjectFrostRead) {
@@ -807,8 +847,13 @@ fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
     for (&tri,&old) in s.tris.iter().zip(&s.rest_face_normals) {
         let [a,b,c]=tri.map(|i|i as usize);
         if [a,b,c].iter().all(|&i|s.vertices[i].shown<=CLEAR){removed+=1;continue;}
-        let [pa,pb,pc]=[a,b,c].map(|i|Vec3::from_array(pos[i]));
-        let new=(pb-pa).cross(pc-pa).normalize_or_zero();
+        // Unaffected triangles have bit-identical projected/rest positions.
+        // Their cached original normal is already the exact same cross result.
+        // Keep the existing quaternion and accumulation order thereafter.
+        let new=if [a,b,c].iter().all(|&i|s.vertices[i].shown>=1.) { old } else {
+            let [pa,pb,pc]=[a,b,c].map(|i|Vec3::from_array(pos[i]));
+            (pb-pa).cross(pc-pa).normalize_or_zero()
+        };
         let q=if old.length_squared()>0.5&&new.length_squared()>0.5{Quat::from_rotation_arc(old,new)}else{Quat::IDENTITY};
         for i in [a,b,c] {
             normals[i]=(Vec3::from_array(normals[i])+q*s.vertices[i].n).to_array();
@@ -835,7 +880,7 @@ fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
 }
 fn current(w: &World, d: &GlobalDecorRuntime, e: Entity, s: &Source) -> bool {
     w.get::<Mesh3d>(e)
-        .is_some_and(|h| h.0 == s.owned.as_ref().unwrap_or(&s.original).clone())
+        .is_some_and(|h| &h.0 == s.owned.as_ref().unwrap_or(&s.original))
         && d.presence(s.id)
             .is_some_and(|p| p.root == s.root && p.active_frost == Some(s.scene))
 }
@@ -1272,13 +1317,13 @@ impl GlobalBuildingFrostDeform {
                     trees.entry(s.id).or_insert_with(||MarkTree::new(
                         self.mark_cache.get(&s.id).map_or(&[][..], Vec::as_slice)))
                 )};
-                if let Some(tree)=tree.filter(|tree|s.tris.iter().any(|t|
+                if let Some(tree)=tree.filter(|tree|tree.touches_bounds(s.site_bounds) && s.tris.iter().any(|t|
                     tree.touches(t.map(|i|s.vertices[i as usize].site.object_point_m)))) {
                     if s.kind == Kind::Roof && s.support.is_none() {
                         match build_support(w, d, e, s) {
                             Ok(support) => {
                                 s.support = Some(support);
-                                support_vertices(s);
+                                support_vertices(s, 0);
                             }
                             Err(PrepareError::Unsupported) => {
                                 out.unsupported += 1;
@@ -1439,5 +1484,76 @@ mod mark_bounds_tests {
             }
         }
         assert!(!MarkTree::new(&[]).touches([Vec3::ZERO;3]));
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+
+    fn fixture_site(p: Vec3) -> ObjectFrostSite {
+        ObjectFrostSite {
+            id: DecorId::Building(crate::preview_world_placements::PlacementId {
+                seed: 1, village: crate::layout::VillageId(1), slot: 1,
+            }),
+            surface: ObjectSurface::BuildingShell,
+            model_point: p.as_dvec3(), object_point_m: p, body_point: p.as_dvec3(),
+        }
+    }
+    fn vertex(p:Vec3)->Vertex {
+        Vertex { p, n:Vec3::Y, uv:p.xz(), tangent:Vec3::X.extend(-1.), site:fixture_site(p),
+            support_y:0.,shown:1.,target:1. }
+    }
+
+    #[test]
+    fn immutable_mesh_site_cross_check_keeps_original_local_anchor_and_rejects_stale_geometry() {
+        let frame=LocalFrame::from_axes(DVec3::new(0.,2000.,0.),DVec3::X,DVec3::Y,DVec3::Z).unwrap();
+        let mut pose=DecorBodyPose::from_frame(frame);
+        pose.origin+=DVec3::new(2.,0.4,3.);
+        pose.scale=Vec3::splat(1.2);
+        let local=Transform::from_xyz(0.1,0.2,0.3);
+        let root_from_mesh=local.compute_affine();
+        let global=GlobalTransform::from(pose.transform(frame)).mul_transform(local);
+        let witness=fixture_site(Vec3::ZERO);
+        for p in [Vec3::ZERO,Vec3::new(2.4,0.1,-3.),Vec3::new(-1.,0.4,5.)] {
+            let site=checked_rest_site(witness,pose,frame,&global,root_from_mesh,p).unwrap();
+            let expected=root_from_mesh.transform_point3(p).as_dvec3();
+            assert_eq!(site.model_point,expected);
+            assert_eq!(site.object_point_m,(expected*pose.scale.as_dvec3()).as_vec3());
+            assert!(site.body_point.distance(frame.local_to_body(global.transform_point(p).as_dvec3()))<=0.001);
+            assert_eq!(site.id,witness.id);
+            assert_eq!(site.surface,witness.surface);
+        }
+        let stale=GlobalTransform::from(pose.transform(frame)).mul_transform(Transform::from_xyz(0.11,0.2,0.3));
+        assert_eq!(checked_rest_site(witness,pose,frame,&stale,root_from_mesh,Vec3::ZERO),Err(PrepareError::Pending));
+        assert_eq!(checked_rest_site(witness,pose,frame,&global,root_from_mesh,Vec3::splat(f32::NAN)),Err(PrepareError::Pending));
+    }
+
+    #[test]
+    fn new_midpoint_support_matches_full_rescan_without_retouching_existing_vertices() {
+        let support=Support {
+            base:Entity::PLACEHOLDER,sources:Vec::new(),witnesses:Vec::new(),
+            triangles:vec![[Vec3::new(0.,0.2,0.),Vec3::new(0.,0.2,1.),Vec3::new(1.,0.2,0.)]],
+            bins:[((0,0),vec![0]),((1,0),vec![0])].into_iter().collect(),ylo:0.,yhi:1.,
+        };
+        let mut incremental=vec![vertex(Vec3::new(0.1,0.3,0.1)),vertex(Vec3::new(0.3,0.3,0.1)),vertex(Vec3::new(2.,0.3,2.))];
+        let (a,b)=resolve_support_vertices(&support,Affine3A::IDENTITY,&mut incremental);
+        assert_eq!((a,b),(2,1));
+        let middle=incremental[0].midpoint(incremental[1]);
+        incremental.push(middle);
+        let (c,d)=resolve_support_vertices(&support,Affine3A::IDENTITY,&mut incremental[3..]);
+        let mut full=incremental.clone();
+        let all=resolve_support_vertices(&support,Affine3A::IDENTITY,&mut full);
+        assert_eq!((a+c,b+d),all);
+        assert_eq!(all,(3,1));
+        assert!(incremental.iter().zip(full.iter()).all(|(a,b)|a.support_y==b.support_y));
+    }
+
+    #[test]
+    fn source_bounds_broadphase_keeps_inclusive_seams_but_rejects_distant_primitive() {
+        let m=ObjectMarkEntry{id:fixture_site(Vec3::ZERO).id,point_m:Vec3::ZERO,radius_m:0.25};
+        let tree=MarkTree::new(&[m]);
+        assert!(!tree.touches_bounds(MarkBox{lo:Vec3::splat(1.),hi:Vec3::splat(2.),detail:f32::INFINITY}));
+        assert!(tree.touches_bounds(MarkBox{lo:Vec3::new(0.25,0.,0.),hi:Vec3::new(0.5,0.1,0.1),detail:f32::INFINITY}));
     }
 }
