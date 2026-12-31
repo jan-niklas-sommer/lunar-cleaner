@@ -1839,6 +1839,14 @@
       "text": "Lasse explicitly authorizes tests now even while gaming. Actual Win native build of exact 57fcbb20 started; after results targeted CPU matrix and native backtrace verification follow; no source changes or competing UI work.",
       "commit": "57fcbb20",
       "at": "2026-12-31T15:03:54+00:00"
+    },
+    {
+      "id": "kernteam-f72217b0c23b",
+      "to": "doti",
+      "kind": "request",
+      "text": "Round4 integrated exact 57fcbb20 Win native build Exit0 in 3m53s SHA256 F77A1EC2367F7D54BC76D117546EFF905B955228B0C039D901520570BC04C936. Actual native proof with RUST_BACKTRACE=full, fresh .forest-globe-compact-checkpoint and standard 809 assets now gets to E339_PROOF start frame=61 split=false compact_requested=true draft_model_table=false, E244_NATIVE_DECOR present, then thread main has overflowed its stack and process exits. No named stack or old stale entity panic printed. Full evidence integrated-smoke-57fcbb20-20261231-160748098/{stdout,stderr}.log. Please investigate main-thread stack overflow on proof/world activation; no blind stack increase or suppression. Round4 targeted CPU checks proceed. Old ECS panic not proven fixed.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:08:38+00:00"
     }
   ],
   "claims": [
@@ -2339,5 +2347,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:03:55+00:00"
+  "reported_at": "2026-12-31T15:08:39+00:00"
 }
