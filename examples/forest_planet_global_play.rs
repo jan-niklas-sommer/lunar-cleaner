@@ -1247,7 +1247,7 @@ enum NativeSessionRequest {
 #[derive(Default)]
 struct NativeMouseLook {
     stable_frames: u8,
-    reports: [u8; 4],
+    reports: [u8; 5],
 }
 impl NativeMouseLook {
     const SETTLE_FRAMES: u8 = 2;
@@ -1263,8 +1263,8 @@ impl NativeMouseLook {
             eprintln!("E250_NATIVE_MOUSE_LOOK reason={reason} sample={}", self.reports[kind]);
         }
     }
-    fn sample(&mut self, delta: Vec2, active: bool) -> (f64, f64) {
-        if !active {
+    fn sample(&mut self, delta: Vec2, capture_eligible: bool, scene_ready: bool) -> (f64, f64) {
+        if !capture_eligible {
             self.disarm();
             if delta != Vec2::ZERO { self.report(0, "inactive_drop"); }
             return (0., 0.);
@@ -1272,6 +1272,13 @@ impl NativeMouseLook {
         if self.stable_frames < Self::SETTLE_FRAMES {
             self.stable_frames += 1;
             if delta != Vec2::ZERO { self.report(1, "capture_settle_drop"); }
+            return (0., 0.);
+        }
+        // A still-captured focused device does not recenter when a transient
+        // scene/road/snow guard refuses authority. Discard its actual event,
+        // never queue/replay it, but keep the completed OS capture settling.
+        if !scene_ready {
+            if delta != Vec2::ZERO { self.report(4, "scene_wait_drop"); }
             return (0., 0.);
         }
         let raw = (f64::from(delta.x) * 0.0025, -f64::from(delta.y) * 0.0025);
@@ -3083,7 +3090,22 @@ fn install_native_road_patch(
         };
         let Some(patch)=patch else{return Ok(());};
         if patch.key!=key{return Err("projected road key changed".into());}
-        if road_changed&&!split_selected&&forest_road_async::RoadAsync::enabled(){
+        // A live curated HD Solo would otherwise invalidate the exact current
+        // road acknowledgement and pause its body/scene until the worker
+        // returns. Keep that existing authority gate: perform the exact same
+        // transaction synchronously here. Startup/loading and other roles
+        // retain their original async default. Explicit diagnostic 0/1 wins.
+        // Any physical task admitted earlier was already polled/drained above.
+        let live_v2_solo=world.get_resource::<NativeSessionPlay>().is_some_and(|play|
+            play.bridge.role()==SessionRole::Solo && play.normal_tree_tag.is_some()
+            && play.bridge.station_solo_world().is_some() && play.bridge.paged_ground_selected()
+            && !play.bridge.local_split_selected() && play.bridge.hd_sandbox_world().is_none()
+            && !play.bridge.station_solo_pending() && !play.bridge.hd_network_quarantined()
+            && play.bridge.profile().selected_size().is_some_and(|p|p.version()==2)
+            && view.layout.selected_planet_recipe().is_some_and(|p|p.version()==2))
+            && world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|s.is_hidden())
+            && !native_loading::input_blocked(world);
+        if road_changed&&!split_selected&&forest_road_async::RoadAsync::enabled(live_v2_solo){
             world.resource_mut::<NativeDecorRoad>().async_mesh.submit(patch)?;
             return Ok(());
         }
@@ -3190,7 +3212,14 @@ fn sync_native_object_scene(
                 let b=buildings.sync(world,bridge.decor(),marks,frame,&tick.building_reads,dt_s);
                 // A primitive can receive heat only once the actual deformation
                 // owner has an immutable source witness, including guest reads.
-                let unregistered:Vec<Entity>=world.query::<(Entity,&SceneContactTag)>().iter(world)
+                // A generated plant-only attachment can resolve only
+                // VegetationSnow or an error, never BuildingShell. Keep all
+                // no-plant candidates and the actual higher-priority ice
+                // attachment (including an entity carrying both components).
+                // Filter entire archetypes before expensive hierarchy reads.
+                let unregistered:Vec<Entity>=world.query_filtered::<(Entity,&SceneContactTag),
+                    Or<(Without<global_object_frost::VegetationFrostAttachment>,
+                        With<global_object_frost::IceFrostAttachment>)>>().iter(world)
                     .filter(|(e,tag)|matches!(tag,SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))
                         && global_object_frost::active_geometry(world,*e).is_ok_and(|g|g.surface==global_object_frost::ObjectSurface::BuildingShell)
                         && buildings.vertex_witness(*e,0).is_none())
@@ -3755,7 +3784,7 @@ fn native_session_input(
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
             play.revoke_jetpack_input();
-            play.mouse_look.sample(motion.delta, false);
+            play.mouse_look.sample(motion.delta, false, false);
             pilot.captured=false;
             cursor.visible=true;
             cursor.grab_mode=CursorGrabMode::None;
@@ -3775,7 +3804,7 @@ fn native_session_input(
     }
     if fleet_owns {
         play.revoke_jetpack_input();
-        play.mouse_look.sample(motion.delta, false);
+        play.mouse_look.sample(motion.delta, false, false);
         // Same sole canonical tick supplies confirmed authority time to the
         // subsequent real vehicle work path; no simultaneous local foot offer.
         play.shop=false;
@@ -3813,11 +3842,12 @@ fn native_session_input(
         }
     }
     let enabled = scene_ready && pilot.captured && window.focused && !split_paused;
-    let look_active = enabled && use_keyboard && !play.shop && !map_blocks
+    let look_capture_eligible = pilot.captured && window.focused && !split_paused
+        && use_keyboard && !play.shop && !map_blocks
         && matches!(cursor.grab_mode, CursorGrabMode::Locked);
     let mut look_delta=if use_keyboard{motion.delta}else{Vec2::ZERO};
     if let Some(s)=settings.as_ref(){look_delta*=s.mouse_sensitivity();if s.invert_y(){look_delta.y=-look_delta.y;}}
-    let (yaw_rad,pitch_rad)=play.mouse_look.sample(look_delta,look_active);
+    let (yaw_rad,pitch_rad)=play.mouse_look.sample(look_delta,look_capture_eligible,scene_ready);
     let input = RuntimeInput {
         movement: MovementInput {
             forward:f64::from(held(A::Forward,&[KeyCode::KeyW]) as i32-held(A::Backward,&[KeyCode::KeyS]) as i32),
@@ -6984,36 +7014,56 @@ mod native_session_mouse_tests {
     fn native_mouse_look_drops_disabled_capture_and_recenter_frames() {
         let mut look = NativeMouseLook::default();
         let warp = Vec2::new(1920., -1080.);
-        assert_eq!(look.sample(warp, false), (0., 0.));
-        assert_eq!(look.sample(warp, true), (0., 0.));
-        assert_eq!(look.sample(warp, true), (0., 0.));
+        assert_eq!(look.sample(warp, false, false), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
         let ordinary = Vec2::new(16., -8.);
-        assert_eq!(look.sample(ordinary, true), (0.04, 0.02));
+        assert_eq!(look.sample(ordinary, true, true), (0.04, 0.02));
         // Actual map/menu/fleet/loading branch neutralises the guard, even
         // if the raw OS mouse has accumulated no event on that frame.
-        assert_eq!(look.sample(Vec2::ZERO, false), (0., 0.));
-        assert_eq!(look.sample(warp, true), (0., 0.));
-        assert_eq!(look.sample(warp, true), (0., 0.));
-        assert_eq!(look.sample(ordinary, true), (0.04, 0.02));
+        assert_eq!(look.sample(Vec2::ZERO, false, false), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+        assert_eq!(look.sample(ordinary, true, true), (0.04, 0.02));
         // Explicit reacquisition from an unlocked cursor is another barrier.
         look.disarm();
-        assert_eq!(look.sample(warp, true), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+    }
+
+    #[test]
+    fn native_mouse_look_scene_wait_drops_without_recapture_or_replay() {
+        let mut look = NativeMouseLook::default();
+        let warp = Vec2::new(1920., -1080.);
+        let ordinary = Vec2::new(16., -8.);
+        // OS settle is still counted during genuinely captured scene waits.
+        assert_eq!(look.sample(warp, true, false), (0., 0.));
+        assert_eq!(look.sample(warp, true, false), (0., 0.));
+        assert_eq!(look.sample(ordinary, true, true), (0.04, 0.02));
+        for _ in 0..10 { assert_eq!(look.sample(warp, true, false), (0., 0.)); }
+        assert_eq!(look.sample(Vec2::ZERO, true, true), (0., 0.));
+        assert_eq!(look.sample(ordinary, true, true), (0.04, 0.02));
+        assert_eq!(look.reports[4], NativeMouseLook::REPORTS_PER_KIND);
+        // Actual capture loss during a scene wait still resets settling.
+        assert_eq!(look.sample(Vec2::ZERO, false, false), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+        assert_eq!(look.sample(warp, true, true), (0., 0.));
+        assert_eq!(look.sample(ordinary, true, true), (0.04, 0.02));
     }
 
     #[test]
     fn native_mouse_look_bounds_only_finite_local_axes_and_retains_invalid_input() {
         let mut look = NativeMouseLook::default();
-        for _ in 0..NativeMouseLook::SETTLE_FRAMES { look.sample(Vec2::ZERO, true); }
+        for _ in 0..NativeMouseLook::SETTLE_FRAMES { look.sample(Vec2::ZERO, true, true); }
         let pi = std::f64::consts::PI;
-        assert_eq!(look.sample(Vec2::new(3000., 2000.), true), (pi, -pi));
-        assert_eq!(look.sample(Vec2::new(-3000., -2000.), true), (-pi, pi));
-        assert_eq!(look.sample(Vec2::new(3000., -8.), true), (pi, 0.02));
-        assert_eq!(look.sample(Vec2::new(-16., 8.), true), (-0.04, -0.02));
-        let (yaw, pitch) = look.sample(Vec2::new(f32::NAN, f32::INFINITY), true);
+        assert_eq!(look.sample(Vec2::new(3000., 2000.), true, true), (pi, -pi));
+        assert_eq!(look.sample(Vec2::new(-3000., -2000.), true, true), (-pi, pi));
+        assert_eq!(look.sample(Vec2::new(3000., -8.), true, true), (pi, 0.02));
+        assert_eq!(look.sample(Vec2::new(-16., 8.), true, true), (-0.04, -0.02));
+        let (yaw, pitch) = look.sample(Vec2::new(f32::NAN, f32::INFINITY), true, true);
         assert!(yaw.is_nan() && pitch.is_infinite() && pitch.is_sign_negative());
         // The authority receives malformed active input, not a fake neutral
         // control frame. Per-reason diagnostics cannot grow indefinitely.
-        for _ in 0..100 { look.sample(Vec2::new(3000., 2000.), true); }
+        for _ in 0..100 { look.sample(Vec2::new(3000., 2000.), true, true); }
         assert_eq!(look.reports[3], NativeMouseLook::REPORTS_PER_KIND);
     }
 }

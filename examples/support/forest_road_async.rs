@@ -87,10 +87,16 @@ pub(super) struct RoadAsync {
     owner: RoadGeneration<RoadSource>,
     task: Option<Task<RoadResult>>,
 }
+// The opt-in/out is process-wide. The live local V2 mitigation changes
+// only the absent-variable default; explicit 0/1 and historical other values
+// preserve their previous meanings.
+fn road_async_requested(override_value: Option<&std::ffi::OsStr>, live_v2_solo: bool) -> bool {
+    override_value.map_or(!live_v2_solo, |v| v != "0")
+}
 impl RoadAsync {
-    pub(super) fn enabled() -> bool {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var("FOREST_ROAD_ASYNC").as_deref() != Ok("0"))
+    pub(super) fn enabled(live_v2_solo: bool) -> bool {
+        static OVERRIDE: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+        road_async_requested(OVERRIDE.get_or_init(|| std::env::var_os("FOREST_ROAD_ASYNC")).as_deref(), live_v2_solo)
             && AsyncComputeTaskPool::try_get().is_some()
     }
     pub(super) fn select(&mut self, source: Option<RoadSource>) {
@@ -158,6 +164,19 @@ fn classify_mesh<T>(mesh: Option<T>, empty_roads: bool) -> Result<Option<T>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_v2_solo_only_changes_absent_override_default() {
+        let v = |s| Some(std::ffi::OsStr::new(s));
+        assert!(road_async_requested(None, false));
+        assert!(!road_async_requested(None, true));
+        for live in [false, true] {
+            assert!(road_async_requested(v("1"), live));
+            assert!(!road_async_requested(v("0"), live));
+            assert!(road_async_requested(v("other"), live));
+            assert!(road_async_requested(v(""), live));
+        }
+    }
+
     #[test]
     fn stale_a_b_a_cannot_publish_or_double_submit() {
         let mut g = RoadGeneration::default();
