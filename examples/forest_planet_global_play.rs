@@ -5,6 +5,8 @@
 //! owner replaces GlobePlay on that route; historical saves stay separate.
 #![allow(dead_code)]
 #![cfg_attr(all(windows, feature = "shipping"), windows_subsystem = "windows")]
+#[path = "../tools/forest_perf/frame_probe.rs"]
+mod forest_perf_probe;
 #[path = "../src/forest_planet/fleet/mod.rs"]
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]
@@ -2449,6 +2451,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         native_scanner::install(&mut app, Path::new(&root), !product_selected && !cfg!(feature="shipping"))
             .expect("Waldplanet: Restscanner konnte nicht geladen werden");
     }
+    forest_perf_probe::install(&mut app);
     app.run()
 }
 fn setup_complete_homebase(
