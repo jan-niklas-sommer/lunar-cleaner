@@ -246,13 +246,45 @@ fn compiled_legacy_layout_recipe()->&'static [u8]{
     RECIPE.get_or_init(||legacy_layout_recipe_bytes(include_bytes!("layout.rs"))).as_ref()
 }
 
-fn legacy_support_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+// Only exact V2-marked support and Homebase additions can project to the
+// unchanged prior bytes. Exact full pre/post digests and marker counts
+// independently pin the physical V1 source; unknown edits fail closed.
+const V2_DETAIL_SUPPORT_DIGEST:[u8;32]=[0x54,0xe2,0x5e,0xbd,0x02,0xbd,0x17,0xf3,0x1f,0x6d,0xb4,0x1d,0x7d,0x65,0xe2,0x54,0xb2,0xe2,0xc2,0x6f,0x6c,0xf2,0xe2,0xc9,0x9d,0x4d,0xf6,0xf0,0x4a,0x40,0xe0,0x8b];
+const V1_HOMEBASE_DIGEST:[u8;32]=[0xf2,0x56,0x2f,0x86,0x94,0xe3,0xed,0xde,0xe3,0x80,0x25,0xe3,0xcc,0x8d,0x7c,0xd8,0xcc,0xe1,0x45,0x41,0x32,0x3a,0xfa,0xad,0xb5,0x37,0x81,0x9d,0xdc,0xfc,0x2a,0xbf];
+const V2_HOMEBASE_DIGEST:[u8;32]=[0xf0,0xe8,0x02,0x6e,0x91,0x03,0x1b,0x6e,0xc1,0x66,0x16,0xe6,0xa8,0x49,0x7e,0xad,0x6a,0xab,0xf4,0xf0,0x7c,0xba,0xd4,0x06,0xbb,0xa9,0xdc,0x6b,0xe5,0x50,0x67,0xbd];
+fn selected_v1_support_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"building-support",V2_DETAIL_SUPPORT_DIGEST,E290_EXACT_SUPPORT_DIGEST,
+        "// V2_DETAIL_SUPPORT_BEGIN\n","// V2_DETAIL_SUPPORT_END\n",10)
+}
+fn pre_e290_support_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"building-support",E290_EXACT_SUPPORT_DIGEST,LEGACY_SUPPORT_DIGEST,
         "// E290_SUPPORT_EXTENSION_BEGIN\n","// E290_SUPPORT_EXTENSION_END\n",10)
+}
+fn legacy_support_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+    match selected_v1_support_bytes(source){
+        Cow::Borrowed(bytes)=>pre_e290_support_recipe_bytes(bytes),
+        Cow::Owned(bytes)=>Cow::Owned(pre_e290_support_recipe_bytes(&bytes).into_owned()),
+    }
+}
+fn compiled_selected_v1_support_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||selected_v1_support_bytes(include_bytes!("preview_world_support.rs"))).as_ref()
 }
 fn compiled_legacy_support_recipe()->&'static [u8]{
     static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
     RECIPE.get_or_init(||legacy_support_recipe_bytes(include_bytes!("preview_world_support.rs"))).as_ref()
+}
+fn selected_v1_homebase_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"normal-homebase-construction",V2_HOMEBASE_DIGEST,V1_HOMEBASE_DIGEST,
+        "// CURATED_V2_HOMEBASE_BEGIN\n","// CURATED_V2_HOMEBASE_END\n",8)
+}
+fn compiled_homebase_recipe_digest(curated:bool)->&'static [u8;32]{
+    static V1:OnceLock<[u8;32]>=OnceLock::new();
+    static V2:OnceLock<[u8;32]>=OnceLock::new();
+    let name=b"normal-homebase-construction";
+    let source=include_bytes!("global_homebase.rs");
+    if curated {V2.get_or_init(||isolated_source_recipe_digest(name,source))}
+    else{V1.get_or_init(||isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(source)))}
 }
 
 #[cfg(test)]
@@ -273,7 +305,8 @@ mod layout_recipe_tests {
     fn exact_selected_arch_patch_preserves_old_support_recipe_only(){
         let source=include_bytes!("preview_world_support.rs");
         let name=b"building-support";
-        assert_eq!(isolated_source_recipe_digest(name,source),E290_EXACT_SUPPORT_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,source),V2_DETAIL_SUPPORT_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_support_bytes(source)),E290_EXACT_SUPPORT_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&legacy_support_recipe_bytes(source)),LEGACY_SUPPORT_DIGEST);
         let normalized=std::str::from_utf8(source).unwrap().replace("\r\n","\n");
         let crlf=normalized.replace("\n","\r\n");
@@ -282,6 +315,19 @@ mod layout_recipe_tests {
         changed.extend_from_slice(b"\n// any other support change remains hashed\n");
         assert_eq!(legacy_support_recipe_bytes(&changed).as_ref(),changed.as_slice());
         assert_ne!(isolated_source_recipe_digest(name,&changed),LEGACY_SUPPORT_DIGEST);
+    }
+    #[test]
+    fn exact_curated_homebase_extension_preserves_v1_source_only(){
+        let source=include_bytes!("global_homebase.rs");
+        let name=b"normal-homebase-construction";
+        assert_eq!(isolated_source_recipe_digest(name,source),V2_HOMEBASE_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(source)),V1_HOMEBASE_DIGEST);
+        assert_eq!(*compiled_homebase_recipe_digest(false),V1_HOMEBASE_DIGEST);
+        assert_eq!(*compiled_homebase_recipe_digest(true),V2_HOMEBASE_DIGEST);
+        let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
+        assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(crlf.as_bytes())),V1_HOMEBASE_DIGEST);
+        let changed=[source.as_slice(),b"\n// unreviewed homebase change\n"].concat();
+        assert_eq!(selected_v1_homebase_bytes(&changed).as_ref(),changed.as_slice());
     }
     #[test]
     fn exact_selected_biome_patch_preserves_old_layout_recipe_only() {
@@ -566,10 +612,8 @@ fn global_save_profile_inner(
         // reservation. Neither a raw foreign layout nor different reserved
         // slots can authenticate against this immutable identity.
         h.recipe(b"layout",include_bytes!("layout.rs"));
-        static SOURCE_DIGEST:OnceLock<[u8;32]>=OnceLock::new();
         h.add(b"normal-homebase-construction-v1\0");
-        h.add(SOURCE_DIGEST.get_or_init(||isolated_source_recipe_digest(
-            b"normal-homebase-construction",include_bytes!("global_homebase.rs"))));
+        h.add(compiled_homebase_recipe_digest(selected_size.is_some_and(|size|size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION)));
         h.u64(reserved.len() as u64);
         for id in reserved{h.u64(id.0);}
     }else if selected_size.is_some(){
@@ -582,6 +626,10 @@ fn global_save_profile_inner(
         // placement module. Never project V2 back to the V1 geometry recipe.
         h.recipe(b"settlement-placement",include_bytes!("preview_world_placements.rs"));
         h.recipe(b"curated-village-layout-v2",include_bytes!("world_design/village_layout.rs"));
+        // These modules own stable authored detail poses, slot IDs and
+        // collision support. A physical V2 source change is a new identity.
+        h.recipe(b"curated-village-decor-v2",include_bytes!("world_design/village_decor.rs"));
+        h.recipe(b"curated-village-support-v2",include_bytes!("world_design/village_support.rs"));
     }else{
         h.recipe(b"settlement-placement",&settlement_recipe_bytes(compiled_v1_placement_recipe()));
     }
@@ -589,8 +637,10 @@ fn global_save_profile_inner(
         b"cabin-physical-data",
         include_bytes!("preview_building_data.rs"),
     );
-    if selected_size.is_some(){
+    if selected_size.is_some_and(|size|size.version()==planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION){
         h.recipe(b"building-support",include_bytes!("preview_world_support.rs"));
+    }else if selected_size.is_some(){
+        h.recipe(b"building-support",compiled_selected_v1_support_recipe());
     }else{
         h.recipe(b"building-support",compiled_legacy_support_recipe());
     }
@@ -1040,6 +1090,31 @@ mod size_recipe_tests {
         let rebuilt_raw=ForestLayout::new(&t,settings).unwrap();
         assert_eq!(global_save_profile(&t,&rebuilt_raw,0.15).unwrap(),unreserved);
         assert_ne!(reserved.rebuild(&t,&rebuilt_raw).unwrap(),reserved);
+    }
+    #[test]
+    fn curated_profile_is_a_distinct_immutable_world_not_v1_migration(){
+        let profiles=planet_size::PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let v1=profiles.get(planet_size::PlanetSize::Small);
+        let v2=v1.with_curated_layout();
+        let old_t=v1.terrain(42).unwrap();
+        let new_t=v2.terrain(42).unwrap();
+        let old_layout=ForestLayout::new(&old_t,v1.layout_settings()).unwrap();
+        let new_layout=ForestLayout::new(&new_t,v2.layout_settings()).unwrap();
+        let old=global_save_profile_for_size(&old_t,&old_layout,0.15,v1).unwrap();
+        let new=global_save_profile_for_size(&new_t,&new_layout,0.15,v2).unwrap();
+        assert_eq!(old.face_resolution(),new.face_resolution());
+        assert_ne!(old.identity(),new.identity());
+        assert_eq!(old.rebuild(&old.recreate_terrain().unwrap(),&old_layout).unwrap(),old);
+        assert_eq!(new.rebuild(&new.recreate_terrain().unwrap(),&new_layout).unwrap(),new);
+        assert!(old.rebuild(&new_t,&new_layout).is_err());
+        assert!(new.rebuild(&old_t,&old_layout).is_err());
+        assert!(global_save_profile_for_size(&old_t,&old_layout,0.15,v2).is_err());
+        assert!(global_save_profile_for_size(&new_t,&new_layout,0.15,v1).is_err());
+        assert_eq!(old.identity().layout.origin_direction,new.identity().layout.origin_direction);
+        // Same geometry can authenticate neither the other V2 placement IDs
+        // nor its economy and object frost ledger; actual world identity wins.
+        assert_eq!(old.selected_size(),Some(v1));
+        assert_eq!(new.selected_size(),Some(v2));
     }
     #[test]
     fn matching_medium_geometry_is_not_an_implicit_save_migration() {
