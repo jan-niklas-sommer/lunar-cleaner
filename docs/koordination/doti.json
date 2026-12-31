@@ -2146,16 +2146,16 @@
     },
     {
       "task": "E342-DOT-OBJECT-AREA",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_object_frost.rs",
         "src/forest_planet/object_frost_marks.rs",
         "src/forest_planet/global_object_area.rs",
         "docs/abnahme/E342-area-doti.md"
       ],
-      "note": "Round4: object mark lookup quadratic hot path, derived deterministic spatial index; source only, Lasse native tests",
-      "updated": "2026-12-31T14:30:50+00:00"
+      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
+      "updated": "2026-12-31T14:37:53+00:00"
     },
     {
       "task": "E343-DOT-ROAD",
@@ -2271,40 +2271,40 @@
     },
     {
       "task": "ROUND4-STARTUP",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_life_proof.rs",
         "examples/support/forest_session_life.rs"
       ],
-      "note": "Proof lifecycle, hot path and stale ECS investigation.",
-      "updated": "2026-12-31T14:35:47+00:00"
+      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
+      "updated": "2026-12-31T14:37:52+00:00"
     },
     {
       "task": "ROUND4-ECONOMY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_supply.rs",
         "src/forest_planet/global_generator_power.rs",
         "src/forest_planet/progression.rs",
         "src/forest_planet/global_automation.rs"
       ],
-      "note": "Supply index, generator grouping, progression cache and exact robot mission broadphase.",
-      "updated": "2026-12-31T14:35:48+00:00"
+      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
+      "updated": "2026-12-31T14:37:54+00:00"
     },
     {
       "task": "ROUND4-NET-SAVE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_checkpoint.rs",
         "src/forest_planet/global_compact_checkpoint.rs",
         "src/forest_planet/global_paged_replica.rs",
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Linear save comparison source complete; remaining frame-parser optimization separately planned. Native tests by Lasse.",
-      "updated": "2026-12-31T14:36:59+00:00"
+      "note": "Eliminate duplicated decoder work and independent type/source review; on same candidate.",
+      "updated": "2026-12-31T14:37:55+00:00"
     },
     {
       "task": "ROUND4-RUNTIME",
@@ -2409,5 +2409,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:37:01+00:00"
+  "reported_at": "2026-12-31T14:37:55+00:00"
 }
