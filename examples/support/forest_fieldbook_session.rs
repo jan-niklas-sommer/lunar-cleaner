@@ -968,9 +968,14 @@ pub(crate) fn autoproof_phase(world:&World)->(&'static str,bool,bool){
 /// Diagnostic read only. Reuses all actual current native save-read gates
 /// without saving or granting a second authority.
 pub(crate) fn autoproof_current(world:&World,slot:&Path,size:&str)->bool{
+    autoproof_current_owned(world,slot,size,false)
+}
+/// Diagnostic-only: same exact current authority checks for the proof
+/// after real Save or actual cold Continue, never grants write authority.
+pub(crate) fn autoproof_current_owned(world:&World,slot:&Path,size:&str,already_owned:bool)->bool{
     let (Some(owner),Some(play),Some(actual),Some(fleet))=(world.get_resource::<NativeBookController>(),world.get_resource::<NativeSessionPlay>(),
         world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>())else{return false;};
-    if !owner.generation_v2||!owner.normal_station||!owner.active_slot.as_ref().is_some_and(|s|!s.already_owned&&s.path==slot)
+    if !owner.generation_v2||!owner.normal_station||!owner.active_slot.as_ref().is_some_and(|s|s.already_owned==already_owned&&s.path==slot)
         ||owner.station_wait.is_some()||owner.loading_epoch.is_some()||play.bridge.role()!=SessionRole::Solo||!owner.selected_generation_matches(play.bridge.profile())
         ||!play.bridge.profile().selected_size().is_some_and(|p|p.version()==2&&p.size().key()==size)
         ||fleet.seated()||fleet.garage_open()||!play.bridge.economy().is_some_and(|e|!e.sandbox()&&e.persistence_terms().0.to_bits()==500_000f64.to_bits())

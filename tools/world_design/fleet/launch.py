@@ -16,6 +16,8 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import struct
+import math
 import sys
 import tomllib
 
@@ -58,6 +60,11 @@ FINAL_ART_BLOB = "75e333c2e0b14b6001a6de6f767ea1f35df34964"
 FINAL_ART_BYTES = 7158920
 FINAL_ART_SHA = "6ca7dfb9ed2d47481a8c834c82b997ec21cec754c2f1d77de4790ed175028cc0"
 FINAL_ART_FLAG = "FOREST_STATION_NATIVE_FINAL_ART_STAGE"
+SAVE_CREATE_FLAG = "FOREST_STATION_NATIVE_SAVE_CREATE"
+SAVE_RESTORE_FLAG = "FOREST_STATION_NATIVE_SAVE_RESTORE"
+SAVE_CHECKPOINT_SHA = "FOREST_STATION_NATIVE_SAVE_CHECKPOINT_SHA"
+SAVE_SNAPSHOT_SHA = "FOREST_STATION_NATIVE_SAVE_SNAPSHOT_SHA"
+SAVE_SNAPSHOT_NAME = "station-save-proof.snapshot"
 CONTRACT = "normal-station-hd-tracks-gas-generator"
 MANIFEST = Path("forest/asset-manifest.json")
 BUDGET_PROOF = ".fleet-500k-preflight.json"
@@ -102,7 +109,13 @@ def slot_name(generation_v2: bool) -> str:
 
 
 def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool, station_qa: bool = False,
-                         station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False) -> dict[str, str]:
+                         station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None) -> dict[str, str]:
+    require(not(save_create and save_restore), "Fresh and cold save proof modes are mutually exclusive")
+    require(not(save_create or save_restore) or station_final_art_stage and station_autoproof and station_qa and generation_v2,
+            "Save proof requires exact final artwork V2 Solo QA autoproof")
+    require((save_restore and bool(checkpoint_sha and re.fullmatch(r"[0-9a-f]{64}",checkpoint_sha))
+             and bool(snapshot_sha and re.fullmatch(r"[0-9a-f]{64}",snapshot_sha))) or
+            (not save_restore and checkpoint_sha is None and snapshot_sha is None), "Invalid or unexpected cold save proof SHA pins")
     require(sum((station_art_stage,station_final_art_stage,station_final_art_preview)) <= 1, "Historical and final art stages are mutually exclusive")
     require(not station_final_art_preview or generation_v2 and station_qa and not station_autoproof,
             "Final art preview requires explicit V2 Solo QA without autoproof")
@@ -124,6 +137,12 @@ def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool,
         selected[ART_FLAG] = "1"
     if station_final_art_stage:
         selected[FINAL_ART_FLAG] = "1"
+    if save_create:
+        selected[SAVE_CREATE_FLAG] = "1"
+    if save_restore:
+        selected[SAVE_RESTORE_FLAG] = "1"
+        selected[SAVE_CHECKPOINT_SHA] = checkpoint_sha
+        selected[SAVE_SNAPSHOT_SHA] = snapshot_sha
     return selected
 
 
@@ -137,14 +156,14 @@ def reject_v2_conflicts(prior: dict[str, str], expected: dict[str, str]) -> None
         elif key.startswith(("FOREST_BOOK_", "FOREST_SESSION_", "FOREST_PLANET_JOIN_", "FOREST_PRODUCT_")) or key in {
             "FOREST_PRODUCT", "FOREST_GLOBAL_PROOF", "FOREST_GLOBAL_GAMEPLAY_PROOF", "FOREST_FLEET_PROOF"}:
             require(False, f"Protected private slot/network/proof selection incompatible with V2: {key}")
-        elif key in V2_INCOMPATIBLE or key in {"FOREST_STATION_NATIVE_QA", "FOREST_STATION_NATIVE_AUTOPROOF", ART_FLAG, FINAL_ART_FLAG}:
+        elif key in V2_INCOMPATIBLE or key in {"FOREST_STATION_NATIVE_QA", "FOREST_STATION_NATIVE_AUTOPROOF", ART_FLAG, FINAL_ART_FLAG, SAVE_CREATE_FLAG, SAVE_RESTORE_FLAG, SAVE_CHECKPOINT_SHA, SAVE_SNAPSHOT_SHA}:
             require(value == "0", f"Incompatible V2 local Solo role/proof: {key}")
 
 
-def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False) -> dict[str, str]:
+def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None) -> dict[str, str]:
     # Windows env keys are case-insensitive. Existing V1 keeps its exact
     # isolated defaults. V2 additionally rejects protected inherited roles.
-    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage, station_final_art_stage, station_final_art_preview)
+    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage, station_final_art_stage, station_final_art_preview, save_create, save_restore, checkpoint_sha, snapshot_sha)
     if generation_v2:
         reject_v2_conflicts(prior, selected)
     result = {k: v for k, v in prior.items() if not k.upper().startswith("FOREST_")}
@@ -174,10 +193,66 @@ def private_run_path(raw: Path, asset_root: Path, environ: dict[str, str] | None
     return run
 
 
+def proof_restore_run_path(raw: Path, asset_root: Path, environ: dict[str, str] | None = None) -> Path:
+    # The only existing-directory exception. Caller MUST verify original exact
+    # create receipts, snapshot and checkpoint before any child or new logs.
+    env=os.environ if environ is None else environ
+    key="USERPROFILE" if os.name=="nt" else "HOME"
+    require(bool(env.get(key)) and raw.is_absolute() and raw.is_dir(), "Cold proof requires original absolute private run directory")
+    home=Path(env[key]).resolve(strict=True);run=raw.resolve(strict=True)
+    require(run==raw and run!=home and run.is_relative_to(home) and run.parent.is_dir()
+            and not run.is_symlink() and not run.is_relative_to(asset_root) and not asset_root.is_relative_to(run),
+            "Cold proof run must be the same real directory inside current user home")
+    for name in ("restore-native.log","restore-native-err.log","restore-launch.json","restore-exit.json"):
+        require(not os.path.lexists(run/name),"Cold proof already attempted; no overwrite/retry in same run")
+    return run
+
+
+def proof_restore_receipts(run: Path, size: str, rev: str, exe_hash: str) -> tuple[str,str]:
+    def regular(name,limit):
+        p=safe_path(run,name)
+        require(0<p.stat().st_size<=limit,f"Invalid original proof evidence {name}")
+        return p
+    launch=json.loads(regular("launch.json",1024*1024).read_text(encoding="utf-8"))
+    exited=json.loads(regular("exit.json",1024*1024).read_text(encoding="utf-8"))
+    selection=launch.get("selection",{});pid=launch.get("pid");slot=run/V2_SLOT_NAME
+    require(type(pid) is int and pid>0 and launch.get("status")=="process_spawned_unverified"
+            and exited.get("status")=="process_exited" and exited.get("exit_code")==0 and exited.get("pid")==pid
+            and exited.get("selection")==selection and launch.get("native_gameplay_proof") is False
+            and launch.get("stdout")==str(run/"native.log") and launch.get("stderr")==str(run/"native-err.log"),
+            "Cold proof requires exact observed successful original creation launch/exit receipts")
+    expected={"generation":"v2","planet_size":size,"rev":rev,"exe_sha256":exe_hash,"asset_stage_rev":FINAL_ART_STAGE_REV,
+              "asset_manifest_sha256":FINAL_ART_MANIFEST_SHA,"test_budget":True,"slot":str(slot),
+              "station_qa":True,"station_autoproof":True,"station_final_art_stage":True,"station_save_create":True,
+              "canonical_release_approved":False}
+    require(all(selection.get(k)==v for k,v in expected.items()) and not selection.get("station_final_art_preview")
+            and not selection.get("station_save_restore") and not selection.get("station_full_stage") and not selection.get("station_art_stage"),
+            "Cold proof refuses different source, EXE, original stage, world size, role, or non-creation/user preview slot")
+    text=regular("native.log",16*1024*1024).read_text(encoding="utf-8")
+    matches=re.findall(r"^WORLD_STATION_SAVE_PROOF CREATE_PASS scope=fresh_save_leave_no_heat size=(small|medium|large) seed=(\d+) profile=([0-9a-f]{16}) source=0 area_bits=0000000000000000 balance_bits=([0-9a-f]{16}) checkpoint_sha256=([0-9a-f]{64}) snapshot_sha256=([0-9a-f]{64}) actual_save_receipts=2 heat_verified=false paid_fleet_verified=false$",text,re.M)
+    require(len(matches)==1 and matches[0][0]==size,"Missing exact actual native fresh Save/Leave proof result")
+    _,_,profile,balance_bits,checkpoint,snapshot=matches[0]
+    balance=struct.unpack(">d",bytes.fromhex(balance_bits))[0]
+    require(math.isfinite(balance) and balance>=0.,"Invalid actual proof wallet bits")
+    cents=int(math.floor(balance*100.+0.5))
+    events=[json.loads(line[len("WORLD_STATION_QA "):]) for line in text.splitlines() if line.startswith("WORLD_STATION_QA ")]
+    saves=[e for e in events if e.get("event")=="save"]
+    require(len(saves)==2 and all(e.get("pid")==pid and e.get("generation")==2 and e.get("world")==profile
+                and e.get("stage")==0 and e.get("slot")==str(slot) and e.get("owned")==[] and e.get("balance_cents")==cents
+                and type(e.get("seq")) is int and e["seq"]>0 for e in saves)
+            and saves[0]["seq"]<saves[1]["seq"] and saves[-1].get("checkpoint_sha256")==checkpoint
+            and not any(e.get("event") in {"station_paid","vehicle_paid"} for e in events),
+            "Original actual two native save receipts do not match the same base Solo private checkpoint")
+    require(sha(regular(V2_SLOT_NAME,64*1024*1024))==checkpoint and sha(regular(SAVE_SNAPSHOT_NAME,16*1024*1024))==snapshot,
+            "Actual original private checkpoint or diagnostic snapshot bytes changed")
+    return checkpoint,snapshot
+
+
 def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selected: dict | None = None) -> int:
     # Parent was validated by the same native user-home rule as the save. Do
     # not create missing ancestors or overwrite a race-created directory.
-    checked = private_run_path(run, Path(env["FOREST_ASSET_ROOT"]), env)
+    cold=selected is not None and selected.get("station_save_restore") is True
+    checked = (proof_restore_run_path if cold else private_run_path)(run, Path(env["FOREST_ASSET_ROOT"]), env)
     require(checked == run, "Private run parent changed after preflight")
     require(selected is not None or env.get(ART_FLAG) != "1" and env.get(FINAL_ART_FLAG) != "1", "Native-only art stage needs exact preflight selection")
     if selected is not None:
@@ -214,27 +289,36 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
             art_root = Path(env["FOREST_ASSET_ROOT"])
             art_manifest = preflight_manifest(art_root, stage_rev)
             verify_art_payload(art_root, art_manifest)
-        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage, final_art_stage, final_art_preview)
+        save_create=selected.get("station_save_create",False);save_restore=selected.get("station_save_restore",False)
+        require(type(save_create) is bool and type(save_restore) is bool and not(save_create and save_restore),"Invalid save proof mode")
+        require(not(save_create or save_restore) or final_art_stage and station_autoproof and wait,"Save proof requires observed final-stage autoproof")
+        checkpoint=snapshot=None
+        if save_restore:
+            checkpoint,snapshot=proof_restore_receipts(run,selected["planet_size"],selected["rev"],selected["exe_sha256"])
+            require(checkpoint==selected.get("checkpoint_sha256") and snapshot==selected.get("snapshot_sha256"),"Cold original SHA pins changed after preflight")
+        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage, final_art_stage, final_art_preview,save_create,save_restore,checkpoint,snapshot)
         require({k: v for k, v in env.items() if k.upper().startswith("FOREST_")} == expected,
                 "Native role/environment/private slot changed after exact preflight")
         require(selected["rev"] != REV and selected["exe_sha256"] != EXE_HASH if generation_v2
                 else selected["rev"] == REV and selected["exe_sha256"] == EXE_HASH,
                 "Native generation or executable proof changed after preflight")
         require(sha(exe) == selected["exe_sha256"], "Native executable changed after preflight")
-    run.mkdir(exist_ok=False)
+    if not cold:
+        run.mkdir(exist_ok=False)
     require(run.resolve(strict=True) == run, "New private run directory redirected")
     # A separate Windows process group prevents interrupting this wrapper
     # from automatically delivering CTRL-C to the user's game. No kill/abort.
     creation = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
-    with (run / "native.log").open("xb") as stdout, (run / "native-err.log").open("xb") as stderr:
+    prefix="restore-" if cold else ""
+    with (run / (prefix+"native.log")).open("xb") as stdout, (run / (prefix+"native-err.log")).open("xb") as stderr:
         proc = subprocess.Popen([str(exe)], cwd=run, env=env, stdout=stdout, stderr=stderr,
                                 creationflags=creation)
         status = {"status": "process_spawned_unverified", "pid": proc.pid,
                   "native_gameplay_proof": False, "window_ready_verified": False,
-                  "stdout": str(run / "native.log"), "stderr": str(run / "native-err.log")}
+                  "stdout": str(run / (prefix+"native.log")), "stderr": str(run / (prefix+"native-err.log"))}
         if selected is not None:
             status["selection"] = selected
-        with (run / "launch.json").open("x", encoding="utf-8") as f:
+        with (run / (prefix+"launch.json")).open("x", encoding="utf-8") as f:
             json.dump(status, f, indent=2)
         print(json.dumps(status, indent=2), flush=True)
         if not wait:
@@ -246,7 +330,7 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
             print(f"Stopped observing PID={proc.pid}; the launcher did not terminate the child.", flush=True)
             return 130
     result = {**status, "status": "process_exited", "exit_code": code}
-    with (run / "exit.json").open("x", encoding="utf-8") as f:
+    with (run / (prefix+"exit.json")).open("x", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2), flush=True)
     return code
@@ -489,6 +573,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--station-art-stage", action="store_true", help="Select exact native QA-only 985-row original Winterwald art stage, not a release approval")
     ap.add_argument("--station-final-art-stage", action="store_true", help="Select final user-approved dbcee original artwork in separately verified native QA-only stage")
     ap.add_argument("--station-final-art-preview", action="store_true", help="Interactive local final artwork QA preview; verified stage, detach, no autoproof/auto-exit")
+    ap.add_argument("--station-save-create", action="store_true", help="Actual fresh Solo Save/Leave proof, no heat/purchases")
+    ap.add_argument("--station-save-restore", action="store_true", help="Actual cold Continue of exact prior save-proof slot only")
     ap.add_argument("--station-autoproof", action="store_true", help="Actual native fresh V2 Solo startup proof only; requires QA, prepared 500k stage, observed exit")
     ap.add_argument("--v2-build-rev", help="Full reviewed V2 integrated source commit")
     ap.add_argument("--v2-exe-sha256", help="Measured SHA256 of the actual new V2 native executable")
@@ -500,6 +586,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--detach", dest="wait", action="store_false", help="Spawn only; window/game readiness and eventual exit not verified")
     args = ap.parse_args(argv)
     try:
+        require(not (args.station_save_create and args.station_save_restore),"Fresh and cold save proof modes are mutually exclusive")
+        require(not(args.station_save_create or args.station_save_restore) or args.station_final_art_stage and args.station_autoproof and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
+                "Save proof requires observed exact final-art V2 Solo QA autoproof")
         require(not args.station_qa or args.generation_v2, "Station QA requires explicit V2 Solo")
         require(not args.station_full_stage or args.station_qa and args.generation_v2 and args.budget500k and not args.prepare_budget,
                 "Complete Station stage requires explicit V2 Solo QA, already verified 500k balance")
@@ -533,8 +622,13 @@ def main(argv: list[str] | None = None) -> int:
             if args.station_final_art_stage or args.station_final_art_preview:
                 require(FINAL_ART_FLAG.encode() in helper and FINAL_ART_MANIFEST_FNV.encode() in helper and FINAL_ART_BUDGET_FNV.encode() in helper and FINAL_ART_GLB_FNV.encode() in helper,
                         "Reviewed V2 source has no exact final native-only artwork proof driver")
-        run = private_run_path(args.run_dir, root)
-        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage, args.station_final_art_stage, args.station_final_art_preview)
+        if args.station_save_create or args.station_save_restore:
+            require(SAVE_CREATE_FLAG.encode() in helper and SAVE_RESTORE_FLAG.encode() in helper
+                    and b"WORLD_STATION_SAVE_PROOF CREATE_PASS" in helper and b"WORLD_STATION_SAVE_PROOF RESTORE_PASS" in helper,
+                    "Reviewed source has no actual fresh Save/Leave and cold Continue proof driver")
+        run = (proof_restore_run_path if args.station_save_restore else private_run_path)(args.run_dir, root)
+        checkpoint,snapshot=proof_restore_receipts(run,args.size,rev,exe_hash) if args.station_save_restore else (None,None)
+        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage, args.station_final_art_stage, args.station_final_art_preview,args.station_save_create,args.station_save_restore,checkpoint,snapshot)
         bad = optical_audit(repo, rev)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
@@ -579,6 +673,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.station_final_art_preview:
                 selected["station_final_art_preview"] = True
                 selected["canonical_release_approved"] = False
+        if args.station_save_create:
+            selected["station_save_create"]=True
+        if args.station_save_restore:
+            selected.update(station_save_restore=True,checkpoint_sha256=checkpoint,snapshot_sha256=snapshot)
         print(json.dumps({"status": "preflight_only", **selected,
                           "argv": [str(exe)], "environment": {k: v for k, v in env.items() if k.startswith("FOREST_")},
                           "native_gameplay_proof": False}, indent=2), flush=True)
