@@ -581,6 +581,21 @@
       "sha256": "837e2328f44bcd78e855aa4ce5ad2e462660c25fddcad2ec570d7844beac9f0f",
       "bytes": 14096
     },
+    "assets/ui/alw/icons/raster/plasmapistole-192.png": {
+      "git_blob": "bb76a5e84a97d334f3b903cf7b6e8d434721689a",
+      "sha256": "a3e29936ca7753f6a2aad5da910a9e1cba65fd7de4414bacdcfa0f685c733690",
+      "bytes": 42440
+    },
+    "assets/ui/alw/icons/raster/plasmapistole-64.png": {
+      "git_blob": "e4d80dccf24afd9b62fe540ceb757d7a26d47e9d",
+      "sha256": "dfef49eae02491dab2e2b413e7ea35f9162b10b65e89674bc5813d0d8d3cc429",
+      "bytes": 6719
+    },
+    "assets/ui/alw/icons/raster/plasmapistole-96.png": {
+      "git_blob": "d62f0dfe4d702bac0a2c64203c53cf704e66aaf7",
+      "sha256": "f89d36d9987e9ff4352a337f8f603a7bc35d5ce6772fabf31a16d1260587aecc",
+      "bytes": 13186
+    },
     "assets/ui/alw/icons/raster/sturmfeuerzeug-192.png": {
       "git_blob": "51be3a9c5826cd395343b6f974e328c3c991ea3e",
       "sha256": "baf2a9397b86e76a3d8649495d8e98532c53df14eef80d509f11cfc26bcf3ab1",

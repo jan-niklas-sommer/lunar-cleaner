@@ -11,3 +11,4 @@ flammenwerfer=flammenwerfer
 grosser_flammenwerfer=grosser_flammenwerfer
 lava_gun=lava_gun
 lavawerfer=lavawerfer
+plasmapistole=plasmapistole
