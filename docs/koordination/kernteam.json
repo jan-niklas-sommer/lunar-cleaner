@@ -2891,13 +2891,13 @@
     },
     {
       "task": "WORLD-STATION-AUTOPROOF-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "examples/support/forest_session_station_autoproof.rs"
       ],
-      "note": "4a941547 full actual metadata Exit0 51.57s; exact complete stage 984/51 paths + actual release and loading gate reporting; 18/18 launcher+3/3 Rust; native retry pending",
-      "updated": "2026-12-31T20:34:48+00:00"
+      "note": "Actual Medium fullstage a58d8119 fresh start PASS 3516ms. Prepare next genuine in-process Medium paid station/vehicle acceptance plan using real game input/intent/receipts and existing actual verified supports only; no teleport, direct state, fake purchase or release. Read-only design first; no additional native/GPU/Cargo.",
+      "updated": "2026-12-31T20:48:09+00:00"
     },
     {
       "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
@@ -3130,5 +3130,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:46:47+00:00"
+  "reported_at": "2026-12-31T20:48:11+00:00"
 }
