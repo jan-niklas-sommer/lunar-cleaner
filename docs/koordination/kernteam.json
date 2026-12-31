@@ -2710,14 +2710,14 @@
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "docs/world-design/homebase-v2.md"
       ],
-      "note": "caa0ea58 real Medium V2 global Base, exact39 vegetation IDs and stable actual RoadId, 4/4 direct tests; native paid station strict authored fit false; no standard activation",
-      "updated": "2026-12-31T19:14:31+00:00"
+      "note": "Small V2 actual selector failed 23117 candidates (5652 wings); discover real viable selected site with bounded valid foundation, V1 and exact shared geometry preserved; coordinate Medium unchanged and Large probe with slot5",
+      "updated": "2026-12-31T19:25:45+00:00"
     },
     {
       "task": "WORLD-DETAIL-SUPPORT-CORE",
@@ -2790,14 +2790,14 @@
     },
     {
       "task": "WORLD-STATION-PROOF-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/station/",
         "docs/world-design/station-proof.md"
       ],
-      "note": "Actual measured Medium V2 global plan plus original station assets fixture for independent real foundation and native geometry support proof; no GPU or second owner",
-      "updated": "2026-12-31T19:14:36+00:00"
+      "note": "Actual independent original GLB+terrain+contact PASS Medium both; 99 markers, 24482 ground/15618 floor samples, 363 walking steps, aircraft roof clearance .351m; native remains",
+      "updated": "2026-12-31T19:25:43+00:00"
     },
     {
       "task": "E353-BUILD-CORE",
@@ -3052,5 +3052,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:23:56+00:00"
+  "reported_at": "2026-12-31T19:25:47+00:00"
 }
