@@ -83,6 +83,40 @@ class FleetLaunchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
             launch.frozen_env({launch.ART_FLAG:"0"},root,slot,"large",True,True,True,True)
 
+    def test_final_art_selection_cannot_alias_historical_art_or_ordinary_launch(self):
+        root=Path("E:/stage");slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        prior=launch.frozen_env({},root,slot,"large",True,True,True)
+        final=launch.frozen_env({},root,slot,"large",True,True,True,False,True)
+        self.assertEqual(final,{**prior,launch.FINAL_ART_FLAG:"1"})
+        self.assertNotIn(launch.ART_FLAG, final)
+        with self.assertRaisesRegex(ValueError,"mutually exclusive"):
+            launch.frozen_env({},root,slot,"large",True,True,True,True,True)
+        with self.assertRaisesRegex(ValueError,"requires explicit"):
+            launch.frozen_env({},root,slot,"large",True,True,False,False,True)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({launch.ART_FLAG:"1"},root,slot,"large",True,True,True,False,True)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({launch.FINAL_ART_FLAG:"1"},root,slot,"large",True,True,True,True)
+        self.assertNotIn(launch.FINAL_ART_FLAG,launch.frozen_env({launch.FINAL_ART_FLAG:"1"},root,slot.with_name(launch.SLOT_NAME),"large"))
+
+    def test_final_art_cli_wrong_modes_refuse_before_any_native(self):
+        base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-final-art-stage"]
+        valid=["--station-qa","--generation-v2","--station-autoproof","--budget500k","--wait"]
+        with patch.object(launch,"build_pin") as pin, patch.object(launch.subprocess,"Popen") as popen:
+            for choice in [[],valid+["--station-art-stage"],valid+["--station-full-stage"],valid+["--prepare-budget"],valid[:-1]+["--detach"],valid[:-2]+["--wait"]]:
+                self.assertEqual(launch.main(base+choice),1)
+            pin.assert_not_called();popen.assert_not_called()
+
+    def test_final_art_source_row_is_exact_distinct_original(self):
+        faa=launch.art_pins(launch.ART_STAGE_REV);final=launch.art_pins(launch.FINAL_ART_STAGE_REV)
+        self.assertNotEqual(faa[0],final[0]);self.assertNotEqual(faa[3:],final[3:])
+        self.assertEqual(final[3:],(launch.FINAL_ART_SHA,launch.FINAL_ART_BYTES,launch.FINAL_ART_BLOB))
+        # A reviewed latest native source cannot silently use an old authored GLB.
+        m={"source_commit":launch.FINAL_ART_STAGE_REV,"files":{launch.ART_SOURCE:{"git_blob":launch.FINAL_ART_BLOB}}}
+        tree=f"100644 blob {launch.ART_BLOB}\t{launch.ART_SOURCE}\0".encode()
+        with patch.object(launch,"git",return_value=tree),self.assertRaisesRegex(ValueError,"differs from verified runtime asset"):
+            launch.v2_stage_compatibility(Path("E:/repo"),launch.ART_STAGE_REV,m)
+
     def test_art_cli_incompatible_modes_refuse_before_native_or_source_lookup(self):
         base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-art-stage"]
         valid=["--station-qa","--generation-v2","--station-autoproof","--budget500k","--wait"]

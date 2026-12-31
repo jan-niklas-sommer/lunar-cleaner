@@ -2,11 +2,12 @@
  //! mutation, synthetic readiness or desktop input. Fail closed on any gate.
 use super::*;
 use cozy_menu::{FieldIntent,FieldState,ForestBookAccess};
-use bevy::camera::{ClearColorConfig,visibility::RenderLayers};
+use bevy::{camera::{ClearColorConfig,visibility::RenderLayers},render::view::screenshot::ScreenshotCaptured};
 use std::time::{Duration,Instant};
 
 const FLAG:&str="FOREST_STATION_NATIVE_AUTOPROOF";
 const ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_ART_STAGE";
+const FINAL_ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_FINAL_ART_STAGE";
 const SLOT_NAME:&str="fleet-v2.forest-globe-paged-extended-solo-checkpoint";
 const READY_TIMEOUT:Duration=Duration::from_secs(120);
 const TOTAL_TIMEOUT:Duration=Duration::from_secs(420);
@@ -75,7 +76,7 @@ fn actual_cover(world:&mut World)->CoverView{
 }
 #[derive(Resource)]
 struct AutoProof{slot:PathBuf,size:&'static str,started:Instant,driver:Driver,finished:bool,
-    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>,cover:CoverWitness}
+    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>,cover:CoverWitness,final_art:bool,art_frames:u8,art_captures:u8}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct GateSnapshot{
     phase:&'static str,epoch:bool,active_slot:bool,art_loaded:bool,home:bool,
@@ -90,6 +91,23 @@ pub(crate) fn note_failure(world:&mut World,phase:&'static str,error:&str){
     }
 }
 
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum ArtStage{Canonical,HistoricalFaa,FinalDbcee}
+fn artwork_stage(art:Option<&str>,final_art:Option<&str>)->Result<ArtStage,&'static str>{
+    match (art,final_art){
+        (None,None)=>Ok(ArtStage::Canonical),
+        (Some("1"),None)=>Ok(ArtStage::HistoricalFaa),
+        (None,Some("1"))=>Ok(ArtStage::FinalDbcee),
+        _=>Err("invalid or competing explicit native Station artwork stage selection"),
+    }
+}
+fn stage_env(key:&str)->Result<Option<String>,String>{
+    match std::env::var(key){
+        Ok(value)=>Ok(Some(value)),
+        Err(std::env::VarError::NotPresent)=>Ok(None),
+        _=>Err("invalid native Station artwork stage selection".into()),
+    }
+}
 pub(crate) fn requested()->bool{std::env::var(FLAG).as_deref()==Ok("1")}
 fn absent(path:&Path)->bool{matches!(std::fs::symlink_metadata(path),Err(e) if e.kind()==std::io::ErrorKind::NotFound)}
 fn stage_file(root:&Path,rel:&str,bytes:u64,fnv:u64)->Result<(),String>{
@@ -117,28 +135,71 @@ pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Res
     // The later native-only faa08e4e artwork extension is separately
     // verified, never a release package or a fallback for either profile.
     // It adds exactly the original self-contained loading Winterwald mesh.
-    let art_stage=match std::env::var(ART_STAGE_FLAG){
-        Ok(value) if value=="1"=>true,
-        Err(std::env::VarError::NotPresent)=>false,
-        _=>return Err("invalid explicit native Station artwork stage selection".into()),
-    };
-    if art_stage{
-        stage_file(root,"forest/asset-manifest.json",376419,0x566a34c8b03fcc6c)?;
-        stage_file(root,".fleet-500k-preflight.json",349,0x71a41e2dd9fde5c6)?;
-        stage_file(root,"ui/winterwald.glb",4977952,0xfa3f3d9c5a0215a1)?;
-    }else{
-        stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
-        stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
+    let art_profile=artwork_stage(stage_env(ART_STAGE_FLAG)?.as_deref(),stage_env(FINAL_ART_STAGE_FLAG)?.as_deref())?;
+    match art_profile{
+        ArtStage::HistoricalFaa=>{
+            stage_file(root,"forest/asset-manifest.json",376419,0x566a34c8b03fcc6c)?;
+            stage_file(root,".fleet-500k-preflight.json",349,0x71a41e2dd9fde5c6)?;
+            stage_file(root,"ui/winterwald.glb",4977952,0xfa3f3d9c5a0215a1)?;
+        },
+        ArtStage::FinalDbcee=>{
+            stage_file(root,"forest/asset-manifest.json",376419,0x3b996f4067d7561a)?;
+            stage_file(root,".fleet-500k-preflight.json",349,0x73325ff5197a3bca)?;
+            stage_file(root,"ui/winterwald.glb",7158920,0x32fcdf554064171f)?;
+        },
+        ArtStage::Canonical=>{
+            stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
+            stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
+        },
     }
     stage_file(root,"balancing.toml",34510,0xd1b0388ad420e41d)?;
     let economy=ForestEconomy::load_for_extended(root,true)?;
     if economy.sandbox()||economy.persistence_terms().0.to_bits()!=500_000f64.to_bits(){
         return Err("native startup proof requires actual non-Sandbox 500k frozen test economy".into());}
-    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None,cover:CoverWitness::default()});
+    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None,cover:CoverWitness::default(),final_art:art_profile==ArtStage::FinalDbcee,art_frames:0,art_captures:0});
     // The existing visible, real camera/body publication runs first. No
     // changing Window.focused, visibility, time strategy or render settings.
     app.add_systems(PostUpdate,step.after(crate::native_book::NativeBookVisibilityReady).after(cozy_menu::loading::Paint));
     Ok(())
+}
+// Optional unedited GPU screenshot of the real final artwork, without
+// prolonging the cover, requesting a checkpoint, or changing the gate.
+fn final_art_camera_ready(world:&mut World)->bool{
+    let mut views=world.query::<(&Name,&Camera)>();
+    let mut found=views.iter(world).filter(|(name,_)|name.as_str()=="Fieldbook miniature");
+    if !found.next().is_some_and(|(_,camera)|camera.is_active)||found.next().is_some(){return false;}
+    let mut models=world.query::<(&Name,&Mesh3d)>();
+    let mut found=models.iter(world).filter(|(name,_)|name.as_str()=="Winterwald");
+    let Some((_,mesh))=found.next()else{return false;};
+    if found.next().is_some(){return false;}
+    let Some(server)=world.get_resource::<AssetServer>()else{return false;};
+    server.get_path(mesh.id()).is_some_and(|p|p.path()==Path::new("ui/winterwald.glb"))
+        &&server.is_loaded_with_dependencies(mesh.id())
+        &&world.get_resource::<Assets<Mesh>>().is_some_and(|m|m.contains(mesh.id()))
+}
+fn maybe_capture_final_art(world:&mut World,cover:CoverView,receipt:bool,spawn_assets:bool,slot:&Path){
+    if !world.resource::<AutoProof>().final_art{return;}
+    let ready=cover==CoverView::Opaque&&receipt&&final_art_camera_ready(world);
+    let capture={let mut p=world.resource_mut::<AutoProof>();
+        p.art_frames=if ready{p.art_frames.saturating_add(1)}else{0};
+        // Observe two actual opaque artwork frames before the first capture;
+        // then prefer the last still-opaque, real spawn-assets-ready frame.
+        if p.art_frames>=2&&(p.art_captures==0||(p.art_captures==1&&spawn_assets)){
+            p.art_captures+=1;Some(p.art_captures)
+        }else{None}};
+    let Some(number)=capture else{return;};
+    let Some(parent)=slot.parent()else{return;};
+    let path=parent.join(format!("loading-final-{number:02}.png"));
+    if !absent(&path){eprintln!("WORLD_STATION_AUTOPROOF ART_CAPTURE_SKIPPED reason=path_exists path={path:?}");return;}
+    println!("WORLD_STATION_AUTOPROOF ART_CAPTURE_REQUEST number={number} current_spawn_assets={spawn_assets} path={path:?}");
+    world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>|{
+        if !absent(&path){eprintln!("WORLD_STATION_AUTOPROOF ART_CAPTURE_SKIPPED reason=path_exists path={path:?}");return;}
+        let(width,height)=(event.image.width(),event.image.height());
+        save_to_disk(path.clone())(event);
+        if let Ok(meta)=std::fs::metadata(&path){
+            if meta.is_file()&&meta.len()>0{println!("WORLD_STATION_AUTOPROOF ART_CAPTURE_COMPLETE number={number} width={width} height={height} bytes={} path={path:?}",meta.len());}
+        }
+    });
 }
 fn step(world:&mut World){
     let p=world.resource::<AutoProof>();
@@ -169,6 +230,7 @@ fn step(world:&mut World){
         let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();
         windows.single(world).is_ok_and(|w|w.visible)
     };
+    maybe_capture_final_art(world,cover,covered,spawn_assets,&slot);
     let ready_owner=!blocked&&spawn_assets&&world_camera&&world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden)
         &&crate::native_book::autoproof_current(world,&slot,size);
     let (phase,epoch,active_slot)=crate::native_book::autoproof_phase(world);
@@ -225,6 +287,14 @@ fn step(world:&mut World){
 mod tests{
     use super::*;
     fn t(s:u64)->Duration{Duration::from_secs(s)}
+    #[test]fn final_art_stage_is_explicit_and_never_uses_historical_pins(){
+        assert_eq!(artwork_stage(None,None),Ok(ArtStage::Canonical));
+        assert_eq!(artwork_stage(Some("1"),None),Ok(ArtStage::HistoricalFaa));
+        assert_eq!(artwork_stage(None,Some("1")),Ok(ArtStage::FinalDbcee));
+        for (old,new) in [(Some("1"),Some("1")),(Some("0"),None),(None,Some("2")),(Some("0"),Some("1")),(None,Some(""))]{
+            assert!(artwork_stage(old,new).is_err());
+        }
+    }
     #[test]fn cover_requires_actual_receipt_before_any_partial_reveal(){
         let mut c=CoverWitness::default();
         assert_eq!(c.observe(false,None,false,false,false,CoverView::Off,false,false),Ok(()));
