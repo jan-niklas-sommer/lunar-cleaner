@@ -2544,14 +2544,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "b96537f8+8e79c795 actual coarse real 707 Play, 779 exact anchors, 3 ~210ms Update hitches, real stderr worker/queue wall separate clocks; 35/35 harness tests. Targeted game spans a6730 integrated, native timing pending",
-      "updated": "2026-12-31T20:50:24+00:00"
+      "note": "Targeted native E353 a6bc51ba build/capture queued, analyze actual bounded game-owned span overlap on real worst main Update frames after complete trace; no separate native run.",
+      "updated": "2026-12-31T21:06:58+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2887,24 +2887,24 @@
     },
     {
       "task": "WORLD-STATION-AUTOPROOF-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station_autoproof.rs"
       ],
-      "note": "All three actual start passed. New user loading screen requirement: extend actual native autoproof assertions/diagnosis for visible spawn ready, coordinate central setting slot1; existing proof file only, no synthetic ready. Paid plan c2f84ebe integrated, implementation queued.",
-      "updated": "2026-12-31T21:01:42+00:00"
+      "note": "f0868f44 proof actual current epoch/receipt/partial reveal/camera/spawn-assets, 7/7 exact Rust isolated; depends on slot1 gate API, true native checks pending",
+      "updated": "2026-12-31T21:06:53+00:00"
     },
     {
       "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet_stage/",
         "docs/world-design/fleet-stage-closure.md"
       ],
-      "note": "5d0b69e2 actual full caf stage 984 rows, 51/51 missing paths resolved, both verifiers Exit0; exact isolated 500k, old stages unchanged",
-      "updated": "2026-12-31T20:34:45+00:00"
+      "note": "New external mini-world loading artwork fd6083fe asset, plan exact full original HD stage with new immutable asset manifest and actual dependencies; no file copy/heavy IO during target trace. Preserve historical stage and original assets, isolate 500k.",
+      "updated": "2026-12-31T21:06:55+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3139,5 +3139,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:02:57+00:00"
+  "reported_at": "2026-12-31T21:07:00+00:00"
 }
