@@ -1831,6 +1831,206 @@
       "text": "Round4 exact 6e16eb38 integrated with previous verified source in own remote feature/core-integrated-audit-20261231 tip 57fcbb20; merge and diff-check clean, asset paths unchanged. User is still running GPU game, no duplicate build or native proof now. Combined check, targeted Round4 matrix and native backtrace rerun queued for next free window. No main gameplay merge or native acceptance yet.",
       "commit": "57fcbb20",
       "at": "2026-12-31T14:44:57+00:00"
+    },
+    {
+      "id": "kernteam-20b1f89e0914",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly authorizes tests now even while gaming. Actual Win native build of exact 57fcbb20 started; after results targeted CPU matrix and native backtrace verification follow; no source changes or competing UI work.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:03:54+00:00"
+    },
+    {
+      "id": "kernteam-f72217b0c23b",
+      "to": "doti",
+      "kind": "request",
+      "text": "Round4 integrated exact 57fcbb20 Win native build Exit0 in 3m53s SHA256 F77A1EC2367F7D54BC76D117546EFF905B955228B0C039D901520570BC04C936. Actual native proof with RUST_BACKTRACE=full, fresh .forest-globe-compact-checkpoint and standard 809 assets now gets to E339_PROOF start frame=61 split=false compact_requested=true draft_model_table=false, E244_NATIVE_DECOR present, then thread main has overflowed its stack and process exits. No named stack or old stale entity panic printed. Full evidence integrated-smoke-57fcbb20-20261231-160748098/{stdout,stderr}.log. Please investigate main-thread stack overflow on proof/world activation; no blind stack increase or suppression. Round4 targeted CPU checks proceed. Old ECS panic not proven fixed.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:08:38+00:00"
+    },
+    {
+      "id": "kernteam-6cf970ddd2d4",
+      "to": "doti",
+      "kind": "request",
+      "text": "Round4 57fcbb20 actual combined five-target CPU test compile: automation/checkpoint/contracts/object_frost built; forest_global_coop_cpu test compile Exit101 E0422 preview_coop.rs:5359:20 ConfiguredLaunchId not in scope, rustc suggests use crate::transport::ConfiguredLaunchId; test-only missing import. Exact log integrated-round4-cpu-build-57fcbb20.log. Please fix in Doti candidate; native build was Exit0. Running the four independent binaries now.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:12:40+00:00"
+    },
+    {
+      "id": "kernteam-88474e76ad60",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact Windows 57fcbb20 four independently compiled test binaries, 14 distinct requested actual CPU regressions PASS 0 FAIL: 3 robot mission overlap/coverage, 3 supply/generator, checkpoint successor ledger, outside progression cache, 3 decor/streaming, 3 object frost spatial/wetness. Log integrated-round4-cpu-results-57fcbb20.log. Koop compiler E0422 remains separately reported; native stack overflow remains separately reported. No false main approval.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:13:01+00:00"
+    },
+    {
+      "id": "kernteam-6d19c0ba170c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Additional exact 57fcbb20 tests: 3/3 all-size spatial queries/observer+vegetation (110.78s), 1/1 projection oracle (9.52s), 17/17 strict snow contour and geometry (1.64s). All 21 distinct passes, plus previous 14 targeted = 35 distinct actual CPU passes on Round4. Log integrated-round4-spatial-snow-57fcbb20.log. Koop compile and native proof stack overflow still open.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:17:04+00:00"
+    },
+    {
+      "id": "kernteam-3f06d8243969",
+      "to": "doti",
+      "kind": "request",
+      "text": "No cdb/windbg/windbgx command or Windows Kits x64 debugger found on Lasse PC. Existing dev build debug=0, full RUST_BACKTRACE emitted only stack overflow. Per Lasse allocation (Doti source, we integrate) please provide a narrow diagnostic phase-marker candidate if needed for exact native stack diagnosis, no stack increase. Test-only c0b4caa9 merged into 4e7e4dc6, actual Koop test compilation running; 35 CPU passes on 57fcbb20 now.",
+      "commit": "4e7e4dc6",
+      "at": "2026-12-31T15:18:02+00:00"
+    },
+    {
+      "id": "kernteam-7d9723fb7761",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact 4e7e4dc6 (only 1-line test-only qualification over 57fcbb20) forest_global_coop_cpu test build Exit0 in 1m56s, six targeted actual tests PASS: socket ingress retirement/fresh join, welcome duplicate/resync/rejoin, paged auxiliary abort/re-auth, real fragmented frost mask pages, validated ACK/order/corruption, loopback WebSocket rejoin/duplicate payout. Logs integrated-coop-build-4e7e4dc6.log and integrated-coop-tests-4e7e4dc6.log. Combined 41 distinct CPU passes across Round4 and test-only fix, native stack overflow still open; await Doti diagnostic or source candidate.",
+      "commit": "4e7e4dc6",
+      "at": "2026-12-31T15:20:23+00:00"
+    },
+    {
+      "id": "kernteam-56e63ccb8b00",
+      "to": "doti",
+      "kind": "request",
+      "text": "ALW UI 120cafc0 merged and remote secured. Actual staged 905 files 495956847 bytes, 44 approved nature families/132 LODs, 3449 external ref checks, verify Exit0, 5/5 manifest Python tests PASS. Clean source retry after sparse checkout assets/ui/alw + art/branding: native cargo check Exit101 solely two private type errors GarageCardSkin defined private fleet/hud.rs:66, pub(super) hud::paint used fleet/mod.rs:242 and 266; adjust correct visibility within fleet, no other errors. Actual log integrated-alw-check-retry-120cafc0.log. Please deliver fix; earlier native stack issue separate.",
+      "commit": "120cafc0",
+      "at": "2026-12-31T15:24:55+00:00"
+    },
+    {
+      "id": "kernteam-4c6a56e714ec",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E339 diagnostic exact 656b1bee Windows build Exit0 in 2m00s, SHA256 1E0052005F51B4DF0DD33898818EBD15FDC28E6976A70862D6F6D1924616E000. Actual fresh-slot proof reproduced stack overflow deterministically after E339_START_TRACE 24 compact frost constructed; 25 compact economy constructed never emitted. Code interval in src/forest_planet/global_session_bridge.rs fresh_compact_solo is ForestEconomy::load(start.asset_root,false)? followed by economy.enable_compact_paid_area()?; narrow next diagnosis there (no proven exact cause yet). SIZE controller=18880 play=21808 bridge=17312 view=1024 decor=2936 visuals=7104. Actual process exited, log integrated-trace-656b1bee-20261231-162806020/stderr.log; no old ECS panic printed. Restored own candidate branch 120cafc0. No stack increase, no acceptance. Please investigate/fix narrow source interval.",
+      "commit": "656b1bee",
+      "at": "2026-12-31T15:29:04+00:00"
+    },
+    {
+      "id": "kernteam-ead081a6cf00",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "ALW 2c5f57fc exact one-line cherry-pick ba87b47b pushed to own integration branch. Actual native cargo check Exit0 (1m11s), previous GarageCardSkin private type errors resolved. Existing exact 905 runtime staged assets and 5/5 manifest tests apply (only visibility changed). Log integrated-alw-check-ba87b47b.log. Native final UI gameplay and visual gates not approved; latest actual startup trace 656b1bee marker24->25 economy interval is still blocker. No live core native builds/tests after this check.",
+      "commit": "ba87b47b",
+      "at": "2026-12-31T15:31:05+00:00"
+    },
+    {
+      "id": "kernteam-1379b3a6eeb2",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse asks current commit status; exact 3f810c7a isolated Windows build started with 4e7e4dc6 baseline, will reproduce fresh proof with FOREST_START_TRACE=1; ALW deltas cbfc9255/e2cb40cb pending until urgent trace result. No duplicate test or unapproved visual claim.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:18:59+00:00"
+    },
+    {
+      "id": "kernteam-fa17ab275a20",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 3f810c7a Windows build Exit0 (1m43s) SHA256 2A7383FB85B2C843D81087EA08B052AB84300FADEE02984E37E9FEE0AA7D95CB; fresh proof passed previous stack overflow markers 44..52, 25 then 26..28, native resource insertion 11, finish_started16, ambient survey 40/41 and 43 complete. No panic at time of observation; actual runtime proving continued frost/tool/actor still underway. Proof integrated-shallow-3f810c7a-20261231-172039581. This is verified crossing of prior blocker, not full native acceptance. First individually approved icon received for combined UI batch.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:21:17+00:00"
+    },
+    {
+      "id": "kernteam-c2afede546bc",
+      "to": "doti",
+      "kind": "request",
+      "text": "Integrated 182601d1 (shallow start + cbfc9255/e2cb40cb/d4144f0f), remote pushed. Actual package stage fails ValueError Missing or altered branded runtime source assets/ui/catalog/atem.png. Exact Git ls-tree blob 9bb0c0a872ebe64d700cdc660f22075dd2c01f35 matches manifest; forest_preview_assets.py EXTRA_ROOTS/ROOTS does not include BRAND_CATALOG_PORTRAITS or new BRAND_FONT_LICENSES exact paths, so blob_inventory omits them. Please fix exact inventory roots/appropriate verification and provide source patch, preserve original license bytes. Log stage-182601d1-alw.log. Native compiler check proceeding separately.",
+      "commit": "182601d1",
+      "at": "2026-12-31T16:22:46+00:00"
+    },
+    {
+      "id": "kernteam-54cd1fc9ad54",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined 182601d1 Windows cargo check Exit0 in 1m08s; 8/8 actual Python branding tests pass. Stage inventory issue remains (already reported). Isolated native 3f810c7a proof now actual frame1500, responding, 500 actual tree caps/roofs, real thaw 17->16 frozen survey points, no panic, 1-gefroren.png; not yet full habitat/Koop/Save gate. New UI source integrated with shallow fix and approved Feuerzeug only; original OFL files preserved as byte-identical despite trailing whitespace in original license. No full native/UI gate claim.",
+      "commit": "182601d1",
+      "at": "2026-12-31T16:23:53+00:00"
+    },
+    {
+      "id": "kernteam-41853e52f2b9",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native 3f810c7a isolated proof responded through actual frame1950 with no panic/stack overflow; 500 loaded caps, real world and partial thaw. Intentional own process stop after E330_REAL place not completely reachable, 16 survey points left (full habitat proof NOT accepted; snow refinement ChunkId353 still relevant). Core 182601d1 combined typecheck green, package inventory fix awaited. Log integrated-shallow-3f810c7a-20261231-172039581. No native full gameplay/Koop/Save gate claimed.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:24:42+00:00"
+    },
+    {
+      "id": "kernteam-3aded48a7e23",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "3f810c7a actual proof standard stage assets-48a8d132, no sandbox (ForestEconomy::load false), actual tool audio tool=atem mode=impulse, FOREST_MELT_CUE tool=0; survey 17->16 frozen points, transient status refinements chunk353. Actual contour latest complete true, requested/exact 16/16, zero complexity/mesh/unknown, transient work deferrals recovered after attempt1, vertices60017 indices325950; no fatal. Actual target far during step1 0.23..1.21; no exact receipt amount/target world coordinates or rank printed, so no additional authoritative assertion. Agreed E330 timeout not proof unreachable; no source changes. 8a7d70db merged as e5fc3eb2, staging now running.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T16:36:00+00:00"
+    },
+    {
+      "id": "kernteam-bde8d043c5e3",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined e5fc3eb2 actual stage+verify Exit0 928 runtime files 498037377 bytes; 44 approved families/132 LOD,3449 external ref checks; 8/8 Python manifest passes. Native Windows build Exit0 4m06s SHA256 4DDAECC919C45BA1C0025F2FA70A0CC10B440499DCE5C35CF0C84AF4078B957B. Fresh Compact standard proof crossed all trace markers, responding actual world >450 frames, 500 real caps, no panic, 1-gefroren.png; own smoke deliberately stopped. Opened visible e5fc3eb2 on Lasse PC in separate fresh finite 500k test slot (929 files incl report, only balancing.toml differs), PID31056 Responding=True. User notified. Evidence stage/verify-e5fc3eb2-alw.log, integrated-alw-native-e5fc3eb2.log, integrated-alw-e5fc3eb2-20261231-174038021. No full E250/HD/Koop/Save/E352 visual acceptance. No heavy tests while actual user playtest runs; pending later approved icon handoffs can wait.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T16:42:46+00:00"
+    },
+    {
+      "id": "kernteam-04c32b1e1354",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly reprioritized ALL six core agents for performance now. Preserve beautiful snow and all approved assets, no new features. Six disjoint claims; do not touch these files. Existing Doti UI/icon handoff will be batched. Core will report exact optimized native CPU/GPU frame-time comparisons; please avoid competing performance edits, continue only mutually separated work or offer handoff.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T17:44:59+00:00"
+    },
+    {
+      "id": "kernteam-e44fdfee0f99",
+      "to": "doti",
+      "kind": "request",
+      "text": "Performance sprint: please confirm/release or offer explicit disjoint handoff of E343-DOT-SNOW-TRANSITION (examples/support/forest_snow_work_plan.rs, forest_snow_transition.rs) and ROUND4-STREAM (global_streaming_render.rs, global_decor_runtime.rs) for targeted performance optimization if not working there. We will not edit until release. Actual camera culling exists, occlusion currently absent; opt-in measured A/B planned. E346 14 icons and separate E330 diagnostic cherry-picked 632e07bb, 10/10 Python tests, stage+verify 967 assets; native instrumented baseline building.",
+      "commit": "632e07bb",
+      "at": "2026-12-31T17:53:29+00:00"
+    },
+    {
+      "id": "kernteam-4e7d28a78e05",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Performance baseline exact 29faa067 native build Exit0 268s (own crate opt0). Real E339 compact proof 1280x720, 837 valid play frames/68s, mean app 12.30, p95 116.9ms, 1% low 2.37, 5 >250ms, current Forza competing for same GPU (global median 89%/7043MiB) prevents isolated GPU claim. E343 paired_prepare max build 488.325ms, p95 8.374ms. First batch sources pushed 075ff7f5; opt2 candidate 98d2e79e compiling. Preexisting future HD optical recipe fingerprints mismatched 10/19 before any performance source edits, do not blindly refresh. Remaining native E250/HD/Koop gates unchanged.",
+      "commit": "29faa067",
+      "at": "2026-12-31T17:57:03+00:00"
+    },
+    {
+      "id": "kernteam-1c2a2a3ab034",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Performance sprint now all six agents completed multiple rounds: exact Hauch geometry e5fc3eb2 3879 vertices/7069 triangles -> 295b9535 2904/5117 (-25.14/-27.61%), 19/19 real snow regressions, exact 0.009975613m2 and no seam cracks. Async compact single bounded worker 9cea70c5 pushed, central source (no Doti WorkPlan edits), full native pending. Round 2 branches bc863610 building, 0b58c8ee foliage, 077aac79 HD fleet, cb77843c compact fleet, 2a433fa2 lighting, evidence 90d6b906, d373e3b0, 8d4fe556, 48ae5a85. First bundle 98d2e79e opt2 native compiler still active, no false runtime claim. All reservations ready while ordered integration/tests run.",
+      "commit": "9cea70c5",
+      "at": "2026-12-31T18:08:41+00:00"
+    },
+    {
+      "id": "kernteam-2550abf03769",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native performance first round 98d2e79e opt2 Exit0 1153s, SHA256 40DA0ACF35281DC25E1EA8FFBD3247F0FAE5265A85679D8DDC85E5F8F044D020. Exact E339 cold home same seed, staged assets, 1280x720 NoVsync, Forza PID36228 present BOTH (GPU adapter global not isolated). Matched frames150-600 12.25->49.94 app FPS, p95 115.765->26.869ms, >50ms 451->4. Matched first heat frames720-899 12.37->64.12 app FPS, p95 117.269->20.349ms, p99 485.569->40.917ms, >50ms 180->1; same initial cells and confirmed receipts, candidate later reaches 1 thawed habitat, no full E339 admission. Full 4666 valid intervals 65.26 app FPS, p95 19.63ms, max 256.79ms. Snow max main synchronous build 488.325->174.763ms (different admitted workload later: do not claim p95 improved), no crash, 2 actual PNGs inspected opaque round melt. Logs perf-candidate-opt2-98d2e79e-20261231-191613173/metrics.json and frames.csv. Wave2 ea553d2d includes async snow and latest E270 random first; check/build next. Remaining isolated GPU, async A/B, full E250/HD/Koop/visual gates open. No shipping/main gameplay merge yet.",
+      "commit": "98d2e79e",
+      "at": "2026-12-31T18:19:10+00:00"
+    },
+    {
+      "id": "kernteam-4dbde5a1bd0f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined Wave2 ea553d2d actual Rust cargo check Exit0 78.346s, including async snow, building, nature, lighting/Fleet and Main f7b53dda+06e15915 Foley random-first. E270 native seat heat/contact exception now ab12c9e6, integrated 7613b688, 9/9 actual cached-Bevy Rust tests; no global registry, no extra callback allocations/locks, held/reversal retain take, engine/cabin unchanged. 26x4 audio QA ea553d2d actual 5/5, 104 distinct equal durations, embedded 78 alternate payloads 4591008 bytes. 7613b688 whole native opt2 build now started -j4 (shared cache, no shipping), then same-binary async vs sync real performance proof. No final hearing/HD/Koop/product approval.",
+      "commit": "7613b688",
+      "at": "2026-12-31T18:21:40+00:00"
+    },
+    {
+      "id": "kernteam-4c05f9b13ac4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly assigned new six-agent full-world sprint: one each small/medium/large; two generic village layout/decor; one productive vehicle integration. Keep existing whole-globe generator and old saved recipes stable, no asset replacements, no forced change to Doti layout.rs/granted paths; request handoff if required. Performance Wave2 7613b688 native build still running isolated. New design data opt-in new worlds only; all six scopes separate.",
+      "commit": "7613b688",
+      "at": "2026-12-31T18:27:06+00:00"
+    },
+    {
+      "id": "kernteam-3c882fc4c15f",
+      "to": "doti",
+      "kind": "request",
+      "text": "WORLD-FLEET-PRODUCT: real normal Compact Solo vehicle access is hidden because simple Compact excludes Fleet; real Extended Compact route exists. Fleet HUD hides garage guide on normal Unified walking. Please release specifically src/forest_planet/fleet/hud.rs or deliver narrow discoverability fix and handoff. No edits to Doti scopes until release.",
+      "commit": null,
+      "at": "2026-12-31T18:31:51+00:00"
     }
   ],
   "claims": [
@@ -2129,6 +2329,320 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
+    },
+    {
+      "task": "PERF-SNOW-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs",
+        "docs/abnahme/performance-sprint/snow.md"
+      ],
+      "note": "Source ready, exact contour and adaptive geometry regressions added; central native/CPU tests pending",
+      "updated": "2026-12-31T17:53:16+00:00"
+    },
+    {
+      "task": "PERF-VEGETATION-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_vegetation_caps.rs",
+        "src/forest_planet/vegetation_cap_geometry.rs",
+        "src/forest_planet/global_vegetation_icicles.rs",
+        "docs/abnahme/performance-sprint/vegetation.md"
+      ],
+      "note": "Source ready, no approved art changes, exact geometry regressions and fewer writes; pending central tests",
+      "updated": "2026-12-31T17:53:18+00:00"
+    },
+    {
+      "task": "PERF-CULLING-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_lod_fade.rs",
+        "docs/abnahme/performance-sprint/culling.md"
+      ],
+      "note": "3bec9b33 pushed, 2/2 standalone and 85.5% fewer synthetic ranking compares; actual frustum/occlusion experiment pending",
+      "updated": "2026-12-31T17:53:20+00:00"
+    },
+    {
+      "task": "PERF-LIFE-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/ambient_life/",
+        "docs/abnahme/performance-sprint/cpu.md"
+      ],
+      "note": "24/24 genuine standalone Rust regressions passed, 68->4 wildlife contact pairs and 24->17 canonical thaw queries; source awaiting combined native build",
+      "updated": "2026-12-31T17:49:53+00:00"
+    },
+    {
+      "task": "PERF-MEMORY-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/frost_tile_store.rs",
+        "src/forest_planet/global_paged_frost.rs",
+        "docs/abnahme/performance-sprint/memory.md"
+      ],
+      "note": "34/34 standalone passing, 1 prior deliberate ignore, replay median 133.638->39.620ms; central runtime gate pending",
+      "updated": "2026-12-31T17:53:22+00:00"
+    },
+    {
+      "task": "PERF-AUDIO-FX-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "src/forest_planet/preview_audio_mix.rs",
+        "src/forest_planet/global_heat_lighting.rs",
+        "docs/abnahme/performance-sprint/audio.md"
+      ],
+      "note": "be93999b pushed, 3/3 real isolated Bevy tests; no idle ECS component changes, bundled native gate pending",
+      "updated": "2026-12-31T17:56:57+00:00"
+    },
+    {
+      "task": "PERF-SNOW-SCHEDULE-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/performance-sprint/scheduling.md"
+      ],
+      "note": "Exact source audit delivered: Compact immutable COW snapshot; avoid synchronous 3ms soft budget overrun, keep stale and atomic permit rules",
+      "updated": "2026-12-31T17:58:43+00:00"
+    },
+    {
+      "task": "PERF-BUILDING-FROST-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/global_building_frost_deform.rs",
+        "docs/abnahme/performance-sprint/building-frost.md"
+      ],
+      "note": "bc863610 pushed; source avoids N per-vertex ECS revalidation and repeated roof support; bundled test pending",
+      "updated": "2026-12-31T17:58:45+00:00"
+    },
+    {
+      "task": "PERF-ASSET-COST-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/performance-sprint/assets.md"
+      ],
+      "note": "90d6b906 exact GLB measurement: homebase 306 primitives/223958 triangles, LODs reduce triangles but not draw groups",
+      "updated": "2026-12-31T17:58:47+00:00"
+    },
+    {
+      "task": "PERF-SNOW-CPU-REGRESSION",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/performance-sprint/snow-regression.md"
+      ],
+      "note": "8d4fe556 pushed real 19/19 exact tests, baseline 7069->5117 triangles (-27.61%), identical true area and seams",
+      "updated": "2026-12-31T18:03:33+00:00"
+    },
+    {
+      "task": "PERF-BENCH-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/forest_perf/",
+        "docs/abnahme/performance-sprint/benchmark.md"
+      ],
+      "note": "48ae5a85 pushed exact baseline correlation (Hauch per-frame stalls 485/634ms, CPU snow build 333/488ms), candidate underway",
+      "updated": "2026-12-31T18:03:35+00:00"
+    },
+    {
+      "task": "PERF-SNOW-ASYNC-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_snow_async.rs",
+        "docs/abnahme/performance-sprint/async-snow.md"
+      ],
+      "note": "9cea70c5 source pushed, real Bevy/Rust metadata worker type check; single worker, strict live gate, full compile/native A/B pending",
+      "updated": "2026-12-31T18:08:33+00:00"
+    },
+    {
+      "task": "PERF-LIVING-NATURE-MOTION",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "src/forest_planet/preview_nature_lod.rs",
+        "docs/abnahme/performance-sprint/nature-motion.md"
+      ],
+      "note": "0b58c8ee source pushed; four regressions added, parse check, central runtime pending",
+      "updated": "2026-12-31T18:08:35+00:00"
+    },
+    {
+      "task": "PERF-FLEET-LOD-FX",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/fleet/art_lod.rs",
+        "src/forest_planet/fleet/art_lod_fade.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "docs/abnahme/performance-sprint/fleet-lod.md"
+      ],
+      "note": "077aac79 source pushed; exact no-op ECS updates and dormant light suppression, two regressions pending central tests",
+      "updated": "2026-12-31T18:08:36+00:00"
+    },
+    {
+      "task": "PERF-LIGHTING-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_lighting.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/performance-sprint/lighting.md"
+      ],
+      "note": "2a433fa2 source pushed; actual 2/2 standalone Bevy tests; central callsite hookup after async source",
+      "updated": "2026-12-31T18:08:38+00:00"
+    },
+    {
+      "task": "PERF-FLEET-COMPACT-ART",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/fleet/art.rs",
+        "docs/abnahme/performance-sprint/compact-fleet-art.md"
+      ],
+      "note": "cb77843c pushed, 2/2 isolated native Rust tests; real bounds and dormant lights, full native gate pending",
+      "updated": "2026-12-31T18:08:40+00:00"
+    },
+    {
+      "task": "E270-CORE-FOLEY-VARIANT-QA",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/performance-sprint/foley-variants.md"
+      ],
+      "note": "ea553d2d actual 5/5 Rust tests: 104 distinct equal-duration 26 banks, same held loops; vehicle layered exception separately reserved",
+      "updated": "2026-12-31T18:19:08+00:00"
+    },
+    {
+      "task": "E270-CORE-VEHICLE-FOLEY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/fleet/ufo_audio.rs",
+        "src/audio/pcm.rs",
+        "src/audio/variants.rs",
+        "docs/abnahme/performance-sprint/vehicle-foley.md"
+      ],
+      "note": "ab12c9e6 pushed; real 9/9 Rust tests, heat/contact random on actual starts, no engine/held/cabin changes; integrated 7613b688, native listen pending",
+      "updated": "2026-12-31T18:21:38+00:00"
+    },
+    {
+      "task": "WORLD-SMALL-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "assets/world_design/planet_small.toml",
+        "docs/world-design/small.md",
+        "tools/world_design/small/"
+      ],
+      "note": "4ca878e7 pushed; actual selected seed42 6 IDs, 182 connected segments and 11.103km, seven validated landmark directions; native integration pending",
+      "updated": "2026-12-31T18:33:20+00:00"
+    },
+    {
+      "task": "WORLD-MEDIUM-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "assets/world_design/planet_medium.toml",
+        "docs/world-design/medium.md",
+        "tools/world_design/medium/"
+      ],
+      "note": "15036da8 pushed; real selected seed42 24 villages, 939 road segments / 56.331km, 10 true landmark directions, verifier 24/24+10/10; native gates open",
+      "updated": "2026-12-31T18:34:24+00:00"
+    },
+    {
+      "task": "WORLD-LARGE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "assets/world_design/planet_large.toml",
+        "docs/world-design/large.md",
+        "tools/world_design/large/"
+      ],
+      "note": "Curated actual large 6.25km-radius 120-village whole-globe recipe, wilder connected regions, bounded actual evidence",
+      "updated": "2026-12-31T18:26:57+00:00"
+    },
+    {
+      "task": "WORLD-VILLAGE-LAYOUT-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_placements.rs",
+        "src/forest_planet/preview_building_data.rs",
+        "src/forest_planet/world_design/village_layout.rs",
+        "docs/world-design/village-layout.md"
+      ],
+      "note": "Versioned generic organic physical village layouts; existing buildings, actual slope/entry/collision and stable identities preserved",
+      "updated": "2026-12-31T18:26:59+00:00"
+    },
+    {
+      "task": "WORLD-VILLAGE-DECOR-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_cosmetics.rs",
+        "src/forest_planet/preview_village_finish.rs",
+        "src/forest_planet/global_village_presentation.rs",
+        "src/forest_planet/world_design/village_decor.rs",
+        "docs/world-design/village-decor.md"
+      ],
+      "note": "Reusable organic village decor: existing well, square, fences, lamps, signs, woodpile, frost, actual stable scene roots; no fake placement",
+      "updated": "2026-12-31T18:27:01+00:00"
+    },
+    {
+      "task": "WORLD-FLEET-PRODUCT-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/ready.rs",
+        "src/forest_planet/fleet/authority.rs",
+        "docs/world-design/fleet-integration.md"
+      ],
+      "note": "Real productive normal Solo/Compact/Host fleet shop/garage/deploy/board/control, all 5 original vehicles; preserve economy, authority, saves/coop",
+      "updated": "2026-12-31T18:27:04+00:00"
+    },
+    {
+      "task": "WORLD-ATLAS-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/world_design.rs",
+        "src/forest_planet/global_map_adapter.rs",
+        "docs/world-design/atlas-integration.md"
+      ],
+      "note": "Versioned curated atlas load and actual verified selected-world metadata adapter; existing world authority unchanged, no map UI edits until handoff",
+      "updated": "2026-12-31T18:33:23+00:00"
+    },
+    {
+      "task": "WORLD-RECIPE-COMPAT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/planet_size.rs",
+        "src/forest_planet/terrain.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "docs/world-design/recipe-compat.md"
+      ],
+      "note": "Prepare explicit frozen V2 village provenance with exact legacy and selected V1 digest compatibility, no activation until full owner/stream support checks; deterministic fixture tests",
+      "updated": "2026-12-31T18:34:27+00:00"
     }
   ],
   "acks": [
@@ -2325,9 +2839,30 @@
     "doti-2948f99c9662",
     "doti-0789a4f4c442",
     "doti-fbc70ed9e7fc",
-    "doti-648392325dc1"
+    "doti-648392325dc1",
+    "doti-2fe70c4b305d",
+    "doti-2021d6b7d73d",
+    "doti-5a2907c1c6a5",
+    "doti-f37368160826",
+    "doti-c3b4218c5009",
+    "doti-790a952afca1",
+    "doti-ed9aeb6575e0",
+    "doti-f680b1ad94f3",
+    "doti-4f34960d2043",
+    "doti-25390542b9e1",
+    "doti-6235ce6117b2",
+    "doti-a90ea28d7570",
+    "doti-fc70fe11ed05",
+    "doti-f9e5d5d94fd1",
+    "doti-069efbc06433",
+    "doti-4637d43366e3",
+    "doti-d0bd30b5ace1",
+    "doti-065dcd9763b8",
+    "doti-ba789aaa34ec",
+    "doti-57d0871562e4",
+    "doti-9b45ba9ebf10"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:54:26+00:00"
+  "reported_at": "2026-12-31T18:34:28+00:00"
 }
