@@ -106,7 +106,7 @@ struct Ice {
 struct Tree {
     source: Source,
     ice: Vec<Ice>,
-    applied: Vec<(Vec3, f32)>,
+    applied: Option<ObjectPresentationStamp>,
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct IcicleStats {
@@ -123,7 +123,7 @@ pub struct GlobalVegetationIcicles {
     trees: BTreeMap<DecorId, Tree>,
     revision: Option<ObjectPresentationStamp>,
     /// Presentation-only comparison cache, never an object-mark owner.
-    mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
+    versions: crate::global_object_frost::presentation_cache::Versions,
     mesh: Option<Handle<Mesh>>,
     material: Option<Handle<StandardMaterial>>,
     // None=historical bank, Some(None)=invalid HD proof, Some(Some(tag))=actual verified HD bytes.
@@ -310,6 +310,64 @@ fn stable_length(id: DecorId, index: u8) -> f32 {
     anchors::ICE_LENGTH_MIN_M
         + ((x >> 40) as f32 / (1u32 << 24) as f32) * anchors::ICE_LENGTH_SPAN_M
 }
+/// E342 detached authored cone witness. Real one-sided cone faces and the
+/// exact axis sites used by the existing MIN coverage rule are exported
+/// together. A future complete frost-area domain must use that same rule;
+/// independent triangle weighting alone would not represent a retracting cone.
+pub(crate) struct IcicleAreaSource {
+    pub slot:u8,
+    pub outer_rest_m:Vec<[Vec3;3]>,
+    pub coverage_axis_m:[Vec3;AXIS_STEPS+1],
+}
+
+pub(crate) fn original_area_icicles(
+    assets:&crate::global_object_frost::area::assets::OriginalAssetSource<'_>,
+    terrain:&crate::terrain::ForestTerrain,
+    plant:&crate::layout::VegetationAnchor,
+    bank:Option<&VerifiedOwnerTreeBank>,
+)->Result<Vec<IcicleAreaSource>,crate::global_object_frost::ObjectFrostError>{
+    use crate::global_object_frost::ObjectFrostError as E;
+    let path=crate::global_decor_render::nature_path(plant,DecorLod::Lod0);
+    // Exact source bytes, not a guessed tree name, must match the selected
+    // asset recipe. HD anchor table additionally requires the real bank token.
+    let _=assets.read(&path)?;
+    if let Some(bank)=bank {
+        if !bank.matches_root(assets.asset_root())||!bank.unchanged_file(std::path::Path::new(&path)){
+            return Err(E::AuthorityChanged);
+        }
+        let stem=crate::global_decor_render::nature_species(plant).stem;
+        if bank.family(stem).is_some_and(|s|s.slots.iter().all(Option::is_none)){return Ok(Vec::new());}
+    }
+    let (_,slots,mask)=approved_path(&path,DecorLod::Lod0,bank).ok_or(E::MissingContactGeometry)?;
+    let pose=DecorBodyPose::plant(plant,terrain).map_err(|_|E::InvalidPose)?;
+    if !pose.scale.is_finite()||pose.scale.min_element()<=0.{return Err(E::InvalidPose);}
+    let mesh=native_ice_mesh();
+    let Some(VertexAttributeValues::Float32x3(positions))=mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else{return Err(E::InvalidGeometry)};
+    let indices:Vec<_>=mesh.indices().ok_or(E::InvalidGeometry)?.iter().collect();
+    if indices.len()%3!=0||indices.iter().any(|&i|i>=positions.len()){return Err(E::InvalidGeometry);}
+    let mut result=Vec::new();
+    for (i,slot) in slots.into_iter().enumerate(){
+        if mask&(1<<i)==0{continue;}
+        let a=slot.ok_or(E::MissingContactGeometry)?;
+        let anchor=Vec3::new(a[0],a[1],a[2]); let length=stable_length(DecorId::Vegetation(plant.id),i as u8);
+        let transform=anchors::hanging_transform(anchor,a[3],length,1.).compute_affine();
+        let coverage_axis_m=std::array::from_fn(|j|(anchor-Vec3::Y*length*(j as f32/AXIS_STEPS as f32))*pose.scale);
+        let mut outer_rest_m=Vec::new();
+        for tri in indices.chunks_exact(3){
+            let t=[tri[0],tri[1],tri[2]].map(|j|Vec3::from_array(positions[j]));
+            // Base disk is embedded in the supported canopy, not another
+            // exposed cone face.
+            if t.iter().all(|v|v.y<=-0.5+1e-6){continue;}
+            let world=t.map(|v|transform.transform_point3(v)*pose.scale);
+            if world.iter().any(|v|!v.is_finite()){return Err(E::InvalidGeometry);}
+            outer_rest_m.push(world);
+        }
+        if outer_rest_m.is_empty(){return Err(E::MissingContactGeometry);}
+        result.push(IcicleAreaSource{slot:i as u8,outer_rest_m,coverage_axis_m});
+    }
+    Ok(result)
+}
 fn site(source: &Source, model: Vec3) -> ObjectFrostSite {
     let p = model * source.pose.scale;
     let d = p.as_dvec3();
@@ -417,7 +475,7 @@ impl GlobalVegetationIcicles {
             ||self.bank_identity!=world.get_resource::<VerifiedOwnerTreeBank>().map(|b|b.profile_tag()){return false;}
         let Some(tree)=self.trees.get(&id)else{return false;};
         if tree.source.scene!=scene||tree.ice.len()>MAX_ICICLES_PER_TREE
-            ||tree.applied.as_slice()!=self.mark_cache.get(&id).map_or(&[][..],Vec::as_slice){return false;}
+            ||tree.applied!=self.versions.get(&id).copied(){return false;}
         let mut seen=0u8;
         for ice in &tree.ice {
             let index=ice.model.index as usize;
@@ -444,7 +502,7 @@ impl GlobalVegetationIcicles {
     pub fn invalidate_marks(&mut self) {
         self.revision = None;
         for tree in self.trees.values_mut() {
-            tree.applied.clear();
+            tree.applied = None;
         }
     }
     fn remove(&mut self, world: &mut World, id: DecorId) -> usize {
@@ -475,7 +533,7 @@ impl GlobalVegetationIcicles {
             }
         }
         self.revision = None;
-        self.mark_cache.clear();
+        self.versions.clear();
         self.hd_sources.clear();
     }
     /// After existing decor activation and transform propagation (or explicit
@@ -502,14 +560,12 @@ impl GlobalVegetationIcicles {
         }
         let refresh_all = self.revision.is_none();
         if self.revision != Some(stamp) {
-            let mut cache: BTreeMap<DecorId, Vec<(Vec3, f32)>> = BTreeMap::new();
-            if !marks.visit_marks(&mut |m| {
-                cache.entry(m.id).or_default().push((m.point_m, m.radius_m));
-            }) || marks.presentation_stamp() != Some(stamp) {
+            if !crate::global_object_frost::presentation_cache::update_versions(
+                marks, self.revision, stamp, &mut self.versions, |id|matches!(id,DecorId::Vegetation(_)),
+            ) {
                 self.clear(world);
                 return stats;
             }
-            self.mark_cache = cache;
             self.revision = Some(stamp);
         }
         stats.authority_available = true;
@@ -559,10 +615,7 @@ impl GlobalVegetationIcicles {
             }
         }
         for source in current {
-            let slice = self
-                .mark_cache
-                .get(&source.id)
-                .map_or(&[][..], Vec::as_slice);
+            let version = self.versions.get(&source.id).copied();
             if let Some(tree) = self.trees.get_mut(&source.id) {
                 // Supported conifer LOD swaps retain identity/length/marks;
                 // update source-scene witness and rebase before contact.
@@ -571,7 +624,7 @@ impl GlobalVegetationIcicles {
                     && tree.source.pose.x == source.pose.x
                     && tree.source.pose.y == source.pose.y
                     && tree.source.pose.z == source.pose.z;
-                let dirty = refresh_all || !same_pose || tree.applied.as_slice() != slice;
+                let dirty = refresh_all || !same_pose || tree.applied != version;
                 let prior_mask=tree.source.mask;
                 tree.source = source;
                 for ice in &mut tree.ice {
@@ -603,7 +656,7 @@ impl GlobalVegetationIcicles {
                     }
                 }
                 if dirty {
-                    tree.applied = slice.to_vec();
+                    tree.applied = version;
                 }
                 // A far HD LOD can have no supported slots at first sight.
                 // When a measured slot becomes supported later, spawn only
@@ -637,7 +690,7 @@ impl GlobalVegetationIcicles {
                 Tree {
                     source,
                     ice: list,
-                    applied: slice.to_vec(),
+                    applied: version,
                 },
             );
         }

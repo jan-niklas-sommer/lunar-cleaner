@@ -80,7 +80,7 @@ struct Cap {
     entity: Entity,
     mesh: Handle<Mesh>,
     surface: Surface,
-    applied: Vec<(Vec3, f32)>,
+    applied: Option<ObjectPresentationStamp>,
     animating: bool,
     refresh: bool,
     refine_pending: bool,
@@ -93,6 +93,7 @@ pub struct GlobalVegetationCaps {
     caps: BTreeMap<DecorId, Cap>,
     /// Derived presentation-only cache, never mutation authority.
     mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
+    versions: crate::global_object_frost::presentation_cache::Versions,
     revision: Option<ObjectPresentationStamp>,
     empty: BTreeMap<DecorId, Entity>,
     replacement_waiting: BTreeSet<DecorId>,
@@ -351,7 +352,7 @@ impl GlobalVegetationCaps {
         let Some(cap)=self.caps.get(&id)else{return false;};
         let expected=VegetationFrostAttachment{id,source_scene:scene,produced_frame:frame};
         cap.source.scene==scene&&cap.targets_clear&&!cap.animating&&!cap.refresh&&!cap.refine_pending
-            &&cap.applied.as_slice()==self.mark_cache.get(&id).map_or(&[][..],Vec::as_slice)
+            &&cap.applied==self.versions.get(&id).copied()
             &&world.get::<VegetationFrostAttachment>(cap.entity)==Some(&expected)
             &&world.get::<Mesh3d>(cap.entity).is_some_and(|m|m.0.id()==cap.mesh.id())
             &&world.get_resource::<Assets<Mesh>>().is_some_and(|meshes|meshes.get(&cap.mesh).is_some())
@@ -368,6 +369,7 @@ impl GlobalVegetationCaps {
         self.retry.clear();
         self.revision = None;
         self.mark_cache.clear();
+        self.versions.clear();
     }
     fn remove(&mut self, world: &mut World, id: DecorId) {
         if let Some(c) = self.caps.remove(&id) {
@@ -407,14 +409,13 @@ impl GlobalVegetationCaps {
             self.clear(world);
         }
         if self.revision != Some(stamp) {
-            let mut cache: BTreeMap<DecorId, Vec<(Vec3, f32)>> = BTreeMap::new();
-            if !marks.visit_marks(&mut |m| {
-                cache.entry(m.id).or_default().push((m.point_m, m.radius_m));
-            }) || marks.presentation_stamp() != Some(stamp) {
+            if !crate::global_object_frost::presentation_cache::update_rows(
+                marks, self.revision, stamp, &mut self.mark_cache, &mut self.versions,
+                |id|matches!(id, DecorId::Vegetation(_)), |m|(m.point_m,m.radius_m),
+            ) {
                 self.clear(world);
                 return stats;
             }
-            self.mark_cache = cache;
             self.revision = Some(stamp);
         }
         stats.authority_available = true;
@@ -479,6 +480,7 @@ impl GlobalVegetationCaps {
         }
         for source in current {
             let id = source.id;
+            let version = self.versions.get(&id).copied();
             let mark_slice = self.mark_cache.get(&id).map_or(&[][..], Vec::as_slice);
             if let Some(cap) = self.caps.get_mut(&id) {
                 // Mesh coordinates are object-aligned metres, no rebuilding on
@@ -493,7 +495,7 @@ impl GlobalVegetationCaps {
                         produced_frame: frame,
                     },
                 ));
-                let dirty = cap.refresh || cap.applied.as_slice() != mark_slice;
+                let dirty = cap.refresh || cap.applied != version;
                 let allowance = MAX_VERTICES
                     .saturating_sub(vertices)
                     .min(MAX_CAP_VERTICES.saturating_sub(cap.surface.anchors.len()))
@@ -517,7 +519,7 @@ impl GlobalVegetationCaps {
                         cap.targets_clear=targets_clear;
                         if dirty {
                             cap.refresh = false;
-                            cap.applied = mark_slice.to_vec();
+                            cap.applied = version;
                         }
                     }
                     if step && cap.animating {
@@ -614,7 +616,7 @@ impl GlobalVegetationCaps {
                         entity,
                         mesh,
                         surface: s,
-                        applied: mark_slice.to_vec(),
+                        applied: version,
                         animating: false,
                         refresh: false,
                         refine_pending,

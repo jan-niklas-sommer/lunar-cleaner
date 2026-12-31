@@ -1,6 +1,6 @@
 //! E245 stable spherical object coating marks and actual-contact/read bridge.
-//! Planetary ground remains the sole paid area ledger. Marks are visual-only
-//! E281 semantics keyed by stable DecorId, never current Entity or world origin.
+//! Historical E245 marks are visual-only. E342 adds an explicit, version-bound
+//! measured path from the same authoritative first contact; no implicit save upgrade.
 use crate::{
     global_decor_render::{
         DecorBaseSlot, DecorBodyPose, DecorCurrentLod, DecorFrostSlot, DecorIdentity, DecorScene,
@@ -24,6 +24,10 @@ use bevy::{
 
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
+#[path = "global_object_area.rs"]
+pub mod area;
+#[path = "object_mark_presentation_cache.rs"]
+pub(crate) mod presentation_cache;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque},ops::Bound::{Included,Unbounded},sync::Arc};
 
 const MAX_ANCESTORS: usize = 64;
@@ -792,6 +796,10 @@ pub trait ConfirmedObjectFrostRead {
     /// Visit canonical marks without allocating a snapshot. False means no
     /// confirmed full enumeration; callers discard any temporary cache.
     fn visit_marks(&self, _visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool { false }
+    /// Complete indexed row changes, unlike the bounded cosmetic wet journal.
+    /// No callbacks on a journal gap; the consumer must rebuild from its stamp.
+    fn visit_mark_deltas_since(&self, _revision: u64,
+        _visit: &mut dyn FnMut(usize, ObjectMarkEntry)) -> Option<u64> { None }
     /// Optional recent, committed coating changes for transient wet pigment.
     /// No snapshot history is replayed. A discontinuity/overflow/unknown
     /// reader returns None without invoking the visitor: reset to the actual
@@ -1158,6 +1166,9 @@ impl PagedObjectCut{
 pub struct GlobalObjectMarks{
     marks:MarkStore,count:usize,revision:u64,wet_journal:ObjectWetJournal,
     paged:bool,recent_changes:VecDeque<PagedObjectChange>,
+    // Guest-only validation proof of the last exact accounted cut. Historical
+    // mark stores keep None; no persisted bytes or legacy row policy changed.
+    accounted_cut:Option<area::VerifiedAreaFrontier>,
 }
 /// The exact selected frozen layout validator caches only the current stable
 /// cell/village's generated identities, not every visited world's object ID.
@@ -1180,10 +1191,10 @@ impl PagedObjectBuilder{
         let marks=GlobalObjectMarks{revision,wet_journal:ObjectWetJournal::baseline(revision),paged:true,..default()};Ok(Self{marks,expected:count,last:None,failed:false})
     }
     pub fn append(&mut self,row:PagedObjectMark,known:impl FnMut(DecorId)->bool)->Result<(),ObjectFrostError>{
-        if self.failed{return Err(ObjectFrostError::InvalidMark);}let result=self.append_inner(row,known);if result.is_err(){self.failed=true;}result
+        if self.failed{return Err(ObjectFrostError::InvalidMark);}let result=self.append_inner(row,known,false);if result.is_err(){self.failed=true;}result
     }
-    fn append_inner(&mut self,row:PagedObjectMark,mut known:impl FnMut(DecorId)->bool)->Result<(),ObjectFrostError>{
-        if !valid_id(row.id)||!valid_point(row.point_m)||!valid_radius(row.radius_m)||row.radius_m<0.10||self.marks.count as u64>=self.expected
+    fn append_inner(&mut self,row:PagedObjectMark,mut known:impl FnMut(DecorId)->bool, accounted:bool)->Result<(),ObjectFrostError>{
+        if !valid_id(row.id)||!valid_point(row.point_m)||!valid_radius(row.radius_m)||(!accounted&&row.radius_m<0.10)||self.marks.count as u64>=self.expected
             ||self.last.is_some_and(|last|(row.id,row.index)<=last){return Err(ObjectFrostError::InvalidMark);}
         let new_id=self.last.is_none_or(|(id,_)|id!=row.id);if new_id&&(row.index!=0||!known(row.id)){return Err(ObjectFrostError::InvalidMark);}
         let rows=self.marks.marks.get_mut_or_insert(row.id);
@@ -1311,7 +1322,12 @@ impl GlobalObjectMarks {
     /// A finite recent delta window is independent of total progress. A gap
     /// requires the selected paged cut, never a shortened/fake history.
     pub fn paged_changes_since(&self,revision:u64)->Option<impl Iterator<Item=PagedObjectChange>+'_>{
-        if !self.paged||revision>self.revision||revision<self.revision&&self.recent_changes.front().is_none_or(|c|c.revision>revision.saturating_add(1)){return None;}
+        if !self.paged{return None;} self.retained_local_changes_since(revision)
+    }
+    fn retained_local_changes_since(&self,revision:u64)->Option<impl Iterator<Item=PagedObjectChange>+'_>{
+        if revision>self.revision || revision<self.revision && (
+            self.recent_changes.front().is_none_or(|c|c.revision>revision.saturating_add(1))
+            || self.recent_changes.back().is_none_or(|c|c.revision!=self.revision)) {return None;}
         Some(self.recent_changes.iter().copied().filter(move |c|c.revision>revision))
     }
     pub fn paged_successor(&self,next:&Self)->Result<(),ObjectFrostError>{
@@ -1347,6 +1363,17 @@ impl GlobalObjectMarks {
             wet.entry((row.id,index)).or_insert(change.previous_radius_m);next.revision=change.revision;
         }
         if changes.is_empty(){return Ok(());}
+        // Publish only after every incoming row has passed the real validator.
+        // Paged guest rendering consumes the same bounded contiguous frontier.
+        if changes.len()<PAGED_OBJECT_RECENT_CHANGES &&
+            self.recent_changes.back().is_some_and(|c|c.revision==base){
+            next.recent_changes=self.recent_changes.clone();
+        }
+        let start=changes.len().saturating_sub(PAGED_OBJECT_RECENT_CHANGES);
+        for change in changes[start..].iter().copied(){
+            if next.recent_changes.len()>=PAGED_OBJECT_RECENT_CHANGES{next.recent_changes.pop_front();}
+            next.recent_changes.push_back(change);
+        }
         let wet_rows=(wet.len()<=MAX_OBJECT_WET_CHANGES).then(||wet.into_iter().map(|((id,index),old_radius_m)|ObjectWetRowChange{id,index,old_radius_m}).collect::<Vec<_>>());
         next.retain_replica_wetness(self,wet_rows.as_deref());*self=next;Ok(())
     }
@@ -1482,6 +1509,30 @@ impl GlobalObjectMarks {
         radius_m: f32,
         visual_budget_m2: f64,
     ) -> Result<ObjectMarkResult, ObjectFrostError> {
+        self.confirm_reachable_inner(world, scene, frame, ray, ground, radius_m, visual_budget_m2, None)
+    }
+
+    /// New-product host path only. Caller already owns the exclusive economy/marks
+    /// transaction and the consumed pulse. `book` must not mutate on Err.
+    /// No receipt on misses/repeats. A zero-delta changed mark still advances the
+    /// object frontier. The historical, unaccounted path above stays unchanged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn confirm_reachable_accounted(
+        &mut self, world:&World, scene:&SceneContactQuery<'_, '_>, frame:LocalFrame,
+        ray:AimRay, ground:GroundWitness, radius_m:f32, consumed_budget_m2:f64,
+        domain:&area::ObjectAreaDomain,
+        mut book:impl FnMut(&area::ObjectAreaReceipt)->Result<(),ObjectFrostError>,
+    )->Result<ObjectMarkResult,ObjectFrostError> {
+        self.confirm_reachable_inner(world,scene,frame,ray,ground,radius_m,consumed_budget_m2,
+            Some((domain,&mut book)))
+    }
+
+    #[allow(clippy::too_many_arguments,clippy::type_complexity)]
+    fn confirm_reachable_inner(
+        &mut self, world:&World, scene:&SceneContactQuery<'_, '_>, frame:LocalFrame,
+        ray:AimRay,ground:GroundWitness,radius_m:f32,visual_budget_m2:f64,
+        accounting:Option<(&area::ObjectAreaDomain,&mut dyn FnMut(&area::ObjectAreaReceipt)->Result<(),ObjectFrostError>)>,
+    )->Result<ObjectMarkResult,ObjectFrostError> {
         if !valid_radius(radius_m) || !visual_budget_m2.is_finite() || visual_budget_m2 <= 0. {
             return Err(ObjectFrostError::InvalidMark);
         }
@@ -1514,13 +1565,28 @@ impl GlobalObjectMarks {
             .checked_add(1)
             .filter(|v| *v < u64::MAX)
             .ok_or(ObjectFrostError::MarkLimit)?;
+        let radius = if let Some((domain,book))=accounting {
+            let (center,old)=same.and_then(|i| existing.get(i).copied()).unwrap_or((point,0.));
+            match area::measured_growth(domain,&hit.site,existing,center,old,radius,
+                visual_budget_m2,self.revision,revision)? {
+                None=>return Ok(ObjectMarkResult{outcome,changed:false}),
+                Some((accepted, receipt))=>{
+                    // All index, capacity and revision checks have already passed.
+                    // Mutation below is infallible and cannot call user code.
+                    book(&receipt)?;
+                    accepted
+                }
+            }
+        } else { radius };
         let marks = self.marks.get_mut_or_insert(hit.site.id);
         let index = same.unwrap_or(marks.len());
         let old_radius_m = marks.get(index).map_or(0., |r| r.1);
         if let Some(i) = same {marks.grow(i,radius);}else{marks.push(point,radius);self.count+=1;}
         let actual_point=marks.get(index).expect("committed exact object row").0;
+        // This is a local-authority edit, not an accepted Guest cut.
+        self.accounted_cut=None;
         let base=self.revision;self.revision=revision;
-        if self.paged{
+        {
             self.recent_changes.push_back(PagedObjectChange{revision,row:PagedObjectMark{id:hit.site.id,index:index as u64,point_m:actual_point,radius_m:radius},previous_radius_m:old_radius_m});
             if self.recent_changes.len()>PAGED_OBJECT_RECENT_CHANGES{self.recent_changes.pop_front();}
         }
@@ -1587,6 +1653,17 @@ pub fn restore_object_marks_for_layout(
     .map_err(|e| format!("checkpoint invalid object marks: {e:?}"))
 }
 impl ConfirmedObjectFrostRead for GlobalObjectMarks {
+    fn visit_mark_deltas_since(&self, revision:u64,
+        visit:&mut dyn FnMut(usize, ObjectMarkEntry)) -> Option<u64> {
+        // Journal row indices originated as usize in this actual authority.
+        // Preflight even on narrower targets: no partially delivered ranges.
+        if self.retained_local_changes_since(revision)?.any(|c| usize::try_from(c.row.index).is_err()) { return None; }
+        for c in self.retained_local_changes_since(revision)? {
+            visit(c.row.index as usize, ObjectMarkEntry {id:c.row.id,point_m:c.row.point_m,radius_m:c.row.radius_m});
+        }
+        Some(self.revision)
+    }
+
     fn revision(&self) -> u64 {
         self.revision
     }

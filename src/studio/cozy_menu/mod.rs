@@ -16,6 +16,7 @@ use bevy_lunex::prelude::{Ab, Dimension, UiLayout, UiLayoutRoot, UiSystems};
 use std::collections::BTreeMap;
 use crate::locale::Language;
 use crate::control_settings::ControlSettings;
+pub mod loading;
 pub mod display_contract;
 mod settings_pages;
 pub use settings_pages::SettingsAction;

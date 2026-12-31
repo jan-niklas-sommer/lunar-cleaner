@@ -130,6 +130,50 @@ pub struct HeatPulse {
     pub radius_m: f32,
 }
 
+// Object coverage uses the same fixed-area representation as E248 progress:
+// one square millimetre = 10^-6 m². This is a unit, not a balance parameter.
+const OBJECT_AREA_UNITS_PER_M2: f64 = 1_000_000.;
+/// Implement only for a receipt minted by the canonical host marking path.
+/// No blanket implementation for numeric tuples, snapshots, UI or offers.
+pub(crate) trait MeasuredObjectPayment {
+    fn measured_parts(&self) -> ([u64; 3], u64, u64, u64);
+}
+#[derive(Clone, Copy, Debug)]
+struct ObjectPaidFrontier {
+    key: [u64; 3],
+    ground_total: u64,
+    object_total: u64,
+    revision: u64,
+    paid_units: u64,
+}
+/// Same-cut read model, not input to the wallet or a serialization format.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CombinedArea {
+    pub(crate) ground_paid: u64,
+    pub(crate) ground_total: u64,
+    pub(crate) object_paid: u64,
+    pub(crate) object_total: u64,
+}
+impl CombinedArea {
+    // Constructor bounds the domain; component subtotals cannot exceed it.
+    pub(crate) fn paid_units(self) -> u64 {
+        self.ground_paid + self.object_paid
+    }
+    pub(crate) fn total_units(self) -> u64 {
+        self.ground_total + self.object_total
+    }
+    pub(crate) fn remaining_units(self) -> u64 {
+        self.total_units() - self.paid_units()
+    }
+    pub(crate) fn meets_threshold_ppm(self, target: u32) -> bool {
+        target <= 1_000_000
+            && u128::from(self.paid_units()) * 1_000_000
+                >= u128::from(self.total_units()) * u128::from(target)
+    }
+    pub(crate) fn fraction_ppm(self) -> u32 {
+        (u128::from(self.paid_units()) * 1_000_000 / u128::from(self.total_units())) as u32
+    }
+}
 #[derive(Resource, Debug)]
 pub struct ForestEconomy {
     tools: Vec<ForestTool>,
@@ -143,6 +187,9 @@ pub struct ForestEconomy {
     // None is the original exact f64 ledger. Some stores only the compact
     // rounding remainder beside this same canonical earning area.
     compact_area_correction: Option<f64>,
+    // Optional only for a newly selected object-accounting product. The
+    // original area/correction pair ALWAYS remains the ground-authority mirror.
+    object_paid: Option<ObjectPaidFrontier>,
     // Mutable derived paid-rank effects ONLY. The actual ForestTool terms,
     // pricing, immutable world hash, clock and cooldowns never change.
     research_heat: ResearchHeatFactors,
@@ -333,6 +380,7 @@ impl ForestEconomy {
             spent: 0.0,
             area: 0.0,
             compact_area_correction:None,
+            object_paid:None,
             research_heat:ResearchHeatFactors::default(),
             clock_s: 0.0,
             next_ready: vec![0.0; count],
@@ -354,7 +402,7 @@ impl ForestEconomy {
     pub fn balance(&self) -> f64 {
         // Area is the single earning ledger. Recompute from it rather than
         // summing potentially differently rounded per-frame monetary amounts.
-        (self.startgeld + self.area * self.money_per_m2 - self.spent).max(0.0)
+        (self.startgeld + self.earning_area_m2() * self.money_per_m2 - self.spent).max(0.0)
     }
     /// The fleet caller checks ownership, station access and tariff. Debit
     /// the same spend ledger used by hand tools. No income or tool cooldown
@@ -378,8 +426,188 @@ impl ForestEconomy {
         self.spent = spent;
         Ok(())
     }
+    /// Physical ground receipt frontier. Existing ground story/checkpoint and
+    /// compact replica arithmetic must never be fed the combined area here.
     pub fn area(&self) -> f64 {
         self.area
+    }
+    /// Earning surface of the single existing wallet. No per-event currency
+    /// summation and no separate balance for object frost.
+    pub(crate) fn earning_area_m2(&self) -> f64 {
+        self.earning_area_for_ground(self.area)
+    }
+    fn earning_area_for_ground(&self, ground: f64) -> f64 {
+        match self.object_paid {
+            None => ground, // historical exact float, no added arithmetic
+            Some(f) => ground + (f.paid_units as f64 / OBJECT_AREA_UNITS_PER_M2),
+        }
+    }
+    pub(crate) fn compact_area_matches_physical(&self, bits: (u64, u64), measured: f64) -> bool {
+        !self.sandbox
+            && CompactPaidArea::from_bits(bits).is_ok_and(|state| state.matches_physical(measured))
+    }
+    pub(crate) fn has_object_area_profile(&self) -> bool {
+        self.object_paid.is_some()
+    }
+
+    // Only the typed product adapter in global_object_area_economy calls
+    // these seams. Never call with input, decoder/UI data, or visual marks.
+    pub(crate) fn begin_object_area_profile(
+        &mut self,
+        key: [u64; 3],
+        ground_total: u64,
+        object_total: u64,
+    ) -> Result<(), &'static str> {
+        if self.sandbox
+            || self.has_object_area_profile()
+            || self.compact_paid_area_bits() != Some((0, 0))
+            || self.area != 0.
+            || self.selected != 0
+            || self.clock_s != 0.
+            || self.continuous_carry_s != 0.
+            || self.owned.first() != Some(&true)
+            || self.owned.iter().skip(1).any(|&v| v)
+            || self
+                .tools
+                .first()
+                .is_none_or(|t| t.price.to_bits() != self.spent.to_bits())
+        {
+            return Err("object economy requires the pristine selected compact host wallet");
+        }
+        let total = ground_total
+            .checked_add(object_total)
+            .ok_or("combined area out of range")?;
+        // Every integer square-millimetre unit must remain representable at the
+        // currency boundary. Never round a huge world into false completion.
+        if key[0] == 0
+            || key[1] == 0
+            || key[2] == 0
+            || ground_total == 0
+            || total > (1u64 << 53)
+            || !(self.startgeld + (total as f64 / OBJECT_AREA_UNITS_PER_M2) * self.money_per_m2)
+                .is_finite()
+        {
+            return Err("invalid or unrepresentable bound object domain");
+        }
+        self.object_paid = Some(ObjectPaidFrontier {
+            key,
+            ground_total,
+            object_total,
+            revision: 0,
+            paid_units: 0,
+        });
+        Ok(())
+    }
+    pub(crate) fn book_measured_object(
+        &mut self,
+        receipt: &impl MeasuredObjectPayment,
+    ) -> Result<(), &'static str> {
+        let (key, before, after, delta) = receipt.measured_parts();
+        self.commit_object_area_receipt(key, before, after, delta)
+    }
+    fn commit_object_area_receipt(
+        &mut self,
+        key: [u64; 3],
+        before: u64,
+        after: u64,
+        new_units: u64,
+    ) -> Result<(), &'static str> {
+        let current = self.object_paid.ok_or("no selected object economy")?;
+        if current.key != key || current.revision != before || before.checked_add(1) != Some(after)
+        {
+            return Err("foreign, stale or nonconsecutive object receipt");
+        }
+        let next = current
+            .paid_units
+            .checked_add(new_units)
+            .filter(|v| *v <= current.object_total)
+            .ok_or("object receipt exceeds eligible domain")?;
+        if !(self.startgeld
+            + (self.area + next as f64 / OBJECT_AREA_UNITS_PER_M2) * self.money_per_m2)
+            .is_finite()
+        {
+            return Err("object income is not representable");
+        }
+        self.object_paid = Some(ObjectPaidFrontier {
+            revision: after,
+            paid_units: next,
+            ..current
+        });
+        Ok(())
+    }
+    pub(crate) fn object_frontier(&self, key: [u64; 3]) -> Option<(u64, u64, u64, u64)> {
+        let f = self.object_paid?;
+        (f.key == key).then_some((f.revision, f.paid_units, f.object_total, f.ground_total))
+    }
+
+    /// The caller has physically reconciled the exact cold domain, ground
+    /// mask, compact receipt corrections and sparse object marks with one
+    /// versioned envelope. Validate tool debits against *both* income
+    /// sources in a detached wallet; do not replay heat, money or purchases.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn detached_combined_tools(
+        &self,
+        key: [u64; 3],
+        ground_total: u64,
+        object_total: u64,
+        ground_bits: (u64, u64),
+        rev: u64,
+        object_paid: u64,
+        tool_spent: f64,
+        owned: &[usize],
+        selected: usize,
+    ) -> Result<Self, String> {
+        let mut detached = self.detached_tools(
+            0.,
+            self.tools.first().ok_or("missing breath")?.price,
+            &[0],
+            0,
+        )?;
+        if self.sandbox {
+            return Err("no object accounting in sandbox".into());
+        }
+        detached.enable_compact_paid_area()?;
+        detached.begin_object_area_profile(key, ground_total, object_total)?;
+        let ground = CompactPaidArea::from_bits(ground_bits)?;
+        if object_paid > object_total || (rev == 0 && object_paid != 0) {
+            return Err("invalid restored object frontier".into());
+        }
+        let combined = ground.value() + object_paid as f64 / OBJECT_AREA_UNITS_PER_M2;
+        // detached_tools reuses the actual historical purchase/terms validator
+        // using the whole confirmed income. Split only the measured sources
+        // back out before this value is returned to any caller.
+        let mut actual = self.detached_tools(combined, tool_spent, owned, selected)?;
+        actual.area = ground.value();
+        actual.compact_area_correction = Some(ground.correction());
+        actual.object_paid = Some(ObjectPaidFrontier {
+            key,
+            ground_total,
+            object_total,
+            revision: rev,
+            paid_units: object_paid,
+        });
+        Ok(actual)
+    }
+
+    pub(crate) fn combined_area(
+        &self,
+        key: [u64; 3],
+        ground_paid_units: u64,
+        ground_total_units: u64,
+    ) -> Option<CombinedArea> {
+        let f = self.object_paid?;
+        if f.key != key
+            || f.ground_total != ground_total_units
+            || ground_paid_units > f.ground_total
+        {
+            return None;
+        }
+        Some(CombinedArea {
+            ground_paid: ground_paid_units,
+            ground_total: f.ground_total,
+            object_paid: f.paid_units,
+            object_total: f.object_total,
+        })
     }
     /// Explicit new Normal compact selection, before any authority work.
     /// No switch of an already progressed/direct save; that requires the
@@ -418,7 +646,7 @@ impl ForestEconomy {
     }
     fn install_compact_area(&mut self,area:CompactPaidArea)->Result<(),String>{
         if self.compact_area_correction.is_none()||area.value()<self.area
-            ||!(self.startgeld+area.value()*self.money_per_m2).is_finite(){
+            ||!(self.startgeld+self.earning_area_for_ground(area.value())*self.money_per_m2).is_finite(){
             return Err("invalid actual compact wallet area".into());
         }
         self.area=area.value();self.compact_area_correction=Some(area.correction());
@@ -486,7 +714,7 @@ impl ForestEconomy {
         owned_indices: &[usize],
         selected_index: usize,
     ) -> Result<(), String> {
-        if self.compact_area_correction.is_some(){
+        if self.compact_area_correction.is_some() || self.has_object_area_profile(){
             return Err("legacy wallet restore cannot reset compact rounding frontier".into());
         }
         if !paid_area_m2.is_finite() || paid_area_m2 < 0. || !spent.is_finite() || spent < 0. {
@@ -530,7 +758,7 @@ impl ForestEconomy {
         owned_indices: &[usize],
         selected_index: usize,
     ) -> Result<Self, String> {
-        if self.compact_area_correction.is_some(){
+        if self.compact_area_correction.is_some() || self.has_object_area_profile(){
             return Err("compact wallet requires explicit detached compact restore".into());
         }
         self.detached_tools(paid_area_m2,tool_spent,owned_indices,selected_index)
@@ -542,7 +770,7 @@ impl ForestEconomy {
     pub(crate) fn detached_compact_tool_restore(
         &self,paid_area_bits:(u64,u64),tool_spent:f64,owned_indices:&[usize],selected_index:usize,
     )->Result<Self,String>{
-        if self.sandbox{return Err("compact wallet requires Normal authority".into());}
+        if self.sandbox || self.has_object_area_profile(){return Err("compact-only restore requires a ground-only Normal authority".into());}
         let paid=CompactPaidArea::from_bits(paid_area_bits)?;
         let mut detached=self.detached_tools(paid.value(),tool_spent,owned_indices,selected_index)?;
         detached.compact_area_correction=Some(paid.correction());
@@ -562,6 +790,7 @@ impl ForestEconomy {
             spent: 0.0,
             area: 0.0,
             compact_area_correction:None,
+            object_paid:None,
             research_heat:self.research_heat,
             clock_s: 0.0,
             next_ready: vec![0.0; count],
@@ -887,6 +1116,129 @@ plasma={flaeche_m2=3.0, tempo_m_pro_s=1.0}
             .sum()
     }
 
+    #[test]
+    fn object_area_shares_wallet_without_stealing_ground_frontier() {
+        let mut wallet = new(false);
+        let k = [21, 7, 3];
+        assert!(
+            wallet
+                .begin_object_area_profile(k, 2_000_000, 1_000_000)
+                .is_err()
+        );
+        wallet.enable_compact_paid_area().unwrap();
+        wallet
+            .begin_object_area_profile(k, 2_000_000, 1_000_000)
+            .unwrap();
+        wallet.record_area(1.0);
+        let ground = wallet.compact_paid_area_bits();
+        wallet.commit_object_area_receipt(k, 0, 1, 125_000).unwrap();
+        assert_eq!(wallet.compact_paid_area_bits(), ground);
+        assert_eq!(wallet.area(), 1.);
+        near(wallet.balance(), 1.125);
+        for rejected in [
+            ([22, 7, 3], 1, 2, 10),
+            (k, 0, 1, 125_000),
+            (k, 1, 3, 1),
+            (k, 1, 2, 1_000_000),
+        ] {
+            assert!(
+                wallet
+                    .commit_object_area_receipt(rejected.0, rejected.1, rejected.2, rejected.3)
+                    .is_err()
+            );
+        }
+        near(wallet.balance(), 1.125);
+        assert!(wallet.combined_area(k, 1_000_000, 3_000_000).is_none());
+        let tally = wallet.combined_area(k, 1_000_000, 2_000_000).unwrap();
+        assert_eq!(
+            (tally.remaining_units(), tally.fraction_ppm()),
+            (1_875_000, 375_000)
+        );
+        wallet.commit_object_area_receipt(k, 1, 2, 0).unwrap();
+        wallet.commit_object_area_receipt(k, 2, 3, 875_000).unwrap();
+        near(wallet.balance(), 2.);
+        wallet.record_area(1.);
+        near(wallet.balance(), 3.);
+        let tally = wallet.combined_area(k, 2_000_000, 2_000_000).unwrap();
+        assert_eq!(
+            (tally.remaining_units(), tally.fraction_ppm()),
+            (0, 1_000_000)
+        );
+        assert!(
+            wallet
+                .detached_compact_tool_restore((0, 0), 0.01, &[0], 0)
+                .is_err()
+        );
+    }
+    #[test]
+    fn object_progress_cannot_complete_by_finishing_ground_alone() {
+        let mut wallet = new(false);
+        let key = [21, 7, 3];
+        wallet.enable_compact_paid_area().unwrap();
+        wallet
+            .begin_object_area_profile(key, 97_999_999, 2_000_001)
+            .unwrap();
+        let before = wallet.combined_area(key, 97_999_999, 97_999_999).unwrap();
+        assert!(!before.meets_threshold_ppm(980_000));
+        wallet.commit_object_area_receipt(key, 0, 1, 1).unwrap();
+        let now = wallet.combined_area(key, 97_999_999, 97_999_999).unwrap();
+        assert!(now.meets_threshold_ppm(980_000));
+        assert!(!now.meets_threshold_ppm(1_000_000));
+        wallet
+            .commit_object_area_receipt(key, 1, 2, 2_000_000)
+            .unwrap();
+        let done = wallet.combined_area(key, 97_999_999, 97_999_999).unwrap();
+        assert!(done.meets_threshold_ppm(1_000_000));
+        assert_eq!(done.remaining_units(), 0);
+    }
+    #[test]
+    fn object_only_purchase_survives_detached_restore_without_repaying() {
+        let key = [9, 2, 3];
+        let mut wallet = new(false);
+        wallet.enable_compact_paid_area().unwrap();
+        wallet
+            .begin_object_area_profile(key, 2_000_000, 1_000_000)
+            .unwrap();
+        wallet
+            .commit_object_area_receipt(key, 0, 1, 400_000)
+            .unwrap();
+        wallet.purchase(1).unwrap();
+        let tool_spent = wallet.persistence_terms().2;
+        let bits = wallet.compact_paid_area_bits().unwrap();
+        let restored = new(false)
+            .detached_combined_tools(
+                key,
+                2_000_000,
+                1_000_000,
+                bits,
+                1,
+                400_000,
+                tool_spent,
+                &[0, 1],
+                1,
+            )
+            .unwrap();
+        assert_eq!(restored.compact_paid_area_bits(), Some(bits));
+        assert_eq!(restored.area().to_bits(), 0);
+        assert!(restored.is_owned(1));
+        assert_eq!(wallet.balance().to_bits(), restored.balance().to_bits());
+        assert_eq!(wallet.object_frontier(key), restored.object_frontier(key));
+        assert!(
+            new(false)
+                .detached_combined_tools(
+                    key,
+                    2_000_000,
+                    1_000_000,
+                    bits,
+                    1,
+                    10_000,
+                    tool_spent,
+                    &[0, 1],
+                    1
+                )
+                .is_err()
+        );
+    }
     #[test]
     fn breath_reference_first_impulse_and_cooldown() {
         let mut e = new(false);

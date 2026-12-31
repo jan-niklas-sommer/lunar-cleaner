@@ -31,6 +31,22 @@ use std::{
 };
 mod geometry;
 use geometry::{Family, Skin};
+impl super::GlobalBuildingFrostDeform {
+    /// Exact detached outer transparent cabin coat surface, keyed to real
+    /// original GLB geometry and the selected validated ice settings.
+    /// Additional authored roof deposits/trim and overlap rules must still
+    /// be proved before the complete placement is registered as Cold.
+    pub fn bake_original_cabin_shell(
+        source:&crate::global_object_frost::area::assets::OriginalAssetSource<'_>,
+        model:&str, cfg:IceSettings,
+    )->Result<crate::global_object_frost::area::CanonicalFrostSurface,crate::global_object_frost::ObjectFrostError>{
+        use crate::global_object_frost::{ObjectFrostError,area::{CanonicalFrostSurface,SurfaceFamily}};
+        let rows=source.cabin_rows(model)?;
+        let faces=geometry::original_cabin_rest_skin(model,cfg,rows.iter()).ok_or(ObjectFrostError::MissingContactGeometry)?;
+        CanonicalFrostSurface::from_validated_frost_skin(SurfaceFamily::Building,faces)
+    }
+}
+
 #[cfg(test)]
 mod clearance_tests;
 

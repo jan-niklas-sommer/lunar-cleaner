@@ -164,6 +164,26 @@ impl Builder {
     }
 }
 
+/// E342 detached export uses *the actual production shell Builder*. The
+/// lift, weld, fold limiter and rest positions are identical to the native
+/// shell. Boundary closure skirts are presentation-only sidewalls and do not
+/// get counted as another layer of the same exposed frost.
+pub(super) fn original_cabin_rest_skin<'a>(model:&str, cfg:IceSettings,
+    rows:impl IntoIterator<Item=(&'a str,&'a str,[Vec3;3])>)->Option<Vec<[Vec3;3]>>{
+    cfg.validate().ok()?;
+    let filter=Exterior::for_model(model)?;
+    let mut b=Builder::default();
+    for (mesh,material,tri) in rows{
+        if mesh!="Root"||!filter.accepts_material(material){continue;}
+        if tri.iter().any(|p|!p.is_finite()){return None;}
+        filter.emit(material,tri,|piece|b.push(piece));
+        if b.points.len()>MAX_OBJECT_VERTEX_SAMPLES||b.tris.len()>262_144{return None;}
+    }
+    let outer=b.tris.len();
+    let skin=b.finish(cfg.haus_m)?;
+    Some(skin.tris.get(..outer)?.iter().map(|tri|tri.map(|i|skin.vertices[i as usize].rest())).collect())
+}
+
 impl Skin {
     /// Evaluate every corner of the three independent 0..1 lift weights.
     /// The signed projected area is multi-affine, hence no intermediate

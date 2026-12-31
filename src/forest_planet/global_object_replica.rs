@@ -621,6 +621,10 @@ impl ConfirmedObjectFrostRead for GuestObjectReplica {
             generation: self.generation,
         })
     }
+    fn visit_mark_deltas_since(&self, revision:u64,
+        visit:&mut dyn FnMut(usize,ObjectMarkEntry)) -> Option<u64> {
+        if self.ready() {self.marks.as_ref()?.visit_mark_deltas_since(revision,visit)} else {None}
+    }
     fn visit_wet_changes_since(
         &self, revision: u64, visit: &mut dyn FnMut(&ObjectWetChange),
     ) -> Option<u64> {

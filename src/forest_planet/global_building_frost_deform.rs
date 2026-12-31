@@ -139,10 +139,12 @@ struct Source {
     /// these immutable fields only, never a previously deformed position.
     vertices: Vec<Vertex>,
     tris: Vec<[u32; 3]>,
+    // Lazily rebuilt only after topology changes, never for undeformed meshes.
+    rest_face_normals: Vec<Vec3>,
     support: Option<Support>,
     authored_fallback_vertices: usize,
     paired_vertices: usize,
-    last_marks: Vec<ObjectMarkEntry>,
+    applied_version: Option<ObjectPresentationStamp>,
     animating: bool,
     hidden_by_us: bool,
 }
@@ -153,6 +155,7 @@ pub struct GlobalBuildingFrostDeform {
     ignored: BTreeSet<Entity>,
     mark_revision: Option<ObjectPresentationStamp>,
     mark_cache: BTreeMap<DecorId, Vec<ObjectMarkEntry>>,
+    versions: crate::global_object_frost::presentation_cache::Versions,
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct BuildingDeformStats {
@@ -403,10 +406,11 @@ fn prepare(
         plane_to_mesh,
         vertices,
         tris,
+        rest_face_normals: Vec::new(),
         support: None,
         authored_fallback_vertices: 0,
         paired_vertices: 0,
-        last_marks: Vec::new(),
+        applied_version: None,
         animating: false,
         hidden_by_us: false,
     })
@@ -568,11 +572,57 @@ fn edge_key(a: Vec3, b: Vec3) -> Edge {
     let b = point_key(b);
     if a <= b { (a, b) } else { (b, a) }
 }
-fn overlaps(v: [Vec3; 3], m: &ObjectMarkEntry) -> bool {
-    let lo = v[0].min(v[1]).min(v[2]);
-    let hi = v[0].max(v[1]).max(v[2]);
-    let r = Vec3::new(m.radius_m, m.radius_m.min(0.42), m.radius_m);
-    (lo.cmple(m.point_m + r) & hi.cmpge(m.point_m - r)).all()
+// Cached per dirty object for this update, shared by its roof, wall, and trim
+// meshes. Bounds are the exact inclusive boxes used by the original predicate;
+// node pruning changes candidate traversal, never which triangles are refined.
+#[derive(Clone, Copy)]
+struct MarkBox { lo: Vec3, hi: Vec3 }
+impl MarkBox {
+    fn from_mark(m: &ObjectMarkEntry) -> Self {
+        let r = Vec3::new(m.radius_m, m.radius_m.min(0.42), m.radius_m);
+        Self { lo:m.point_m-r, hi:m.point_m+r }
+    }
+    fn touches(self, other: Self) -> bool {
+        (self.lo.cmple(other.hi) & self.hi.cmpge(other.lo)).all()
+    }
+    fn from_tri(v: [Vec3;3]) -> Self {
+        Self { lo:v[0].min(v[1]).min(v[2]), hi:v[0].max(v[1]).max(v[2]) }
+    }
+    fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi)} }
+}
+struct MarkNode { bounds: MarkBox, start:usize, end:usize, children:Option<(usize,usize)> }
+struct MarkTree { boxes:Vec<MarkBox>, nodes:Vec<MarkNode> }
+impl MarkTree {
+    fn new(rows:&[ObjectMarkEntry]) -> Self {
+        let mut tree=Self{boxes:rows.iter().map(MarkBox::from_mark).collect(),nodes:Vec::new()};
+        if !rows.is_empty(){tree.build(0,rows.len());}
+        tree
+    }
+    fn build(&mut self,start:usize,end:usize)->usize {
+        let bounds=self.boxes[start+1..end].iter().copied().fold(self.boxes[start],MarkBox::join);
+        let id=self.nodes.len();
+        self.nodes.push(MarkNode{bounds,start,end,children:None});
+        if end-start>8 {
+            let span=bounds.hi-bounds.lo;
+            let axis=if span.x>=span.y&&span.x>=span.z {0} else if span.y>=span.z {1} else {2};
+            let mid=(end-start)/2;
+            self.boxes[start..end].select_nth_unstable_by(mid,|a,b|
+                (a.lo[axis]+a.hi[axis]).total_cmp(&(b.lo[axis]+b.hi[axis])));
+            let left=self.build(start,start+mid);
+            let right=self.build(start+mid,end);
+            self.nodes[id].children=Some((left,right));
+        }
+        id
+    }
+    fn touches(&self,v:[Vec3;3])->bool {
+        !self.nodes.is_empty() && self.query(0,MarkBox::from_tri(v))
+    }
+    fn query(&self,id:usize,tri:MarkBox)->bool {
+        let n=&self.nodes[id];
+        if !n.bounds.touches(tri){return false;}
+        if let Some((a,b))=n.children{return self.query(a,tri)||self.query(b,tri);}
+        self.boxes[n.start..n.end].iter().any(|b|b.touches(tri))
+    }
 }
 fn push_split(out: &mut Vec<[u32; 3]>, t: [u32; 3], mid: [Option<u32>; 3]) {
     match mid.iter().filter(|m| m.is_some()).count() {
@@ -600,16 +650,13 @@ fn push_split(out: &mut Vec<[u32; 3]>, t: [u32; 3], mid: [Option<u32>; 3]) {
 // Local adaptive midpoint split. Split *shared geometric edges* on both
 // incident triangles, including duplicated authored UV seams. No hanging
 // T-junctions or random alpha holes; untouched triangles remain identical.
-fn refine(s: &mut Source, marks: &[ObjectMarkEntry]) -> usize {
+fn refine(s: &mut Source, marks: &MarkTree) -> usize {
     let before = s.vertices.len();
     for _ in 0..7 {
         let mut edges = BTreeSet::new();
         for tri in &s.tris {
             let v = tri.map(|i| s.vertices[i as usize]);
-            if !marks
-                .iter()
-                .any(|m| overlaps(v.map(|v| v.site.object_point_m), m))
-            {
+            if !marks.touches(v.map(|v|v.site.object_point_m)) {
                 continue;
             }
             for k in 0..3 {
@@ -698,96 +745,68 @@ fn projected(s: &Source, v: &Vertex) -> Vec3 {
     p.y = h + (p.y - h) * v.shown;
     s.plane_to_mesh.transform_point3(p)
 }
-fn mesh_aabb(mesh: &Mesh) -> Option<Aabb> {
-    let p = positions(mesh)?;
-    if p.is_empty() {
-        return None;
+/// Update only the per-instance mesh; keep its allocations (and unchanged UVs)
+/// across interpolation frames. Hit-map and visibility are published from these
+/// exact resulting buffers. No approximate collision or alternate topology.
+fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
+    fn vec3(v:Option<VertexAttributeValues>)->Vec<[f32;3]> {
+        match v {Some(VertexAttributeValues::Float32x3(v))=>v,_=>Vec::new()}
     }
-    let mut lo = Vec3::splat(f32::INFINITY);
-    let mut hi = Vec3::splat(f32::NEG_INFINITY);
-    for &p in p {
-        let p = Vec3::from_array(p);
-        lo = lo.min(p);
-        hi = hi.max(p);
+    let mut pos=vec3(mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION));
+    let mut normals=vec3(mesh.remove_attribute(Mesh::ATTRIBUTE_NORMAL));
+    let mut tangents=match mesh.remove_attribute(Mesh::ATTRIBUTE_TANGENT) {
+        Some(VertexAttributeValues::Float32x4(v))=>v,_=>Vec::new(),
+    };
+    let mut idx=match mesh.remove_indices() {Some(Indices::U32(v))=>v,_=>Vec::new()};
+    pos.clear(); pos.reserve(s.vertices.len());
+    normals.clear(); normals.resize(s.vertices.len(),[0.;3]);
+    tangents.clear(); tangents.reserve(s.vertices.len());
+    idx.clear(); idx.reserve(s.tris.len()*3);
+    let mut lo=Vec3::splat(f32::INFINITY);
+    let mut hi=Vec3::splat(f32::NEG_INFINITY);
+    for v in &s.vertices {
+        let p=projected(s,v);
+        lo=lo.min(p); hi=hi.max(p);
+        pos.push(p.to_array());
     }
-    Some(Aabb::from_min_max(
-        lo - Vec3::splat(1e-5),
-        hi + Vec3::splat(1e-5),
-    ))
-}
-fn mesh_for(s: &Source) -> (Mesh, usize) {
-    let pos = s
-        .vertices
-        .iter()
-        .map(|v| projected(s, v))
-        .collect::<Vec<_>>();
-    let mut ns = vec![Vec3::ZERO; s.vertices.len()];
-    let mut idx = Vec::with_capacity(s.tris.len() * 3);
-    let mut removed = 0;
-    for &tri in &s.tris {
-        let [a, b, c] = tri.map(|i| i as usize);
-        // Only fully collapsed faces disappear; remaining faces are opaque,
-        // with no per-fragment transparency/alpha dither or random holes.
-        if [a, b, c].iter().all(|&i| s.vertices[i].shown <= CLEAR) {
-            removed += 1;
-            continue;
-        }
-        let old = (s.vertices[b].p - s.vertices[a].p)
-            .cross(s.vertices[c].p - s.vertices[a].p)
-            .normalize_or_zero();
-        let new = (pos[b] - pos[a]).cross(pos[c] - pos[a]).normalize_or_zero();
-        let q = if old.length_squared() > 0.5 && new.length_squared() > 0.5 {
-            Quat::from_rotation_arc(old, new)
-        } else {
-            Quat::IDENTITY
-        };
-        for i in [a, b, c] {
-            ns[i] += q * s.vertices[i].n;
+    // Topology only grows via conforming splits. Original positions never move.
+    if s.rest_face_normals.len()!=s.tris.len() {
+        s.rest_face_normals.clear();
+        let vertices=&s.vertices;
+        s.rest_face_normals.extend(s.tris.iter().map(|tri|{
+            let [a,b,c]=tri.map(|i|vertices[i as usize].p);
+            (b-a).cross(c-a).normalize_or_zero()
+        }));
+    }
+    let mut removed=0;
+    for (&tri,&old) in s.tris.iter().zip(&s.rest_face_normals) {
+        let [a,b,c]=tri.map(|i|i as usize);
+        if [a,b,c].iter().all(|&i|s.vertices[i].shown<=CLEAR){removed+=1;continue;}
+        let [pa,pb,pc]=[a,b,c].map(|i|Vec3::from_array(pos[i]));
+        let new=(pb-pa).cross(pc-pa).normalize_or_zero();
+        let q=if old.length_squared()>0.5&&new.length_squared()>0.5{Quat::from_rotation_arc(old,new)}else{Quat::IDENTITY};
+        for i in [a,b,c] {
+            normals[i]=(Vec3::from_array(normals[i])+q*s.vertices[i].n).to_array();
         }
         idx.extend(tri);
     }
-    let normals = ns
-        .iter()
-        .zip(&s.vertices)
-        .map(|(n, v)| n.try_normalize().unwrap_or(v.n))
-        .collect::<Vec<_>>();
-    let tangents = normals
-        .iter()
-        .zip(&s.vertices)
-        .map(|(&n, v)| {
-            let q = if n.length_squared() > 0.5 && v.n.length_squared() > 0.5 {
-                Quat::from_rotation_arc(v.n.normalize(), n.normalize())
-            } else {
-                Quat::IDENTITY
-            };
-            (q * v.tangent.truncate())
-                .normalize_or_zero()
-                .extend(v.tangent.w)
-                .to_array()
-        })
-        .collect::<Vec<_>>();
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(),
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_NORMAL,
-        normals.iter().map(|n| n.to_array()).collect::<Vec<_>>(),
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_UV_0,
-        s.vertices
-            .iter()
-            .map(|v| v.uv.to_array())
-            .collect::<Vec<_>>(),
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
+    for (out,v) in normals.iter_mut().zip(&s.vertices) {
+        let n=Vec3::from_array(*out).try_normalize().unwrap_or(v.n);
+        *out=n.to_array();
+        let q=if n.length_squared()>0.5&&v.n.length_squared()>0.5{Quat::from_rotation_arc(v.n.normalize(),n.normalize())}else{Quat::IDENTITY};
+        tangents.push((q*v.tangent.truncate()).normalize_or_zero().extend(v.tangent.w).to_array());
+    }
+    let bounds=(!pos.is_empty()).then(||Aabb::from_min_max(lo-Vec3::splat(1e-5),hi+Vec3::splat(1e-5)));
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION,pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL,normals);
+    // Refine only appends vertices. Immutable original UVs are untouched
+    // between topology changes; a new source always gets a new owned handle.
+    if !matches!(mesh.attribute(Mesh::ATTRIBUTE_UV_0),Some(VertexAttributeValues::Float32x2(uv)) if uv.len()==s.vertices.len()) {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0,s.vertices.iter().map(|v|v.uv.to_array()).collect::<Vec<_>>());
+    }
+    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT,tangents);
     mesh.insert_indices(Indices::U32(idx));
-    (mesh, removed)
+    (removed,bounds)
 }
 fn current(w: &World, d: &GlobalDecorRuntime, e: Entity, s: &Source) -> bool {
     w.get::<Mesh3d>(e)
@@ -845,8 +864,8 @@ fn drip_indices(mesh:&Mesh,at:usize)->Option<[usize;3]>{
     }
 }
 fn drip_source_ready(w:&World,d:&GlobalDecorRuntime,s:&Source,e:Entity,base:Entity,
-    frame:LocalFrame,entries:&[ObjectMarkEntry])->Option<DecorBodyPose>{
-    if s.kind!=Kind::Roof||!s.label.contains("Dach")||s.fresh||s.animating||s.last_marks.as_slice()!=entries
+    frame:LocalFrame,version:ObjectPresentationStamp)->Option<DecorBodyPose>{
+    if s.kind!=Kind::Roof||!s.label.contains("Dach")||s.fresh||s.animating||s.applied_version!=Some(version)
         ||!current(w,d,e,s)||s.support.as_ref()?.base!=base{return None;}
     let p=d.presence(s.id)?;
     if p.active_main!=Some(base)||p.active_frost!=Some(s.scene)||p.root!=s.root
@@ -951,7 +970,7 @@ impl GlobalBuildingFrostDeform {
         let p=d.presence(change.id)?;
         let frost=p.active_frost?;
         if p.active_main!=Some(base){return None;}
-        let entries=self.mark_cache.get(&change.id)?;
+        let version=*self.versions.get(&change.id)?;
         let mut todo=vec![frost];let mut visited=BTreeSet::new();let mut proofs=0usize;
         while let Some(e)=todo.pop(){
             if !visited.insert(e)||visited.len()>256{return None;}
@@ -960,7 +979,7 @@ impl GlobalBuildingFrostDeform {
                 todo.extend(children.iter());
             }
             let Some(s)=self.sources.get(&e)else{continue;};
-            let Some(pose)=drip_source_ready(w,d,s,e,base,frame,entries)else{continue;};
+            let Some(pose)=drip_source_ready(w,d,s,e,base,frame,version)else{continue;};
             let support=s.support.as_ref()?;
             for (ti,&tri) in s.tris.iter().enumerate(){
                 *budget=budget.checked_sub(1)?;
@@ -1008,8 +1027,8 @@ impl GlobalBuildingFrostDeform {
         let s=self.sources.get(&proof.source)?;
         if s.id!=change.id||s.root!=proof.root||s.scene!=proof.frost
             ||s.tris.get(proof.tri_index)!=Some(&proof.triangle){return None;}
-        let entries=self.mark_cache.get(&change.id)?;
-        let pose=drip_source_ready(w,d,s,proof.source,proof.base,frame,entries)?;
+        let version=*self.versions.get(&change.id)?;
+        let pose=drip_source_ready(w,d,s,proof.source,proof.base,frame,version)?;
         if pose.scale!=proof.scale{return None;}
         let verts=drip_removed(w,s,proof.triangle)?;
         let (receiver,base_tri)=drip_support(w,s,pose,frame,proof.support_index)?;
@@ -1035,14 +1054,14 @@ impl GlobalBuildingFrostDeform {
             || !visible_node(world,frost) || !visible_node(world,p.root) {
             return false;
         }
-        let Some(entries) = self.mark_cache.get(&id) else { return false; };
+        let Some(&version) = self.versions.get(&id) else { return false; };
         let mut found = [false;4];
         for (&entity,source) in &self.sources {
             if source.id != id || source.root != p.root || source.scene != frost { continue; }
             let Some(i) = cosmetics::chimney_index(&source.label) else { continue; };
             if found[i] || source.kind != Kind::Roof || !current(world,decor,entity,source)
                 || source.fresh || source.animating || source.support.is_none()
-                || source.last_marks.as_slice() != entries.as_slice()
+                || source.applied_version != Some(version)
                 || source.owned.is_none() || !source.hidden_by_us
                 || world.get::<Visibility>(entity) != Some(&Visibility::Hidden)
                 || world.get::<SceneContactTag>(entity) != Some(&SceneContactTag::Ignore)
@@ -1088,6 +1107,7 @@ impl GlobalBuildingFrostDeform {
         self.ignored.clear();
         self.mark_revision = None;
         self.mark_cache.clear();
+        self.versions.clear();
     }
     fn release(w: &mut World, e: Entity, s: Source) {
         if let Some(owned) = s.owned {
@@ -1148,15 +1168,14 @@ impl GlobalBuildingFrostDeform {
             return out;
         }
         if self.mark_revision != Some(stamp) {
-            let mut cache: BTreeMap<DecorId, Vec<ObjectMarkEntry>> = BTreeMap::new();
-            if !marks.visit_marks(&mut |m| cache.entry(m.id).or_default().push(m))
-                || marks.presentation_stamp() != Some(stamp)
-            {
+            if !crate::global_object_frost::presentation_cache::update_rows(
+                marks, self.mark_revision, stamp, &mut self.mark_cache, &mut self.versions,
+                |_|true, |m|m,
+            ) {
                 self.clear(w);
                 revoke_building_frost_contacts(w);
                 return out;
             }
-            self.mark_cache = cache;
             self.mark_revision = Some(stamp);
         }
         out.authority_available = true;
@@ -1208,9 +1227,10 @@ impl GlobalBuildingFrostDeform {
             }
         }
         let mut frame_work = 0;
+        let mut trees = BTreeMap::<DecorId,MarkTree>::new();
         for (&e, s) in &mut self.sources {
-            let entries = self.mark_cache.get(&s.id).map_or(&[][..], Vec::as_slice);
-            let dirty = s.last_marks.as_slice() != entries;
+            let version = self.versions.get(&s.id).copied();
+            let dirty = s.applied_version != version;
             if !dirty && !s.animating {
                 s.fresh = false;
                 continue;
@@ -1223,12 +1243,12 @@ impl GlobalBuildingFrostDeform {
                 // Any current object mark only applies if it intersects the
                 // actual source geometry. For a wide triangle, retain local
                 // interior detail via conforming shared-edge subdivision.
-                let intersects = s.tris.iter().any(|t| {
-                    entries
-                        .iter()
-                        .any(|m| overlaps(t.map(|i| s.vertices[i as usize].site.object_point_m), m))
-                });
-                if s.kind != Kind::Icicle && intersects {
+                let tree = if s.kind==Kind::Icicle {None} else {Some(
+                    trees.entry(s.id).or_insert_with(||MarkTree::new(
+                        self.mark_cache.get(&s.id).map_or(&[][..], Vec::as_slice)))
+                )};
+                if let Some(tree)=tree.filter(|tree|s.tris.iter().any(|t|
+                    tree.touches(t.map(|i|s.vertices[i as usize].site.object_point_m)))) {
                     if s.kind == Kind::Roof && s.support.is_none() {
                         match build_support(w, d, e, s) {
                             Ok(support) => {
@@ -1248,7 +1268,7 @@ impl GlobalBuildingFrostDeform {
                     if total + MAX_VERTICES <= MAX_TOTAL_VERTICES
                         && frame_work + MAX_VERTICES <= MAX_FRAME_VERTICES
                     {
-                        let added = refine(s, entries);
+                        let added = refine(s, tree);
                         out.refined_vertices += added;
                         total += added;
                     } else {
@@ -1268,7 +1288,7 @@ impl GlobalBuildingFrostDeform {
                     s.animating = changed;
                 }
                 s.fresh = false;
-                s.last_marks = entries.to_vec();
+                s.applied_version = version;
             }
             if !s.animating {
                 continue;
@@ -1283,41 +1303,33 @@ impl GlobalBuildingFrostDeform {
                 }
                 moving |= v.shown != v.target;
             }
-            let (mesh, removed) = mesh_for(s);
-            let all_clear = removed == s.tris.len();
-            let aabb = mesh_aabb(&mesh);
-            let live = positions(&mesh)
-                .expect("owned deformation has exact positions")
-                .to_vec();
-            let rendered_indices = match mesh.indices() {
-                Some(Indices::U32(v)) => v.clone(),
-                _ => {
-                    out.deferred += 1;
-                    continue;
-                }
-            };
-            let rest = s.vertices.iter().map(|v| v.site.model_point).collect();
-            let owned = if let Some(h) = s.owned.as_ref() {
-                let mut meshes = w.resource_mut::<Assets<Mesh>>();
-                let Some(mut asset) = meshes.get_mut(h) else {
-                    out.deferred += 1;
-                    continue;
+            let result = w.resource_scope(|world, mut assets: Mut<Assets<Mesh>>| {
+                let owned = match &s.owned {
+                    Some(h) => h.clone(),
+                    None => {
+                        let h=assets.add(Mesh::new(PrimitiveTopology::TriangleList,
+                            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD));
+                        s.owned=Some(h.clone());
+                        h
+                    }
                 };
-                *asset = mesh;
-                h.clone()
-            } else {
-                let h = w.resource_mut::<Assets<Mesh>>().add(mesh);
-                s.owned = Some(h.clone());
-                h
+                let mut asset=assets.get_mut(&owned)?;
+                let (removed,aabb)=mesh_for(s,&mut asset);
+                let live_positions=positions(&asset)?;
+                let Some(Indices::U32(mesh_indices))=asset.indices() else { return None };
+                let (mut rest,mut live,mut rendered_indices)=world.get_mut::<DeformedObjectRestMap>(e)
+                    .map(|mut m|m.take_frame_buffers()).unwrap_or_default();
+                rest.clear();rest.extend(s.vertices.iter().map(|v|v.site.model_point));
+                live.clear();live.extend_from_slice(live_positions);
+                rendered_indices.clear();rendered_indices.extend_from_slice(mesh_indices);
+                let map=DeformedObjectRestMap::new(s.geometry,s.original.id(),owned.id(),rest,live,rendered_indices);
+                Some((owned,removed,aabb,map))
+            });
+            let Some((owned,removed,aabb,map))=result else {
+                out.deferred+=1;
+                continue;
             };
-            let map = DeformedObjectRestMap::new(
-                s.geometry,
-                s.original.id(),
-                owned.id(),
-                rest,
-                live,
-                rendered_indices,
-            );
+            let all_clear=removed==s.tris.len();
             let mut ent = w.entity_mut(e);
             ent.insert((Mesh3d(owned), DeformedObjectMesh));
             let mapped = map.is_some();
@@ -1363,5 +1375,32 @@ impl GlobalBuildingFrostDeform {
             out.authored_datum_vertices += s.authored_fallback_vertices;
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod mark_bounds_tests {
+    use super::*;
+    #[test]
+    fn mark_bvh_matches_original_aabb_including_exact_seams() {
+        let rows: Vec<_>=(0..51).map(|i| ObjectMarkEntry{
+            id:DecorId::Vegetation(crate::layout::VegetationId(1)),
+            point_m:Vec3::new((i%5) as f32,(i%3) as f32,(i/5) as f32),radius_m:if i%3==0{0.8}else{0.12},
+        }).collect();
+        let tree=MarkTree::new(&rows);
+        for m in &rows {
+            let r=Vec3::new(m.radius_m,m.radius_m.min(0.42),m.radius_m);
+            for p in [m.point_m-r,m.point_m+r,m.point_m+Vec3::splat(1.7),Vec3::splat(-99.)] {
+                for tri in [[p;3],[p,p+Vec3::X*0.31,p+Vec3::Z*0.31]] {
+                    let lo=tri[0].min(tri[1]).min(tri[2]); let hi=tri[0].max(tri[1]).max(tri[2]);
+                    let reference=rows.iter().any(|m|{
+                        let r=Vec3::new(m.radius_m,m.radius_m.min(0.42),m.radius_m);
+                        (lo.cmple(m.point_m+r)&hi.cmpge(m.point_m-r)).all()
+                    });
+                    assert_eq!(tree.touches(tri),reference);
+                }
+            }
+        }
+        assert!(!MarkTree::new(&[]).touches([Vec3::ZERO;3]));
     }
 }
