@@ -13,3 +13,4 @@ lava_gun=lava_gun
 lavawerfer=lavawerfer
 plasmapistole=plasmapistole
 plasmagewehr=plasmagewehr
+plasmawerfer=plasmawerfer
