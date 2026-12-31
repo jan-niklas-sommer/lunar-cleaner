@@ -263,3 +263,29 @@ Ladebild-Nachweis weiterhin erforderlich.
 
 ## 01.01.2027 native final approved artwork
 User explicitly approved the individual-icicle CPU preview 31.12 23:33; exact native 059e93fa SHA27840c... Medium fresh start proof Exit0/6509ms profile6d4b2a71916c1edf, actual opaque cover/current local spawn/assets/reveal and three stable frames; no save or paid Fleet proof. Actual screenshots loading-final-01/02 in private autostart-approved-ring-v2-medium-059e93fa-20270101-000207547570. Second actual native image shows the approved central original and final ring. First actual captured offscreen globe frame still blank; prewarm does not prove a real render target receipt, do not claim first-frame art visible. Final native approved design is integrated; renderer first-frame improvement separately pending. Normal Fieldbook unchanged.
+
+## 01.01.2027 native Eiszapfen-Streckung
+
+Der bestätigte CPU-Ring und die native Aufnahme unterscheiden sich bei den neun
+separaten Eiszapfen: `ImageNode` verwendet standardmäßig `NodeImageMode::Auto`,
+wodurch das quadratische 80×80-Original nicht die absichtlich hohen, schmalen
+Einzelrechtecke wie in der CPU-Vorschau ausfüllt. Nur `NatureKind::Ice(_)`
+verwendet jetzt Bevy 0.20.1 `NodeImageMode::Stretch`; die tatsächlichen neun
+Texturen, Ansatzpunkte, Positionen, Abmessungen, Fortschrittsfreigaben und alle
+anderen Ring-/Globus-/Naturbestandteile sind unverändert. Schneeatlas, Gras und
+Blätter behalten ihr bisheriges `Auto`-Verhalten.
+
+**Eigene Prüfung auf 9deb7972:** isolierter Rust-CPU-Test mit den echten
+Bevy-0.20.1-Typen und exakt den produktiven `nature_placements`-/
+`nature_image_node`-Funktionen: 1/1 PASS, neun Eiszapfen Stretch; alle zehn
+Gras- und acht Blattplatzierungen sowie Schnee Auto. Separates Metadata-
+Typchecking derselben Funktionen und des Tests über die originale
+`bevy::ui::widget::NodeImageMode`-Importkette PASS. Die erste isolierte
+Linker-Invocation mit dem gesamten Bevy-Obercrate fehlte das lokale Windows-
+Importlib 0.52; gezielte Prüfung mit denselben echten Bevy-UI/Image/Asset-
+Bibliotheken und dem vorhandenen Importlib lief erfolgreich. Kein Cargo-/GPU-
+Build. `rustfmt --check` und `git diff --check` PASS. Beleg: isoliertes
+`proof.txt`, SHA256 `d09b7fe92ff04a238e9239e66931bfa334f5780858cae0eb03fa1b348a1f2c1c`.
+Erneute **native** Ladebildaufnahme mit tatsächlichen Zapfengrößen bleibt nötig;
+dies ist keine neue visuelle Abnahme. Separater erster leere Globusframe
+bewusst unverändert.

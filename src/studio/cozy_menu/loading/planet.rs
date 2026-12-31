@@ -9,6 +9,7 @@ use bevy::{
     image::ImageSampler,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    ui::widget::NodeImageMode,
 };
 
 // One immutable, linearly sampled atlas for all real progress states. At most
@@ -780,6 +781,17 @@ fn ice_reveal_step(d: NaturePlacement) -> usize {
         .find(|step| arc_coverage(angle, radius, *step as f32 / RING_STEPS as f32) > 0.8)
         .unwrap_or(RING_STEPS)
 }
+// Icicle textures are authored in an 80x80 atlas cell, then intentionally
+// stretched to the individual tall placement rectangle (as in the approved
+// CPU preview). Auto would fit the square instead of the full rectangle.
+fn nature_image_node(kind: NatureKind, handle: Handle<Image>) -> ImageNode {
+    if matches!(kind, NatureKind::Ice(_)) {
+        ImageNode::new(handle).with_mode(NodeImageMode::Stretch)
+    } else {
+        ImageNode::new(handle)
+    }
+}
+
 fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Image>) {
     let grass = images.add(nature_image(NatureKind::Grass));
     let leaf = images.add(nature_image(NatureKind::Leaf));
@@ -838,7 +850,7 @@ fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Ima
                 tint,
             },
             Pickable::IGNORE,
-            ImageNode::new(handle),
+            nature_image_node(d.kind, handle),
             UiTransform::IDENTITY,
             node,
         ));
@@ -1295,6 +1307,25 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn individual_icicles_stretch_but_other_nature_keeps_auto() {
+        let mut ice_count = 0;
+        for placement in nature_placements() {
+            let node = nature_image_node(placement.kind, Handle::default());
+            if matches!(placement.kind, NatureKind::Ice(_)) {
+                assert_eq!(node.image_mode, NodeImageMode::Stretch);
+                ice_count += 1;
+            } else {
+                assert_eq!(node.image_mode, NodeImageMode::Auto);
+            }
+        }
+        assert_eq!(ice_count, 9);
+        assert_eq!(
+            nature_image_node(NatureKind::Snow, Handle::default()).image_mode,
+            NodeImageMode::Auto
+        );
+    }
 
     #[test]
     fn progress_only_moves_toward_confirmed_gates_and_resets() {
