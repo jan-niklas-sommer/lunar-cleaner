@@ -198,6 +198,44 @@ fn exact_extension_projection<'a>(source:&'a [u8],name:&[u8],selected:[u8;32],le
     }
     Cow::Owned(result.into_bytes())
 }
+// Test-only audit for an explicit future compatibility policy. The shipped
+// V1 identity must remain the current source digest; do not call this from
+// the existing save/profile path. Both exact full digests are required before
+// offering a reconstructed older source, not a general normalization routine.
+#[cfg(test)]
+fn audited_pre_spatial_layout_bytes(source:&[u8])->Cow<'_,[u8]>{
+    const AUDITED_CURRENT:[u8;32]=[0xa5,0xbf,0x20,0xbb,0x13,0x78,0x78,0xc5,0x76,0x05,0xd4,0xd7,0x26,0x9c,0x70,0xad,0x8f,0xe8,0x26,0xeb,0x48,0x32,0x1f,0x84,0x00,0x85,0xfc,0xb8,0xca,0x0b,0x25,0xc2];
+    if isolated_layout_recipe_digest(source)!=AUDITED_CURRENT{return Cow::Borrowed(source);}
+    let Ok(text)=std::str::from_utf8(source)else{return Cow::Borrowed(source);};
+    let normalized=text.replace("\r\n","\n");
+    let lines:Vec<_>=normalized.split_inclusive('\n').collect();
+    if lines.len()!=1844{return Cow::Borrowed(source);}
+    // Exact reverse diff of 0798a517 + 155b5174 against 1e483971. Zero-based
+    // half-open current line ranges; every old replacement is literal source.
+    const EDITS:&[(usize,usize,&str)]=&[
+        (8,11,""),(195,308,""),(321,324,""),
+        (398,399,"            let villages = selected\n"),
+        (428,429,"            let road_caps = roads\n"),(432,448,""),
+        (459,461,""),(547,557,""),(564,568,""),
+        (569,572,"        for (road, (center, half_arc)) in self.roads.iter().zip(&self.road_caps) {\n"),
+        (602,610,"        self.villages\n            .iter()\n            .filter_map(|v| {\n"),
+        (631,636,"        if sample.water != WaterKind::Dry || !self.allows_vegetation(sample.direction, 2.0) {\n"),
+        (651,655,""),(661,684,""),
+        (700,701,"                let density=self.forest_density(&sample);\n"),
+        (704,705,"                    && rand01(key^0xe290_a2c)<0.35&&self.allows_vegetation(q,2.8)\n"),
+        (745,746,"                    let density = self.forest_density(&s);\n"),
+        (753,754,"                    let density = self.forest_density(&s);\n"),
+        (791,792,"                if !self.allows_vegetation(q, clearance) {\n"),(1509,1587,""),
+    ];
+    let mut old=String::new();let mut cursor=0;
+    for &(start,end,replace) in EDITS{
+        for line in &lines[cursor..start]{old.push_str(line);}
+        old.push_str(replace);cursor=end;
+    }
+    for line in &lines[cursor..]{old.push_str(line);}
+    if isolated_layout_recipe_digest(old.as_bytes())!=E289_EXACT_LAYOUT_DIGEST{return Cow::Borrowed(source);}
+    Cow::Owned(old.into_bytes())
+}
 fn unreserved_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"layout",E289_EXACT_LAYOUT_DIGEST,E290_EXACT_LAYOUT_DIGEST,
         "// E289_HOMEBASE_RESERVATION_BEGIN\n","// E289_HOMEBASE_RESERVATION_END\n",4)
@@ -253,9 +291,22 @@ const V2_DETAIL_SUPPORT_DIGEST:[u8;32]=[0x54,0xe2,0x5e,0xbd,0x02,0xbd,0x17,0xf3,
 const V1_HOMEBASE_DIGEST:[u8;32]=[0xf2,0x56,0x2f,0x86,0x94,0xe3,0xed,0xde,0xe3,0x80,0x25,0xe3,0xcc,0x8d,0x7c,0xd8,0xcc,0xe1,0x45,0x41,0x32,0x3a,0xfa,0xad,0xb5,0x37,0x81,0x9d,0xdc,0xfc,0x2a,0xbf];
 const V2_HOMEBASE_INITIAL_DIGEST:[u8;32]=[0xf0,0xe8,0x02,0x6e,0x91,0x03,0x1b,0x6e,0xc1,0x66,0x16,0xe6,0xa8,0x49,0x7e,0xad,0x6a,0xab,0xf4,0xf0,0x7c,0xba,0xd4,0x06,0xbb,0xa9,0xdc,0x6b,0xe5,0x50,0x67,0xbd];
 const V2_HOMEBASE_DIGEST:[u8;32]=[0x71,0xb1,0xb4,0xbc,0xc3,0x79,0xda,0xd0,0x4a,0x83,0x4d,0xec,0x7d,0x93,0x22,0x95,0x4b,0x0d,0xa8,0xc9,0x14,0x25,0x33,0x9e,0x94,0x8a,0x38,0xfa,0x11,0xa6,0x9e,0xa2];
-fn selected_v1_support_bytes(source:&[u8])->Cow<'_,[u8]>{
+// Final V2 station foundation additions are separately paired and pinned;
+// only their exact recovered predecessor can enter the earlier V1 projection.
+const V2_STATION_SUPPORT_DIGEST:[u8;32]=[0xb6,0xf9,0xd4,0xe3,0x1e,0x58,0xea,0x2d,0x59,0xc1,0x5d,0x87,0x99,0x92,0x91,0xc4,0x24,0xdb,0x72,0xb9,0x95,0x4b,0xe6,0x7f,0xcf,0x2e,0x46,0x4b,0x57,0xeb,0xf2,0x61];
+fn pre_station_support_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"building-support",V2_STATION_SUPPORT_DIGEST,V2_DETAIL_SUPPORT_DIGEST,
+        "// V2_STATION_FOUNDATION_BEGIN\n","// V2_STATION_FOUNDATION_END\n",4)
+}
+fn pre_detail_support_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"building-support",V2_DETAIL_SUPPORT_DIGEST,E290_EXACT_SUPPORT_DIGEST,
         "// V2_DETAIL_SUPPORT_BEGIN\n","// V2_DETAIL_SUPPORT_END\n",10)
+}
+fn selected_v1_support_bytes(source:&[u8])->Cow<'_,[u8]>{
+    match pre_station_support_bytes(source){
+        Cow::Borrowed(bytes)=>pre_detail_support_bytes(bytes),
+        Cow::Owned(bytes)=>Cow::Owned(pre_detail_support_bytes(&bytes).into_owned()),
+    }
 }
 fn pre_e290_support_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"building-support",E290_EXACT_SUPPORT_DIGEST,LEGACY_SUPPORT_DIGEST,
@@ -311,7 +362,8 @@ mod layout_recipe_tests {
     fn exact_selected_arch_patch_preserves_old_support_recipe_only(){
         let source=include_bytes!("preview_world_support.rs");
         let name=b"building-support";
-        assert_eq!(isolated_source_recipe_digest(name,source),V2_DETAIL_SUPPORT_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,source),V2_STATION_SUPPORT_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&pre_station_support_bytes(source)),V2_DETAIL_SUPPORT_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_support_bytes(source)),E290_EXACT_SUPPORT_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&legacy_support_recipe_bytes(source)),LEGACY_SUPPORT_DIGEST);
         let normalized=std::str::from_utf8(source).unwrap().replace("\r\n","\n");
@@ -334,6 +386,21 @@ mod layout_recipe_tests {
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(crlf.as_bytes())),V1_HOMEBASE_DIGEST);
         let changed=[source.as_slice(),b"\n// unreviewed homebase change\n"].concat();
         assert_eq!(selected_v1_homebase_bytes(&changed).as_ref(),changed.as_slice());
+    }
+    #[test]
+    fn audited_spatial_projection_is_explicit_only_not_current_v1_migration(){
+        let source=include_bytes!("layout.rs");
+        let old=audited_pre_spatial_layout_bytes(source);
+        assert_eq!(isolated_layout_recipe_digest(&old),E289_EXACT_LAYOUT_DIGEST);
+        assert_eq!(isolated_layout_recipe_digest(&unreserved_layout_recipe_bytes(&old)),E290_EXACT_LAYOUT_DIGEST);
+        assert_eq!(isolated_layout_recipe_digest(&legacy_layout_recipe_bytes(&old)),LEGACY_LAYOUT_DIGEST);
+        // No shipped profile switches to this older identity implicitly.
+        assert_eq!(unreserved_layout_recipe_bytes(source).as_ref(),source.as_slice());
+        assert_eq!(legacy_layout_recipe_bytes(source).as_ref(),source.as_slice());
+        let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
+        assert_eq!(audited_pre_spatial_layout_bytes(crlf.as_bytes()).as_ref(),old.as_ref());
+        let changed=[source.as_slice(),b"\n// unreviewed layout change\n"].concat();
+        assert_eq!(audited_pre_spatial_layout_bytes(&changed).as_ref(),changed.as_slice());
     }
     #[test]
     fn exact_selected_biome_patch_preserves_old_layout_recipe_only() {
@@ -645,6 +712,11 @@ fn global_save_profile_inner(
         // collision support. A physical V2 source change is a new identity.
         h.recipe(b"curated-village-decor-v2",include_bytes!("world_design/village_decor.rs"));
         h.recipe(b"curated-village-support-v2",include_bytes!("world_design/village_support.rs"));
+        // These are actual physical station contact/terrain-support sources,
+        // not cosmetic recipes. Include the verified adaptive foundation plan
+        // and original-contact geometry even before a station is purchased.
+        h.recipe(b"curated-station-contact-v2",include_bytes!("preview_station_contact.rs"));
+        h.recipe(b"curated-station-foundations-v2",include_bytes!("world_design/station_foundations.rs"));
     }else{
         h.recipe(b"settlement-placement",&settlement_recipe_bytes(compiled_v1_placement_recipe()));
     }
