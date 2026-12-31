@@ -2528,14 +2528,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Prepare bounded streaming/sampled CPU span analysis for large detailed Chrome trace; no complete JSON or causal proof fabricated, no launch. Use actual trace producer contract and existing 28 tests.",
-      "updated": "2026-12-31T20:08:04+00:00"
+      "note": "d9293a16+ba3e656f pushed actual Rust top probe metadata Exit0, 1/1 cutoff helper and 33/33 Python; explicit short trace native graceful cutoff + streaming complete array. Actual native trace pending",
+      "updated": "2026-12-31T20:14:03+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3111,5 +3111,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:10:40+00:00"
+  "reported_at": "2026-12-31T20:14:05+00:00"
 }
