@@ -2007,6 +2007,14 @@
       "text": "Native performance first round 98d2e79e opt2 Exit0 1153s, SHA256 40DA0ACF35281DC25E1EA8FFBD3247F0FAE5265A85679D8DDC85E5F8F044D020. Exact E339 cold home same seed, staged assets, 1280x720 NoVsync, Forza PID36228 present BOTH (GPU adapter global not isolated). Matched frames150-600 12.25->49.94 app FPS, p95 115.765->26.869ms, >50ms 451->4. Matched first heat frames720-899 12.37->64.12 app FPS, p95 117.269->20.349ms, p99 485.569->40.917ms, >50ms 180->1; same initial cells and confirmed receipts, candidate later reaches 1 thawed habitat, no full E339 admission. Full 4666 valid intervals 65.26 app FPS, p95 19.63ms, max 256.79ms. Snow max main synchronous build 488.325->174.763ms (different admitted workload later: do not claim p95 improved), no crash, 2 actual PNGs inspected opaque round melt. Logs perf-candidate-opt2-98d2e79e-20261231-191613173/metrics.json and frames.csv. Wave2 ea553d2d includes async snow and latest E270 random first; check/build next. Remaining isolated GPU, async A/B, full E250/HD/Koop/visual gates open. No shipping/main gameplay merge yet.",
       "commit": "98d2e79e",
       "at": "2026-12-31T18:19:10+00:00"
+    },
+    {
+      "id": "kernteam-4dbde5a1bd0f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined Wave2 ea553d2d actual Rust cargo check Exit0 78.346s, including async snow, building, nature, lighting/Fleet and Main f7b53dda+06e15915 Foley random-first. E270 native seat heat/contact exception now ab12c9e6, integrated 7613b688, 9/9 actual cached-Bevy Rust tests; no global registry, no extra callback allocations/locks, held/reversal retain take, engine/cabin unchanged. 26x4 audio QA ea553d2d actual 5/5, 104 distinct equal durations, embedded 78 alternate payloads 4591008 bytes. 7613b688 whole native opt2 build now started -j4 (shared cache, no shipping), then same-binary async vs sync real performance proof. No final hearing/HD/Koop/product approval.",
+      "commit": "7613b688",
+      "at": "2026-12-31T18:21:40+00:00"
     }
   ],
   "claims": [
@@ -2505,16 +2513,16 @@
     },
     {
       "task": "E270-CORE-VEHICLE-FOLEY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/fleet/ufo_audio.rs",
         "src/audio/pcm.rs",
         "src/audio/variants.rs",
         "docs/abnahme/performance-sprint/vehicle-foley.md"
       ],
-      "note": "User requested random Foley repeats; extend existing 3 vehicle heat/contact layers using same 4-variant bank at real voice start only; no new assets or engine tones, no per-sample random/alloc",
-      "updated": "2026-12-31T18:16:32+00:00"
+      "note": "ab12c9e6 pushed; real 9/9 Rust tests, heat/contact random on actual starts, no engine/held/cabin changes; integrated 7613b688, native listen pending",
+      "updated": "2026-12-31T18:21:38+00:00"
     }
   ],
   "acks": [
@@ -2736,5 +2744,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:19:11+00:00"
+  "reported_at": "2026-12-31T18:21:41+00:00"
 }
