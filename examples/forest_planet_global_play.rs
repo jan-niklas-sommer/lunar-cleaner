@@ -1103,16 +1103,19 @@ fn apply_native_visual_rig(
     if profile.applied_frame==pilot.frame && adjusted.is_none()&&!profile.applied_weather { return; }
     let effective=adjusted.unwrap_or(profile.rig); // never cumulatively weather the last applied rig
     let (key,transform)=&mut *sun;
-    if let Err(e)=effective.apply(pilot.frame,key,transform,&mut ambient,&mut clear) {
+    if let Err(e)=effective.apply_tracked(pilot.frame,key,transform,&mut ambient,&mut clear) {
         warn!("E252 native light rebase: {e}");
     } else {
         if profile.options.distance_fog&&(adjusted.is_some()||profile.applied_weather) {
-            if let Ok(mut fog)=fog.single_mut() {*fog=effective.fog();}
+            if let Ok(mut fog)=fog.single_mut() {effective.sync_fog(&mut fog);}
         }
         if adjusted.is_some()||profile.applied_weather {
-            if let Some(water)=water.as_deref_mut() {
-                let horizon=effective.horizon_color.to_linear();water.sky_horizon=Vec3::new(horizon.red,horizon.green,horizon.blue);
-                water.sky_zenith=water.sky_horizon*Vec3::new(0.45,0.65,0.85);
+            if let Some(water)=water.as_mut() {
+                let horizon=effective.horizon_color.to_linear();
+                let h=Vec3::new(horizon.red,horizon.green,horizon.blue);
+                let z=h*Vec3::new(0.45,0.65,0.85);
+                if water.sky_horizon!=h {water.sky_horizon=h;}
+                if water.sky_zenith!=z {water.sky_zenith=z;}
             }
         }
         profile.applied_frame=pilot.frame;profile.applied_weather=adjusted.is_some();
