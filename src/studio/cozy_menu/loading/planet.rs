@@ -1,9 +1,10 @@
 //! One prelit mesh, isolated from the world, sunlight and split-screen cameras.
-use super::{FieldState, LoadingArt, LoadingScreen, Meter, Phase, Sheet, pos};
+use super::{Back, CopyLine, FieldState, LoadingArt, LoadingScreen, Meter, Phase, Sheet, pos};
 use bevy::{
     asset::RenderAssetUsages,
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::Tonemapping,
+    ecs::system::SystemParam,
     gltf::GltfAssetLabel,
     image::ImageSampler,
     prelude::*,
@@ -12,19 +13,26 @@ use bevy::{
 
 // One immutable, linearly sampled atlas for all real progress states. At most
 // one UI source rectangle changes per frame; the texture is never rewritten.
-const RING_SIZE: usize = 320;
+const RING_SIZE: usize = 448;
 const STEPS_PER_GATE: usize = 6;
 const RING_STEPS: usize = 6 * STEPS_PER_GATE;
 const ATLAS_COLUMNS: usize = 7;
 const ATLAS_WIDTH: usize = ATLAS_COLUMNS * RING_SIZE;
 const ATLAS_HEIGHT: usize = (RING_STEPS + 1).div_ceil(ATLAS_COLUMNS) * RING_SIZE;
-const RING_RADIUS: f32 = 148.;
-const RING_HALF_WIDTH: f32 = 7.5;
+const RING_RADIUS: f32 = 207.;
+const RING_HALF_WIDTH: f32 = 13.;
+// The sheet is only an invisible responsive coordinate system in this mode.
+const GLOBE_SIZE: f32 = 440.;
+const RING_UI_SIZE: f32 = 494.;
+const CENTER_X: f32 = 300.;
+const CENTER_Y: f32 = 290.;
+const CREAM: Color = Color::srgb_u8(0xff, 0xf1, 0xd6);
+const PALE: Color = Color::srgb_u8(0xbc, 0xd9, 0xd8);
+const BUTTON_FILL: Color = Color::srgb_u8(0x20, 0x48, 0x50);
+const BUTTON_EDGE: Color = Color::srgb_u8(0x60, 0x85, 0x86);
 const RING_SLEW: f32 = 42.; // presentation frames/second, never load authority
-const ICE: [f32; 3] = [125., 204., 235.];
-const RED: [f32; 3] = [190., 77., 82.];
-const ORANGE: [f32; 3] = [237., 161., 69.];
-const TRACK: [f32; 3] = [63., 85., 91.];
+const ICE: [f32; 3] = [44., 104., 144.];
+const TRACK: [f32; 3] = [44., 76., 83.];
 
 #[derive(Component, Default)]
 pub(super) struct ProgressRing {
@@ -69,11 +77,119 @@ fn smooth(t: f32) -> f32 {
 }
 
 fn stroke_rgb(turn: f32) -> [f32; 3] {
-    if turn <= 0.58 {
-        mix_rgb(ICE, RED, smooth(turn / 0.58))
-    } else {
-        mix_rgb(RED, ORANGE, smooth((turn - 0.58) / 0.42))
+    // The true clockwise chronology starts in winter, passes spring at the
+    // bottom, then turns through autumn into a warm final arc at 12 o'clock.
+    const STOPS: [(f32, [f32; 3]); 7] = [
+        (0., ICE),
+        (0.20, [88., 159., 181.]),
+        (0.38, [67., 141., 100.]),
+        (0.56, [112., 165., 87.]),
+        (0.76, [162., 112., 68.]),
+        (0.93, [205., 76., 45.]),
+        (1., [238., 140., 50.]),
+    ];
+    for pair in STOPS.windows(2) {
+        let [(a, low), (b, high)] = [pair[0], pair[1]];
+        if turn <= b {
+            return mix_rgb(low, high, smooth((turn - a) / (b - a)));
+        }
     }
+    STOPS[6].1
+}
+
+fn segment_mask(x: f32, y: f32, a: (f32, f32), b: (f32, f32), half: f32) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0., 1.);
+    (half + 0.5 - (x - a.0 - t * dx).hypot(y - a.1 - t * dy)).clamp(0., 1.)
+}
+
+fn snow_crystal(x: f32, y: f32) -> f32 {
+    let mut mask: f32 = 0.;
+    for i in 0..6 {
+        let a = i as f32 * std::f32::consts::TAU / 6.;
+        let (sin, cos) = a.sin_cos();
+        let rotate = |u: f32, v: f32| (cos * u - sin * v, sin * u + cos * v);
+        mask = mask.max(segment_mask(x, y, (0., 0.), rotate(0., 8.), 0.86));
+        for side in [-1., 1.] {
+            mask = mask.max(segment_mask(
+                x,
+                y,
+                rotate(0., 5.4),
+                rotate(side * 2.7, 7.3),
+                0.70,
+            ));
+        }
+    }
+    mask
+}
+
+fn grass_blades(x: f32, y: f32) -> f32 {
+    // Three softly bent stems with distinct tips, rooted toward the planet.
+    let mut mask: f32 = 0.;
+    for (a, b, c) in [
+        ((-3.5, -7.), (-5., 0.), (-8., 4.)),
+        ((0., -7.), (0.8, 1.), (0., 8.)),
+        ((3.5, -7.), (4.5, -0.5), (7.5, 6.)),
+    ] {
+        mask = mask.max(segment_mask(x, y, a, b, 1.3));
+        mask = mask.max(segment_mask(x, y, b, c, 0.8));
+    }
+    mask
+}
+
+fn autumn_leaf(x: f32, y: f32) -> f32 {
+    let (sin, cos) = 0.42_f32.sin_cos();
+    let u = x * cos - y * sin;
+    let v = x * sin + y * cos;
+    // A pointed organic leaf with a short stem (rather than a stamped emoji).
+    let body = ((1. - (u.abs() / 7.8).powf(1.35)) * 4.8 - v.abs() + 0.5).clamp(0., 1.)
+        * (8.3 - u.abs()).clamp(0., 1.);
+    body.max(segment_mask(u, v, (-7., 0.), (-10., -1.), 0.8))
+}
+
+fn flame(x: f32, y: f32) -> f32 {
+    // A tapered, gently leaning tongue; nested warm light is handled by color.
+    let t = ((y + 7.) / 15.).clamp(0., 1.);
+    let center = 2.3 * t * t - 1.6 * (t * std::f32::consts::PI).sin();
+    let width = 5.8 * (1. - t).sqrt() * (0.62 + 0.38 * (t * std::f32::consts::PI).sin());
+    let body = (width - (x - center).abs() + 0.5).clamp(0., 1.)
+        * (y + 7.5).clamp(0., 1.)
+        * (8.5 - y).clamp(0., 1.);
+    body
+}
+
+fn seasonal_motif(angle: f32, radius: f32) -> (f32, [f32; 3]) {
+    let tau = std::f32::consts::TAU;
+    let v = radius - RING_RADIUS;
+    // All motifs are inside the actual ring stroke. On unfilled segments only
+    // a subdued neutral etching remains; the seasonal color requires fill.
+    for (turn, kind) in [
+        (0.045, 0),
+        (0.135, 0),
+        (0.225, 0),
+        (0.35, 1),
+        (0.45, 1),
+        (0.55, 1),
+        (0.67, 2),
+        (0.76, 2),
+        (0.84, 2),
+        (0.925, 3),
+        (0.975, 3),
+    ] {
+        let u = ((angle - turn * tau + std::f32::consts::PI).rem_euclid(tau)
+            - std::f32::consts::PI)
+            * RING_RADIUS;
+        if u.abs() > 12. {
+            continue;
+        }
+        return match kind {
+            0 => (snow_crystal(u, v), [214., 241., 250.]),
+            1 => (grass_blades(u, v), [216., 241., 159.]),
+            2 => (autumn_leaf(u, v), [251., 206., 129.]),
+            _ => (flame(u, v), [255., 214., 118.]),
+        };
+    }
+    (0., [0.; 3])
 }
 
 #[derive(Clone, Copy)]
@@ -82,6 +198,8 @@ struct RingSample {
     radius: f32,
     radial_alpha: f32,
     shade: f32,
+    motif: f32,
+    motif_rgb: [f32; 3],
 }
 
 impl RingSample {
@@ -96,9 +214,13 @@ impl RingSample {
             return None;
         }
         let rim = smooth((distance / RING_HALF_WIDTH - 0.58) / 0.42);
+        let angle = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
+        let (motif, motif_rgb) = seasonal_motif(angle, radius);
         Some(Self {
-            angle: dx.atan2(-dy).rem_euclid(std::f32::consts::TAU),
+            angle,
             radius,
+            motif,
+            motif_rgb,
             radial_alpha: (RING_HALF_WIDTH - distance + 0.5).clamp(0., 1.),
             shade: 1. - 0.22 * rim,
         })
@@ -124,7 +246,9 @@ impl RingSample {
                 if start < end { 0. } else { sweep },
             )
         };
-        let rgb = mix_rgb(TRACK, stroke_rgb(angle / tau), coverage);
+        let track = mix_rgb(TRACK, [124., 155., 159.], 0.13 * self.motif);
+        let season = mix_rgb(stroke_rgb(angle / tau), self.motif_rgb, 0.78 * self.motif);
+        let rgb = mix_rgb(track, season, coverage);
         [
             (rgb[0] * self.shade).round() as u8,
             (rgb[1] * self.shade).round() as u8,
@@ -175,18 +299,172 @@ pub(super) struct Portrait;
 #[derive(Component)]
 pub(super) struct View;
 
+fn set_rect(node: &mut Node, x: f32, y: f32, w: f32) {
+    node.left = px(x);
+    node.top = px(y);
+    node.width = px(w);
+}
+fn portrait_rect(node: &mut Node, ring: bool, full: bool) {
+    let (x, y, w) = if full {
+        let w = if ring { RING_UI_SIZE } else { GLOBE_SIZE };
+        (CENTER_X - w * 0.5, CENTER_Y - w * 0.5, w)
+    } else {
+        (208., 125., 184.)
+    };
+    let desired = (px(x), px(y), px(w), px(w));
+    if (node.left, node.top, node.width, node.height) != desired {
+        (node.left, node.top, node.width, node.height) = desired;
+    }
+}
+
+#[derive(Default)]
+pub(super) struct LayoutHistory {
+    full: bool,
+    lines: Vec<(Entity, Node, Justify, bevy::text::FontSize)>,
+    back: Option<(Entity, Node)>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct FullscreenParts<'w, 's> {
+    sheet:
+        Query<'w, 's, &'static mut ImageNode, (With<Sheet>, Without<ProgressRing>, Without<Back>)>,
+    lines: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static CopyLine,
+            &'static mut Node,
+            &'static mut TextLayout,
+            &'static mut TextFont,
+            &'static mut TextColor,
+        ),
+        (Without<LoadingArt>, Without<Meter>, Without<Back>),
+    >,
+    back: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut Node,
+            &'static mut ImageNode,
+            &'static mut BackgroundColor,
+            &'static mut BorderColor,
+        ),
+        (
+            With<Back>,
+            Without<LoadingArt>,
+            Without<Meter>,
+            Without<CopyLine>,
+            Without<ProgressRing>,
+            Without<Sheet>,
+        ),
+    >,
+}
+
+fn paint_fullscreen(
+    parts: &mut FullscreenParts,
+    history: &mut LayoutHistory,
+    full: bool,
+    opacity: f32,
+) {
+    let was_full = history.full;
+    if let Ok(mut sheet) = parts.sheet.single_mut() {
+        let tint = Color::WHITE.with_alpha(if full { 0. } else { opacity });
+        if sheet.color != tint {
+            sheet.color = tint;
+        }
+    }
+    for (id, line, mut node, mut layout, mut font, mut color) in &mut parts.lines {
+        if full {
+            if !was_full {
+                history
+                    .lines
+                    .push((id, node.clone(), layout.justify, font.font_size));
+                let (x, y, w) = match line {
+                    CopyLine::Section => (28., 17., 544.),
+                    CopyLine::Title => (25., 544., 550.),
+                    CopyLine::Hint => (25., 590., 550.),
+                    CopyLine::Return => (0., 10., 296.),
+                };
+                set_rect(&mut node, x, y, w);
+                layout.justify = Justify::Center;
+                match line {
+                    CopyLine::Title => font.font_size = bevy::text::FontSize::Px(34.),
+                    CopyLine::Hint => font.font_size = bevy::text::FontSize::Px(20.),
+                    _ => {}
+                }
+            }
+            let ink = match line {
+                CopyLine::Title | CopyLine::Return => CREAM,
+                _ => PALE,
+            };
+            color.set_if_neq(TextColor(ink.with_alpha(opacity)));
+        } else if was_full {
+            if let Some((_, old, justify, size)) =
+                history.lines.iter().find(|(e, _, _, _)| *e == id)
+            {
+                node.set_if_neq(old.clone());
+                layout.justify = *justify;
+                font.font_size = *size;
+            }
+            // Parent paint already restored the original Ink before this system.
+        }
+    }
+    if let Ok((id, mut node, mut image, mut fill, mut edge)) = parts.back.single_mut() {
+        if full {
+            if !was_full {
+                history.back = Some((id, node.clone()));
+                set_rect(&mut node, 152., 650., 296.);
+                node.border = UiRect::all(px(1.5));
+                node.border_radius = BorderRadius::all(px(12.));
+            }
+            let tint = Color::WHITE.with_alpha(0.);
+            if image.color != tint {
+                image.color = tint;
+            }
+            fill.set_if_neq(BackgroundColor(BUTTON_FILL.with_alpha(opacity)));
+            edge.set_if_neq(BorderColor::all(BUTTON_EDGE.with_alpha(opacity)));
+        } else if was_full {
+            if let Some((old_id, old)) = &history.back {
+                if *old_id == id {
+                    node.set_if_neq(old.clone());
+                }
+            }
+            fill.set_if_neq(BackgroundColor(Color::NONE));
+            edge.set_if_neq(BorderColor::all(Color::NONE));
+            let tint = Color::WHITE.with_alpha(opacity);
+            if image.color != tint {
+                image.color = tint;
+            }
+            // Existing text tint comes from the parent paint.
+        }
+    }
+    if !full && was_full {
+        history.lines.clear();
+        history.back = None;
+    }
+    history.full = full;
+}
+
 pub(super) fn spawn(
     mut commands: Commands,
     sheet: Query<Entity, With<Sheet>>,
+    back: Query<Entity, With<Back>>,
     server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Ok(parent) = sheet.single() else { return };
+    if let Ok(back) = back.single() {
+        commands
+            .entity(back)
+            .insert((BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
+    }
     let layer = RenderLayers::layer(61);
     let target = images.add(Image::new_target_texture(
-        448,
-        448,
+        768,
+        768,
         TextureFormat::Rgba8UnormSrgb,
         None,
     ));
@@ -285,7 +563,17 @@ pub(super) fn update(
     mut artwork: Query<(&mut Node, Has<Portrait>, Has<ProgressRing>), With<LoadingArt>>,
     mut ring: Query<(&mut ProgressRing, &mut ImageNode)>,
     meter: Query<&ChildOf, With<Meter>>,
-    mut tracks: Query<&mut Node, (Without<LoadingArt>, Without<Meter>)>,
+    mut tracks: Query<
+        &mut Node,
+        (
+            Without<LoadingArt>,
+            Without<Meter>,
+            Without<CopyLine>,
+            Without<Back>,
+        ),
+    >,
+    mut parts: FullscreenParts,
+    mut history: Local<LayoutHistory>,
 ) {
     let on = model.blocks_input();
     let mut active = false;
@@ -310,7 +598,12 @@ pub(super) fn update(
         }
         // The parent paint owns opacity and applies it to every LoadingArt.
     }
+    let full = ring_active && parts.sheet.single().is_ok();
+    paint_fullscreen(&mut parts, &mut history, full, model.opacity);
     for (mut node, planet, progress) in &mut artwork {
+        if planet {
+            portrait_rect(&mut node, progress, full);
+        }
         let show = if progress {
             ring_active
         } else {
@@ -364,20 +657,24 @@ mod tests {
             radius: RING_RADIUS,
             radial_alpha: 1.,
             shade: 1.,
+            motif: 0.,
+            motif_rgb: [0.; 3],
         }
     }
 
     #[test]
-    fn exact_clockwise_arc_with_blue_red_orange_and_no_early_fill() {
+    fn exact_clockwise_arc_with_seasons_and_no_early_fill() {
         let track = sample(0.25).rgba(0);
         assert_eq!(sample(0.05).rgba(0), track);
         assert_eq!(sample(0.25).rgba(STEPS_PER_GATE), track);
         let blue = sample(0.04).rgba(STEPS_PER_GATE);
         assert!(blue[2] > blue[0] && blue[2] > blue[1]);
-        let red = sample(0.58).rgba(24);
-        assert!(red[0] > red[1] * 2 && red[0] > red[2] * 2);
+        let green = sample(0.49).rgba(24);
+        assert!(green[1] > green[0] && green[1] > green[2]);
+        let brown = sample(0.76).rgba(36);
+        assert!(brown[0] > brown[1] && brown[1] > brown[2]);
         let orange = sample(0.97).rgba(36);
-        assert!(orange[0] > orange[1] && orange[1] > orange[2] * 2);
+        assert!(orange[0] > orange[1] && orange[1] > orange[2]);
         assert_eq!(sample(0.99).rgba(35), track);
         assert_ne!(sample(0.99).rgba(36), track);
         // UI coordinates: north→east→south→west (not counterclockwise).
@@ -411,6 +708,9 @@ mod tests {
             .init_resource::<Assets<Image>>()
             .add_systems(Update, update);
         let world = app.world_mut();
+        let sheet = world
+            .spawn((Sheet, ImageNode::default(), Node::default()))
+            .id();
         let logo = world.spawn((LoadingArt, Node::default())).id();
         let portrait = world.spawn((LoadingArt, Portrait, Node::default())).id();
         let ring_image = world.resource_mut::<Assets<Image>>().add(Image::default());
@@ -452,6 +752,14 @@ mod tests {
         assert_eq!(display(&app, track), Display::None);
         assert_eq!(display(&app, portrait), Display::Flex);
         assert_eq!(display(&app, ring), Display::Flex);
+        assert_eq!(
+            app.world().get::<ImageNode>(sheet).unwrap().color.alpha(),
+            0.
+        );
+        assert_eq!(
+            app.world().get::<Node>(portrait).unwrap().width,
+            px(GLOBE_SIZE)
+        );
         app.world_mut()
             .resource_mut::<Assets<Image>>()
             .remove(ring_image.id());
@@ -459,6 +767,52 @@ mod tests {
         assert_eq!(display(&app, ring), Display::None);
         assert_eq!(display(&app, track), Display::Flex);
         assert_eq!(display(&app, portrait), Display::Flex);
+        assert_eq!(
+            app.world().get::<ImageNode>(sheet).unwrap().color.alpha(),
+            1.
+        );
+        assert_eq!(app.world().get::<Node>(portrait).unwrap().width, px(184.));
+    }
+
+    #[test]
+    fn large_cover_fits_original_responsive_canvas_and_globe_silhouette() {
+        // Independent source audit of all 169,703 actual dbcee9e4 GLB
+        // positions: radial bound 1.625342 m, camera distance hypot(6.05,1.45).
+        // A bounding sphere gives conservative projected radius at any yaw.
+        let r = 1.625342_f32;
+        let d = 6.05_f32.hypot(1.45);
+        let projected = r / (d * d - r * r).sqrt() / (0.56_f32 * 0.5).tan() * GLOBE_SIZE * 0.5;
+        let ring_inner = (RING_RADIUS - RING_HALF_WIDTH) * RING_UI_SIZE / RING_SIZE as f32;
+        assert!(ring_inner - projected > 6.);
+        assert!(CENTER_X - RING_UI_SIZE / 2. > 0. && CENTER_X + RING_UI_SIZE / 2. < 600.);
+        assert!(CENTER_Y - RING_UI_SIZE / 2. > 40. && CENTER_Y + RING_UI_SIZE / 2. < 544.);
+        assert!(650. + 48. < 704.);
+    }
+
+    #[test]
+    fn seasonal_motifs_are_inside_fill_and_have_distinct_shapes() {
+        assert!(snow_crystal(0., 0.) > 0.9);
+        assert!(grass_blades(0., -7.) > 0.9);
+        assert!(autumn_leaf(0., 0.) > 0.9);
+        assert!(flame(0., 0.) > 0.9);
+        for shape in [snow_crystal, grass_blades, autumn_leaf, flame] {
+            assert_eq!(shape(14., 14.), 0.);
+        }
+        let angle = 0.135 * std::f32::consts::TAU;
+        let (motif, motif_rgb) = seasonal_motif(angle, RING_RADIUS);
+        assert!(motif > 0.9);
+        let s = RingSample {
+            angle,
+            radius: RING_RADIUS,
+            radial_alpha: 1.,
+            shade: 1.,
+            motif,
+            motif_rgb,
+        };
+        let off = s.rgba(0);
+        let on = s.rgba(12);
+        assert!(on[0] > off[0] + 50 && on[2] > off[2] + 100);
+        assert_eq!(s.rgba(3), off);
     }
 
     #[test]
@@ -479,7 +833,7 @@ mod tests {
             assert!(frame.max.x <= ATLAS_WIDTH as f32 && frame.max.y <= ATLAS_HEIGHT as f32);
         }
         assert!(
-            RingSample::at(RING_SIZE / 2, RING_SIZE / 2 - RING_RADIUS as usize - 7)
+            RingSample::at(RING_SIZE / 2, RING_SIZE / 2 - RING_RADIUS as usize - 13)
                 .unwrap()
                 .radial_alpha
                 > 0.

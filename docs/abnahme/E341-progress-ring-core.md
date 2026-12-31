@@ -66,3 +66,48 @@ Build `5bc63f4fefb304e361173fb5179b993d65038e4a`, exact normal Opt2 Exit0 after 
 Actual Medium fresh native proof Exit0, elapsed7372ms, total launcher27.331s, profile6d4b2a71916c1edf, genuine opaque cover receipt, current local spawn render assets, verified partial/complete reveal and three stable frames all true, no save or paid Fleet assertion. Actual native two unedited screenshots `loading-final-01.png` (1280x800 SHA256 `2e714139ffcc7aee8c7f86577dbd7e0ccf267a56903524a2bb533b5766ded8a1`) and `loading-final-02.png` (1280x800 SHA256 `2648eac8b1ca942f577053f7849a288ac9cab0cc81703bd792af72d8105125d2`) captured from game during opaque cover; visually inspected, empty dark ring and completed clockwise color gradient, changed globe orientation, no duplicate horizontal meter, correct ready text. Both delivered to user. Evidence log `E341-final-globe-5bc63f4f-medium-native.log`. No manual loading time inflation or fabricated visuals.
 
 Same exact build opened at user's request as separate interactive Medium private 500k preview without autoproof or auto-exit, actual responsive window verified PID27752. This is a preview, not a full release gate; final Small/Large art+async retest, paid/Fleet/save/Koop/audio and matched road async diagnostic remain pending. Do not disturb live user preview with additional native GPU runs.
+
+## Nutzer-Playtest: saisonaler Vollbild-Umbau (ersetzt die obige Bildgestaltung)
+
+Ausgang `65db0687`, nach dem gesehenen Ladebildschirm. Nur der Ladeschirm
+wird umgestaltet: bestehender dunkel-teal Vollbild-Backdrop bleibt, das
+Pergamentbild des Lade-Sheets wird bei echtem Planet + Ring transparent.
+Das 600×704-Sheet bleibt als unsichtbarer responsiver Koordinatenrahmen der
+vorhandenen Skalierungslogik. Mittiger Planet 440 statt 184 UI-px, Ring
+494 UI-px; Überschrift/Hinweis zentriert darunter, gut lesbare helle
+Feldbuch-Typografie, schlichter dunkel-teal umrandeter Zurück-Button statt
+Pergamentbutton. Bei Ausfall des Planeten beziehungsweise Ring-Assets wird
+das bestehende Bild-/Balken-Fallback samt exakt gespeicherter Original-Node-
+Geometrie, Ausrichtung, Schriftgröße und Buttonstil wiederhergestellt.
+Normale Menüs/Feldbuch unverändert; `loading.rs`, Art und GLB unangetastet.
+Die bestehende transparente Portraitkamera bleibt unverändert ausgerichtet,
+16-s-Rotation und Ruhemodus erhalten; Renderziel nun 768 statt 448 px.
+
+Der Ring verläuft weiter wirklich im Uhrzeigersinn ab 12 Uhr: dunkles Eisblau
+mit sechsstrahligen Kristallen, frisches Grün mit Halmen unten, Blattgold und
+Braun im Herbstbogen, rot-orange Flammenakzente vor dem oberen Abschluss.
+Der letzte Bogen liegt geometrisch links oben, damit die explizite Uhrzeiger-
+richtung erhalten bleibt. Auf dem noch unbestätigten Bogen nur dunkle neutrale
+Gravur; keine vorgetäuschte saisonale Füllung. Bestehende echte Gate-Deckelung,
+Rollback, Epoch, Fehler-/Fade-/Ruhelogik wie oben. Neuer einmaliger 3136×2688
+RGBA8-Atlas mit 37 antialiasierten 448×448-Zuständen (33.72 MB statt 17.20 MB);
+keine laufenden Texturupdates, kein zweiter Welt-/Render-Owner.
+
+**Unabhängiger echter GLB-Messbeleg:** Git-Blob der unveränderten `dbcee9e4`
+Miniatur `75e333c2e0b14b6001a6de6f767ea1f35df34964`; alle 169.703 POSITION-
+Vertizes aus dem Binär-Accessor gelesen, maximale radiale Ausdehnung
+1.625341381964953 m. Konservative perspektivische Sphärenprojektion bei
+Originalkamera (Distanz 6.221334262 m, FOV .56): höchstens 0.941222204 des
+Portrait-Radius, somit maximal 207.07 UI-px gegenüber Ring-Innengrenze
+213.92 UI-px (mindestens 6.8 px Abstand unter jeder Drehung). 494px-Ring
+passt in die vorherige responsive Sheet-Skalierung und endet oberhalb der
+Überschrift; 768px-Renderziel für die größere Miniatur.
+
+**5/5 reine native Rust-Quelltests PASS (0.06 s)**: echte unveränderte
+Gate-Zustandsmaschine, Saisonfarben und Uhrzeigersinn, Motive nur auf
+bestätigter Füllung farbig, alle Atlasrahmen/Transparenz, konservative
+geometrische Ring-/Globusfreiräume. Finaler Bevy-0.20.1-Metadata-Typcheck inkl.
+ECS-Fallbacktests PASS, `rustfmt`/`git diff --check` sauber. Headless ECS-
+Testausführung und echte neue Bildschirmbilder (720/800/1080, lange
+Fehlermeldung/Zurück, reduzierte Bewegung, verschiedene Gate-Anteile) sind
+weiter gemeinsame Restnachweise; nicht als bereits visuell abgenommen behandeln.
