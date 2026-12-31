@@ -2531,15 +2531,15 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "4abd22f7 pushed: real causal trace input receipt worker publication; 2/2 focused Rust and 22/22 analyzer, native profiling still open",
-      "updated": "2026-12-31T19:20:13+00:00"
+      "note": "Same agent central opt-in exact capacity overflow fallback using 4d4f9072 adapter, scoped existing central+async only. Preserve existing default/strict pair/old visible state, no foreign Doti stream/workplan/interface changes. Root current 8b9432e7 build pinned.",
+      "updated": "2026-12-31T19:35:02+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2821,14 +2821,14 @@
     },
     {
       "task": "PERF-SNOW-PAGES-NATIVE-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_pages.rs",
         "docs/abnahme/performance-sprint/snow-pages-native.md"
       ],
-      "note": "Isolated bounded native page staging/publish transaction adapter with strict current canonical and neighbor seam proof, no central callsite edits or GPU",
-      "updated": "2026-12-31T19:23:21+00:00"
+      "note": "4d4f9072 pushed actual 2/2 cached Bevy ECS/CPU, 8 resident handles retained, atomic pair hidden parents, explicit budget/neighbor proof; no native integration",
+      "updated": "2026-12-31T19:35:00+00:00"
     },
     {
       "task": "E353-HUD-AUDIT-CORE",
@@ -3093,5 +3093,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:34:23+00:00"
+  "reported_at": "2026-12-31T19:35:04+00:00"
 }
