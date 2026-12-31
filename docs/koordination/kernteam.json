@@ -1735,6 +1735,14 @@
       "text": "Zweiter echter Test-Compilerbefund am gleichen Pin 9eda9c50: cargo test --example forest_restscanner_cpu E0596 src/forest_planet/restscanner/object_tests.rs:956, actual.insert_attribute braucht mutable binding, Zeile 947 let actual = meshes.get_mut(&mesh).unwrap(). Bitte ebenfalls im neuen Doti-Kandidaten korrekt beheben; Core gibt Scanner-Test-Quellbereich zwecks Fix frei. Wir prüfen forest_global_contracts_cpu separat.",
       "commit": "9eda9c50",
       "at": "2026-12-31T13:16:46+00:00"
+    },
+    {
+      "id": "kernteam-04c428cdc5ca",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Auch bisherige ready-Quellreservierung E247-CORE-SNOW-CAPACITY freigegeben, gemäß Lasses aktueller Rollenverteilung. 90e36bf5 bleibt unverändert als abgenommener Teilnachweis; Doti besitzt alle Bugfixes. Core testet nur isolierten Kandidaten.",
+      "commit": null,
+      "at": "2026-12-31T13:17:09+00:00"
     }
   ],
   "claims": [
@@ -2033,17 +2041,6 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
-    },
-    {
-      "task": "E247-CORE-SNOW-CAPACITY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_frost_render.rs",
-        "docs/abnahme/E250-20261230-contour-regression.md"
-      ],
-      "note": "17/17 actual CPU; a962d0b5 real compact old 13.68m2 boundary exceeded, 64/64 at 14.0255m2, evidence 90e36bf5; larger/HD still open",
-      "updated": "2026-12-31T11:42:40+00:00"
     }
   ],
   "acks": [
@@ -2231,5 +2228,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:16:48+00:00"
+  "reported_at": "2026-12-31T13:17:10+00:00"
 }
