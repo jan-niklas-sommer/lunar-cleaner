@@ -2494,6 +2494,19 @@
       ],
       "note": "User requests delivered f7b53dda variants: verify actual PCM format/selection/canonical routing; no asset or source edits until concrete issue identified",
       "updated": "2026-12-31T18:13:01+00:00"
+    },
+    {
+      "task": "E270-CORE-VEHICLE-FOLEY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/ufo_audio.rs",
+        "src/audio/pcm.rs",
+        "src/audio/variants.rs",
+        "docs/abnahme/performance-sprint/vehicle-foley.md"
+      ],
+      "note": "User requested random Foley repeats; extend existing 3 vehicle heat/contact layers using same 4-variant bank at real voice start only; no new assets or engine tones, no per-sample random/alloc",
+      "updated": "2026-12-31T18:16:32+00:00"
     }
   ],
   "acks": [
@@ -2715,5 +2728,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:13:02+00:00"
+  "reported_at": "2026-12-31T18:16:33+00:00"
 }
