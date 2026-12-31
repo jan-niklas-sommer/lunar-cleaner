@@ -35,6 +35,7 @@ pub(super) struct LifeProof {
     reach: f64,
     dog: Option<(LifeId, DVec3, Vec<DVec3>)>,
     todo: Option<DVec3>,
+    probe: ThawProbe,
     /// Milliseconds with life drawn and without.
     cost: [Vec<f32>; 2],
 }
@@ -42,6 +43,146 @@ const SHOT: u32 = 84;
 const COST: u32 = 360;
 /// Large flamethrower, free in the game's own sandbox.
 const TOOL: usize = 8;
+// Preserve the existing per-place/global proof bounds. The diagnostic is not
+// permission to increase rates, manufacture thaw, or waive a native gate.
+const THAW_FRAME_LIMIT:u32=1200;
+const SAMPLE_STALL_FRAMES:u32=180;
+fn sample_stall_frames(pulse_s:f64)->u32{
+    // At least three actual pulse cadences plus approach/turn allowance;
+    // never extend the original whole-place cap.
+    if !pulse_s.is_finite()||pulse_s<=0.{return SAMPLE_STALL_FRAMES;}
+    (90.+90.*pulse_s).ceil().clamp(f64::from(SAMPLE_STALL_FRAMES),f64::from(THAW_FRAME_LIMIT)) as u32
+}
+#[derive(Default)]
+struct ThawProbe {
+    current:Option<crate::thaw::FrostCell>,
+    scalar:Option<u8>,
+    attempted:BTreeSet<crate::thaw::FrostCell>,
+    last_change:u32,
+    area_start:Option<f64>,
+    sample_area_start:Option<f64>,
+    offered:u32,
+    sample_offered:u32,
+    reach_m:f64,
+    distance_m:f64,
+}
+/// Exact selected tool and real current body/camera read. A compact-world
+/// standing-floor estimate uses the same scene/support witness as ordinary
+/// compact movement. HD ownership has its own verified tree/pose pipeline;
+/// absent that witness this proof stays at nominal reach. Always advisory for
+/// input; the regular runtime still validates the actual post-step contact.
+#[derive(Clone,Copy)]
+struct AimRead {
+    sandbox:bool,index:usize,base:f64,floor_id:&'static str,
+    standing_eye:Option<f64>,
+    origin:DVec3,forward:DVec3,
+}
+fn aim_read(world:&World)->Option<AimRead>{
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let eco=play.bridge.economy()?;
+    let runtime=play.bridge.runtime();
+    let pose=runtime.camera();
+    let floor_id=match eco.selected().id.as_str(){"atem"=>"atem","feuerstock"=>"feuerstock",_=>""};
+    let standing_eye=if floor_id.is_empty()||play.normal_tree_tag.is_some(){None}else{
+        let view=world.get_resource::<WorldView>()?;
+        let industry=world.get_resource::<crate::native_industry_scene::IndustryPresentation>();
+        let robots=world.get_resource::<crate::native_robots::RobotPresentation>();
+        runtime.standing_ground_eye_height(&view.terrain,&view.support,|foot,_|
+            view.woody.iter().any(|q|crate::arc(*q,foot.normalize())<crate::TREE_CLEARANCE_M)
+            ||industry.is_some_and(|p|p.blocks_ground(foot,crate::BODY_CLEARANCE_M))
+            ||robots.is_some_and(|p|p.blocks_ground(foot,crate::BODY_CLEARANCE_M)))
+    };
+    Some(AimRead{sandbox:eco.sandbox(),index:eco.selected_index(),base:f64::from(eco.selected().reach_m),floor_id,
+        standing_eye,origin:pose.origin_body,forward:pose.forward})
+}
+impl AimRead{
+    fn reach(self,ray:DVec3)->f64{
+        self.standing_eye.map_or(self.base,|height|crate::global_heat::standing_ground_reach(
+            self.floor_id,self.base,height,self.origin,ray))
+    }
+}
+/// Survey the exact canonical frost cell, not a coarse rendered mesh or the
+/// substrate. The same canonical ground trace used by actual heat returns
+/// the first radial surface; the artificial radial ray is a read-only target
+/// survey, NEVER a submitted player heat/contact witness.
+fn target_surface(world:&World,cell:crate::thaw::FrostCell)->Option<DVec3>{
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let frost=play.bridge.surface()?;
+    let terrain=&world.get_resource::<WorldView>()?.terrain;
+    let d=frost.cell_direction(cell)?;
+    if frost.frost_cell(cell)?==0{return None;}
+    let depth=play.bridge.runtime().snow_depth_m();
+    if !depth.is_finite()||depth<0.{return None;}
+    let radius=terrain.frost_support_radius_m(d)?;
+    let hit=crate::global_heat::first_ground_contact_checked(terrain,frost,depth,d*(radius+depth+0.03),-d,depth+0.06,None).ok()??;
+    (frost.cell_at(hit.direction)==Some(cell)).then_some(hit.point)
+}
+fn difference(now:Option<f64>,then:Option<f64>)->Option<f64>{
+    now.zip(then).and_then(|(a,b)|(a.is_finite()&&b.is_finite()&&a>=b).then_some(a-b))
+}
+/// Log actual loaded scene/ground candidates at a blocked sample, not a claim
+/// that arbitrary terrain is inaccessible. This bounded read is performed
+/// only at a stalled sample/timeout, never as a second per-frame heat route.
+fn diagnose_contact(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<crate::SceneContactQuery>)->String{
+    let Some(read)=aim_read(world)else{return "tool/pose unavailable".into()};
+    let chart=world.resource::<Pilot>().frame;
+    let reach=read.reach(read.forward);
+    let Some(ray)=crate::AimRay::new(chart.body_to_local(read.origin).as_vec3(),chart.vector_to_local(read.forward).as_vec3(),reach as f32)
+        else{return "ray unavailable".into()};
+    let scene=contacts.get(world).ok().and_then(|q|q.collect(ray).ok()).map(|hits|
+        hits.into_iter().min_by(|a,b|a.distance_m.total_cmp(&b.distance_m)));
+    let play=world.resource::<NativeSessionPlay>();
+    let view=world.resource::<WorldView>();
+    let ground=play.bridge.surface().map(|f|crate::global_heat::first_ground_contact_checked(&view.terrain,f,
+        play.bridge.runtime().snow_depth_m(),read.origin,read.forward,reach,None));
+    format!("ray_reach={reach:.3} nearest_scene={scene:?} ground_without_scene={ground:?}")
+}
+fn update_probe(world:&mut World,proof:&mut LifeProof,left:&[DVec3],contacts:&mut bevy::ecs::system::SystemState<crate::SceneContactQuery>){
+    let play=world.resource::<NativeSessionPlay>();
+    let area=play.bridge.area_m2();
+    let stall=play.bridge.economy().map_or(SAMPLE_STALL_FRAMES,|e|sample_stall_frames(f64::from(e.selected().pulse_s)));
+    if proof.probe.area_start.is_none(){proof.probe.area_start=area;}
+    // Snapshot the canonical byte only; the same cell remains selected while
+    // it melts, even when other sampled cells happen to clear in the pulse.
+    let current=proof.probe.current;
+    let scalar=current.and_then(|cell|world.resource::<NativeSessionPlay>().bridge.surface()?.frost_cell(cell));
+    if let Some(cell)=current{
+        if scalar!=proof.probe.scalar{
+            println!("E330_REAL sample cell={cell:?} frost={:?}->{scalar:?} area_delta={:?}",proof.probe.scalar,difference(area,proof.probe.sample_area_start));
+            proof.probe.scalar=scalar;
+            proof.probe.last_change=proof.into;
+            proof.todo=scalar.filter(|v|*v>0).and_then(|_|target_surface(world,cell));
+        }
+        if scalar==Some(0){proof.probe.current=None;proof.todo=None;}
+        else if scalar.is_none()||proof.todo.is_none()||proof.into.saturating_sub(proof.probe.last_change)>=stall{
+            let delta=difference(area,proof.probe.sample_area_start);
+            let offered=proof.probe.offered.saturating_sub(proof.probe.sample_offered);
+            let diagnosis=diagnose_contact(world,contacts);
+            println!("E330_REAL sample uncompleted cell={cell:?} frost={scalar:?} offered_frames={offered} area_delta={delta:?} reason={} {diagnosis}",
+                if scalar.is_none()||proof.todo.is_none(){"canonical surface unavailable"}
+                else if offered==0{"no aligned in-range input"}else if delta.is_some_and(|v|v>0.){"area changed, selected cell unchanged"}else{"no confirmed area delta"});
+            proof.probe.attempted.insert(cell);proof.probe.current=None;proof.todo=None;
+        }
+    }
+    if proof.probe.current.is_none(){
+        let candidate=world.resource::<NativeSessionPlay>().bridge.surface().and_then(|f|
+            left.iter().filter_map(|d|f.cell_at(*d)).find(|cell|!proof.probe.attempted.contains(cell)&&f.frost_cell(*cell).is_some_and(|v|v>0)));
+        if let Some(cell)=candidate{
+            let play=world.resource::<NativeSessionPlay>();
+            let frost=play.bridge.surface();
+            proof.probe.current=Some(cell);
+            proof.probe.scalar=frost.and_then(|f|f.frost_cell(cell));
+            proof.probe.last_change=proof.into;
+            proof.probe.sample_area_start=area;
+            proof.probe.sample_offered=proof.probe.offered;
+            let cell_area=frost.and_then(|f|f.cell_area_m2(cell));
+            if let Some(e)=play.bridge.economy(){let t=e.selected();
+                println!("E330_REAL aim role={:?} cell={cell:?} frost={:?} cell_area_m2={cell_area:?} tool={} index={} owned={} supported={} sandbox={} catalog_area_m2_s={} cadence_s={} nominal_reach={} confirmed_area={area:?} source_sequence={:?}",
+                    play.bridge.role(),proof.probe.scalar,t.id,e.selected_index(),e.is_owned(e.selected_index()),t.supported,e.sandbox(),t.area_per_s,t.pulse_s,t.reach_m,play.bridge.source_sequence());}
+            proof.todo=target_surface(world,cell);
+        }
+    }
+}
 
 pub(super) fn install(app: &mut App) {
     let Some(out) = std::env::var_os("FOREST_LIFE_PROOF").map(PathBuf::from) else { return };
@@ -50,7 +191,7 @@ pub(super) fn install(app: &mut App) {
     println!("E339_PROOF assumed_thaw={warm}");
     app.insert_resource(LifeProof {
         out, warm, frame: 0, asked: false, settled: 0., shots: Vec::new(), at: 0, into: 0,
-        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, tour: warm, strict_done: false, watched_frames: 0, queue: Vec::new(), reach: 0.5, dog: None, todo: None, cost: default(),
+        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, tour: warm, strict_done: false, watched_frames: 0, queue: Vec::new(), reach: 0.5, dog: None, todo: None, probe: default(), cost: default(),
     })
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
@@ -143,12 +284,17 @@ fn steer(world: &mut World) {
     let pilot = world.resource::<Pilot>();
     let (dir, ahead, pitch) = (pilot.dir, pilot.heading, pilot.pitch);
     let camera = actual_view(world);
+    // The target phase is a test of accepted ordinary input, never a second
+    // simulation. Read the actual current selected tool and body before
+    // deciding any movement; do not keep the previous frame's nominal reach.
+    let tool = aim_read(world);
     let mut proof = world.resource_mut::<LifeProof>();
+    if let Some(tool)=tool{proof.reach=tool.base;}
     let dt = 1. / 30.;
     let mut movement = crate::MovementInput::default();
     let mut heat = false;
     if !proof.tour {
-        let Some((_, at, _)) = proof.dog.clone() else { return };
+        let Some(at) = proof.dog.as_ref().map(|(_,at,_)|*at) else { return };
         let turn = |to: DVec3| ahead.cross(to).dot(-dir).atan2(ahead.dot(to));
         match proof.thaw {
             0 => {
@@ -168,26 +314,36 @@ fn steer(world: &mut World) {
             }
             1 | 2 => {
                 let Some((_, camera)) = camera else { return };
-                let aim = if proof.thaw == 1 { proof.todo.unwrap_or(at) } else { at + at.normalize() * 0.45 };
-                let to = aim - camera.eye;
+                let aim = if proof.thaw == 1 {proof.todo.unwrap_or(at)} else { at + at.normalize() * 0.45 };
+                // Camera is the real proof view for sight; ordinary heat
+                // uses the current accepted runtime camera body read.
+                let eye=if proof.thaw==1{tool.map_or(camera.eye,|t|t.origin)}else{camera.eye};
+                let to = aim - eye;
                 let Some(direction) = to.try_normalize() else { return };
                 let flat = to - dir * to.dot(dir);
                 let off = if flat.length() > 0.1 { turn(flat.normalize()) } else { 0. };
                 let down = direction.dot(dir).clamp(-1., 1.).asin() - pitch;
                 movement.yaw_rad = off.clamp(-2. * dt, 2. * dt);
                 movement.pitch_rad = down.clamp(-1.5 * dt, 1.5 * dt);
-                let reach = flat.length();
-                movement.forward = if proof.thaw == 1 && reach > proof.reach * 0.75 && off.abs() < 0.3 { 0.6 } else { 0. };
-                // The real starting breath can reach ground from a crouched
-                // stance; the actual move is still processed by normal input.
-                movement.crouch = proof.thaw == 1 && proof.reach < 2.;
-                // Slowly around the place: no point stays behind an obstacle.
-                if proof.thaw == 1 && proof.into % 240 > 160 { movement.right = if proof.into % 960 < 480 { 0.7 } else { -0.7 }; }
-                // Only an ordinary tool action with a confirmed aiming target
-                // and an actual nearly-aligned camera is offered.
-                heat = proof.thaw == 1 && proof.todo.is_some()
-                    && camera.forward.angle_between(direction) < 0.08
-                    && off.abs() < 0.08 && down.abs() < 0.08;
+                if proof.thaw==1&&proof.todo.is_some(){
+                    let Some(tool)=tool else{return};
+                    let horizontal=flat.length();let distance=to.length();let reach=tool.reach(direction);
+                    // A standing-floor envelope is for downward ground only;
+                    // still approach within nominal horizontal reach. If the
+                    // standing witness is unavailable, retain a short-tool
+                    // crouch. No old horizontal-only range test.
+                    let close_h=horizontal<=tool.base*0.9;
+                    let close_3d=distance<=reach*0.96;
+                    movement.crouch=tool.base<2.&&tool.standing_eye.is_none();
+                    movement.forward=if (!close_h||!close_3d)&&horizontal>0.06&&off.abs()<0.3{0.6}else{0.};
+                    // Bounded last-resort sidestep for a stalled route, not a
+                    // periodic displacement during an otherwise successful shot.
+                    let stalled=proof.into.saturating_sub(proof.probe.last_change);
+                    if stalled>90&&stalled%60<25{movement.right=if stalled%120<60{0.45}else{-0.45};}
+                    proof.probe.reach_m=reach;proof.probe.distance_m=distance;
+                    heat=close_h&&close_3d&&movement.forward==0.&&movement.right==0.
+                        &&tool.forward.angle_between(direction)<0.035&&off.abs()<0.04&&down.abs()<0.04;
+                }
             }
             3 => {
                 let away = -tangent(at, dir);
@@ -216,10 +372,12 @@ fn steer(world: &mut World) {
         // A third of a turn, then a calm look.
         movement.yaw_rad = if proof.frame % 90 < 40 { 3. * dt * 0.6 } else { 0. };
     }
-    let tool = world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy().map(|e| (e.sandbox(), e.selected_index(), f64::from(e.selected().reach_m))));
-    let mut proof = world.resource_mut::<LifeProof>();
-    if let Some((_, _, reach)) = tool { proof.reach = reach; }
-    let buy = tool.is_some_and(|t| t.0 && t.1 != TOOL) && proof.frame % 30 == 0;
+    let buy = tool.is_some_and(|t| t.sandbox && t.index != TOOL) && proof.frame % 30 == 0;
+    drop(proof);
+    // This counts only offers placed on an actual unpaused queued input,
+    // not accepted pulses. Only the canonical post-dispatch area/scalar is
+    // success evidence, since the owner may still reject or block the offer.
+    let mut offered=false;
     if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>()
         && let Some((frame, _)) = play.queued.as_mut() && !frame.simulation_paused
     {
@@ -228,7 +386,9 @@ fn steer(world: &mut World) {
             return;
         }
         frame.local = crate::RuntimeInput { movement, controls_enabled: true, heat_held: heat, ..default() };
+        offered=heat;
     }
+    if offered{let mut p=world.resource_mut::<LifeProof>();p.probe.offered=p.probe.offered.saturating_add(1);}
 }
 /// Entry, fade and failure UI belong to E341, not to the evidence camera.
 fn proof_may_present(world: &World) -> bool {
@@ -429,8 +589,14 @@ fn real(
     let left: Vec<DVec3> = world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.surface())
         .map(|f| disc.iter().filter(|d| f.frost_at(**d) != Some(0)).copied().collect()).unwrap_or(disc);
     if proof.into % 90 == 0 {
-        println!("E330_REAL step={} status={:?} far={far:.2} frozen_points={} thawed={:?} phase={:?} shown={shown}", proof.thaw, world.resource::<NativeSessionPlay>().status, left.len(),
+        let play=world.resource::<NativeSessionPlay>();
+        println!("E330_REAL step={} status={:?} far={far:.2} frozen_points={} thawed={:?} phase={:?} shown={shown}", proof.thaw, play.status, left.len(),
             life.thawed.get(&id), life.cycle.phase(id));
+        if proof.thaw==1&&let Some(e)=play.bridge.economy(){let t=e.selected();
+            println!("E330_REAL readback id={id:?} role={:?} cell={:?} frost={:?} tool={} index={} sandbox={} nominal_reach={} actual_body_distance={:.3} planning_reach={:.3} area_delta={:?} source_sequence={:?} queued_heat_frames={}",
+                life.places.get(&id).map(|p|&p.role),proof.probe.current,proof.probe.scalar,t.id,e.selected_index(),e.sandbox(),t.reach_m,
+                proof.probe.distance_m,proof.probe.reach_m,difference(play.bridge.area_m2(),proof.probe.area_start),play.bridge.source_sequence(),proof.probe.offered);}
+
     }
     let next = match proof.thaw {
         0 => {
@@ -439,23 +605,28 @@ fn real(
             far < (proof.reach * 0.5).max(2.6)
         }
         1 => {
-            // Give up on a place that cannot be reached.
-            if proof.into > 1200 {
-                println!("E330_REAL place not completely reachable, {} points left", left.len());
+            // Keep the original frame cap. Do not equate time spent on a
+            // slow real tool, a missing receipt or another cell with an
+            // inaccessible terrain assertion.
+            if proof.into > THAW_FRAME_LIMIT {
+                let play=world.resource::<NativeSessionPlay>();
+                let area=play.bridge.area_m2();
+                let delta=difference(area,proof.probe.area_start);
+                let diagnosis=diagnose_contact(world,contacts);
+                let outcome=if delta.is_some_and(|v|v>0.){"confirmed thaw, time budget exhausted"}
+                    else if proof.probe.offered==0{"no aligned in-range input offered"}else{"no confirmed area delta in frame budget"};
+                println!("E330_REAL place incomplete, {} points left reason={outcome} offered_frames={} confirmed_area_delta={delta:?} last_distance={:.3} last_reach={:.3} attempted_cells={} {diagnosis}",left.len(),proof.probe.offered,proof.probe.distance_m,proof.probe.reach_m,proof.probe.attempted.len());
                 shot(world, &format!("1b-nicht-fertig-{}.png", proof.frame));
                 if proof.strict_done { return next_place(world, proof); }
                 (proof.dog, proof.into, proof.detour, proof.thaw) = (proof.queue.pop(), 0, 0, 0);
+                proof.probe=default();proof.todo=None;
                 if proof.dog.is_none() {
                     println!("E330_REAL FAIL no reachable target completely thawed");
                     world.write_message(AppExit::error());
                 }
                 return;
             }
-            // Aim at the real sampled ice/water or earth surface, not a
-            // different-radius approximation of the center of the habitat.
-            proof.todo = left.get(proof.into as usize / 40 % left.len().max(1)).and_then(|d| {
-                world.resource::<WorldView>().terrain.sample(*d).map(|s| s.direction * s.water_surface_radius_m.unwrap_or(s.ground_radius_m))
-            });
+            if !canon_thawed{update_probe(world,proof,&left,contacts);}
             canon_thawed
         }
         2 => {
@@ -532,6 +703,7 @@ fn real(
     if proof.thaw == 0 && proof.into > 1500 {
         println!("E330_REAL place not reached, trying the next one");
         (proof.dog, proof.into, proof.detour) = (proof.queue.pop(), 0, 0);
+        proof.probe=default();proof.todo=None;
         if proof.dog.is_none() {
             println!("E330_REAL FAIL no target reachable");
             world.write_message(AppExit::error());
@@ -542,7 +714,9 @@ fn real(
         proof.thaw += 1;
         proof.into = 0;
         proof.watched_frames = 0;
-        proof.todo = Some(at);
+        // Phase 1 gets its first real frost target on the next proof read;
+        // phase 3 keeps the original offscreen admission sentinel.
+        proof.todo = if proof.thaw==1{proof.probe=default();None}else{Some(at)};
         println!("E330_REAL step {} frame={}", proof.thaw, proof.frame);
     }
 }
@@ -552,6 +726,7 @@ fn next_place(world: &World, proof: &mut LifeProof) {
     proof.queue.sort_by(|a, b| (b.1.normalize() - here).length().total_cmp(&(a.1.normalize() - here).length()));
     (proof.thaw, proof.into, proof.detour, proof.settled) = (0, 0, 0, 0.);
     proof.walk = (DVec3::ZERO, 1., 0.);
+    proof.probe=default();proof.todo=None;
     proof.dog = proof.queue.pop();
     if proof.dog.is_none() {
         println!("E330_REAL all places visited, frame={}", proof.frame);
@@ -624,5 +799,19 @@ mod presentation_gate_tests {
         world.resource_mut::<LoadingScreen>().dismiss(epoch);
         tidy(world);
         assert_eq!(world.get::<Visibility>(root), Some(&Visibility::Hidden));
+    }
+}
+
+#[cfg(test)]
+mod proof_bounds_tests {
+    use super::*;
+    #[test] fn sample_timeout_respects_real_cadence_and_original_place_limit(){
+        assert_eq!(sample_stall_frames(1.),180);
+        assert_eq!(sample_stall_frames(4.),450);
+        assert_eq!(sample_stall_frames(100.),THAW_FRAME_LIMIT);
+        assert_eq!(sample_stall_frames(f64::NAN),SAMPLE_STALL_FRAMES);
+        assert_eq!(difference(Some(3.),Some(2.)),Some(1.));
+        assert_eq!(difference(None,Some(2.)),None);
+        assert_eq!(difference(Some(1.),Some(2.)),None);
     }
 }
