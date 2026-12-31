@@ -2879,17 +2879,6 @@
       "updated": "2026-12-31T19:54:19+00:00"
     },
     {
-      "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/world_design/fleet_stage/",
-        "docs/world-design/fleet-stage-closure.md"
-      ],
-      "note": "ba4525ee actual independent native-only faa08e4e art QA stage 985 rows/520761289B, 12/12 negatives, old canonical baseline984 passed and preserved, release packager remains Doti; exact launcher slot6",
-      "updated": "2026-12-31T21:13:35+00:00"
-    },
-    {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -2901,18 +2890,6 @@
       ],
       "note": "2eed3b7f actual whole local layout parity24/24+8 invalid; optimized selected single projection integrated root afb98bd3. Native compile/replay pending",
       "updated": "2026-12-31T21:17:58+00:00"
-    },
-    {
-      "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/world_design/fleet/",
-        "docs/world-design/fleet-launch.md",
-        "examples/support/forest_session_station_autoproof.rs"
-      ],
-      "note": "b564abeb exact FAA stage 22/22 launcher and 7/7 visible proof; actual combined full real Rust metadata Exit0 62.29s, root integrated afb98bd3; true native batch pending",
-      "updated": "2026-12-31T21:18:04+00:00"
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
@@ -2950,6 +2927,20 @@
       ],
       "note": "User explicitly 22:19 gave dbcee9e4 final artwork and requested clockwise radial progress ring 12-to-12 blue-red-orange. Exact new child file only (not Doti loading.rs/mod.rs), existing real gate state and artwork rotation/fade/quiet behavior retained, no fake progress/timer. Native proof after current FAA gate run; no Cargo/GPU during root runner.",
       "updated": "2026-12-31T21:20:33+00:00"
+    },
+    {
+      "task": "WORLD-FLEET-LAUNCH-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/fleet/",
+        "docs/world-design/fleet-launch.md",
+        "examples/support/forest_session_station_autoproof.rs",
+        "tools/world_design/fleet_stage/",
+        "docs/world-design/fleet-stage-closure.md"
+      ],
+      "note": "User explicitly confirmed final dbcee9e4 original Winterwald GLB. Add separate exact final native-only QA pin + helper/launcher/native driver, keep FAA historical stage/pins unchanged, verify original self-contained deps and immutable canonical baseline and exact extension. Prepare code now; do not stage heavy copy during 47381/73728 native gate batch, wait root signal. Doti canonical packager still reserved, no release claim.",
+      "updated": "2026-12-31T21:21:27+00:00"
     }
   ],
   "acks": [
@@ -3171,5 +3162,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:20:39+00:00"
+  "reported_at": "2026-12-31T21:21:29+00:00"
 }
