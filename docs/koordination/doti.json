@@ -2105,10 +2105,12 @@
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/object_mark_presentation_cache.rs",
+        "src/forest_planet/global_object_replica.rs",
         "docs/abnahme/E343-object-perf-doti.md"
       ],
-      "note": "Object marks revision cost/local delta index and reuse; no E247 Core snow renderer edits",
-      "updated": "2026-12-31T12:04:25+00:00"
+      "note": "Extends existing object-mark presentation package with shared read-only cache and compatible Guest adapter, no Core snow renderer",
+      "updated": "2026-12-31T12:07:41+00:00"
     }
   ],
   "acks": [
@@ -2173,5 +2175,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:04:28+00:00"
+  "reported_at": "2026-12-31T12:07:42+00:00"
 }
