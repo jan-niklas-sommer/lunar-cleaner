@@ -111,3 +111,7 @@ ECS-Fallbacktests PASS, `rustfmt`/`git diff --check` sauber. Headless ECS-
 Testausführung und echte neue Bildschirmbilder (720/800/1080, lange
 Fehlermeldung/Zurück, reduzierte Bewegung, verschiedene Gate-Anteile) sind
 weiter gemeinsame Restnachweise; nicht als bereits visuell abgenommen behandeln.
+
+## Revised larger seasonal loading cover actual native result, 22:55 CET
+
+Exact source `890c07a04ba400c62b43fe4b7a91f52abcbdfc9f`, Opt2 diagnostic feature build Exit0 after 410.986s, EXE SHA256 `af32e9a305cc617e9b03f7953bca2114329cc67fcebcb604c2d44ec635ea5bfc`, final dbcee stage same audited 985 original source rows. Actual Medium fresh native proof Exit0, elapsed8097ms total28.567s, profile6d4b2a71916c1edf, actual opaque cover submitted/current spawn assets/reveal verified all true and 3 stable frames. Two real 1280x800 native screenshots visually inspected show large dark fullscreen globe, seasonal dark/colored ring, real rotation, normal in-game Fieldbook unmodified. User received both pictures and requested refinement (actual icicles/grass/drifting leaves outside arc, open 30-degree top gap, rounded ends); separate next candidate. No newly created save or paid Fleet assertion in this run. Evidence `E341-seasonal-globe-890c07a0-medium-native.log`.
