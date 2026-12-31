@@ -97,109 +97,41 @@ fn stroke_rgb(turn: f32) -> [f32; 3] {
     STOPS[6].1
 }
 
-fn segment_mask(x: f32, y: f32, a: (f32, f32), b: (f32, f32), half: f32) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0., 1.);
-    (half + 0.5 - (x - a.0 - t * dx).hypot(y - a.1 - t * dy)).clamp(0., 1.)
-}
+const ARC_START: f32 = 15. * std::f32::consts::PI / 180.;
+const ARC_SWEEP: f32 = 330. * std::f32::consts::PI / 180.;
 
-fn snow_crystal(x: f32, y: f32) -> f32 {
-    let mut mask: f32 = 0.;
-    for i in 0..6 {
-        let a = i as f32 * std::f32::consts::TAU / 6.;
-        let (sin, cos) = a.sin_cos();
-        let rotate = |u: f32, v: f32| (cos * u - sin * v, sin * u + cos * v);
-        mask = mask.max(segment_mask(x, y, (0., 0.), rotate(0., 8.), 0.86));
-        for side in [-1., 1.] {
-            mask = mask.max(segment_mask(
-                x,
-                y,
-                rotate(0., 5.4),
-                rotate(side * 2.7, 7.3),
-                0.70,
-            ));
-        }
+// The cap centers are inset from the requested angular bounds so the rounded
+// stroke itself, rather than its center line, defines the exact 15°/345° gap.
+fn arc_coverage(angle: f32, radius: f32, portion: f32) -> f32 {
+    if portion <= 0. {
+        return 0.;
     }
-    mask
-}
-
-fn grass_blades(x: f32, y: f32) -> f32 {
-    // Three softly bent stems with distinct tips, rooted toward the planet.
-    let mut mask: f32 = 0.;
-    for (a, b, c) in [
-        ((-3.5, -7.), (-5., 0.), (-8., 4.)),
-        ((0., -7.), (0.8, 1.), (0., 8.)),
-        ((3.5, -7.), (4.5, -0.5), (7.5, 6.)),
-    ] {
-        mask = mask.max(segment_mask(x, y, a, b, 1.3));
-        mask = mask.max(segment_mask(x, y, b, c, 0.8));
-    }
-    mask
-}
-
-fn autumn_leaf(x: f32, y: f32) -> f32 {
-    let (sin, cos) = 0.42_f32.sin_cos();
-    let u = x * cos - y * sin;
-    let v = x * sin + y * cos;
-    // A pointed organic leaf with a short stem (rather than a stamped emoji).
-    let body = ((1. - (u.abs() / 7.8).powf(1.35)) * 4.8 - v.abs() + 0.5).clamp(0., 1.)
-        * (8.3 - u.abs()).clamp(0., 1.);
-    body.max(segment_mask(u, v, (-7., 0.), (-10., -1.), 0.8))
-}
-
-fn flame(x: f32, y: f32) -> f32 {
-    // A tapered, gently leaning tongue; nested warm light is handled by color.
-    let t = ((y + 7.) / 15.).clamp(0., 1.);
-    let center = 2.3 * t * t - 1.6 * (t * std::f32::consts::PI).sin();
-    let width = 5.8 * (1. - t).sqrt() * (0.62 + 0.38 * (t * std::f32::consts::PI).sin());
-    let body = (width - (x - center).abs() + 0.5).clamp(0., 1.)
-        * (y + 7.5).clamp(0., 1.)
-        * (8.5 - y).clamp(0., 1.);
-    body
-}
-
-fn seasonal_motif(angle: f32, radius: f32) -> (f32, [f32; 3]) {
-    let tau = std::f32::consts::TAU;
-    let v = radius - RING_RADIUS;
-    // All motifs are inside the actual ring stroke. On unfilled segments only
-    // a subdued neutral etching remains; the seasonal color requires fill.
-    for (turn, kind) in [
-        (0.045, 0),
-        (0.135, 0),
-        (0.225, 0),
-        (0.35, 1),
-        (0.45, 1),
-        (0.55, 1),
-        (0.67, 2),
-        (0.76, 2),
-        (0.84, 2),
-        (0.925, 3),
-        (0.975, 3),
-    ] {
-        let u = ((angle - turn * tau + std::f32::consts::PI).rem_euclid(tau)
-            - std::f32::consts::PI)
-            * RING_RADIUS;
-        if u.abs() > 12. {
-            continue;
-        }
-        return match kind {
-            0 => (snow_crystal(u, v), [214., 241., 250.]),
-            1 => (grass_blades(u, v), [216., 241., 159.]),
-            2 => (autumn_leaf(u, v), [251., 206., 129.]),
-            _ => (flame(u, v), [255., 214., 118.]),
+    let end = ARC_START + ARC_SWEEP * portion.min(1.);
+    let inset = (RING_HALF_WIDTH / RING_RADIUS).asin();
+    let lo = ARC_START + inset;
+    let hi = end - inset;
+    if hi < lo {
+        return 0.;
+    } // first visible discrete step is wider than two caps
+    let distance = if (lo..=hi).contains(&angle) {
+        (radius - RING_RADIUS).abs()
+    } else {
+        let d = |at: f32| {
+            let delta = angle - at;
+            ((radius - RING_RADIUS).powi(2)
+                + 4. * radius * RING_RADIUS * (delta * 0.5).sin().powi(2))
+            .sqrt()
         };
-    }
-    (0., [0.; 3])
+        d(lo).min(d(hi))
+    };
+    (RING_HALF_WIDTH - distance + 0.5).clamp(0., 1.)
 }
 
 #[derive(Clone, Copy)]
 struct RingSample {
     angle: f32,
     radius: f32,
-    radial_alpha: f32,
     shade: f32,
-    motif: f32,
-    motif_rgb: [f32; 3],
 }
 
 impl RingSample {
@@ -215,45 +147,32 @@ impl RingSample {
         }
         let rim = smooth((distance / RING_HALF_WIDTH - 0.58) / 0.42);
         let angle = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
-        let (motif, motif_rgb) = seasonal_motif(angle, radius);
         Some(Self {
             angle,
             radius,
-            motif,
-            motif_rgb,
-            radial_alpha: (RING_HALF_WIDTH - distance + 0.5).clamp(0., 1.),
             shade: 1. - 0.22 * rim,
         })
     }
 
     fn rgba(self, step: usize) -> [u8; 4] {
-        let tau = std::f32::consts::TAU;
-        let sweep = step.min(RING_STEPS) as f32 * tau / RING_STEPS as f32;
-        let (coverage, angle) = if step == 0 {
-            (0., 0.)
-        } else if step >= RING_STEPS {
-            (1., self.angle)
-        } else if self.angle <= sweep {
-            let distance = self.angle.min(sweep - self.angle) * self.radius;
-            ((0.5 + distance).clamp(0., 1.), self.angle)
+        let track = arc_coverage(self.angle, self.radius, 1.);
+        let fill = arc_coverage(
+            self.angle,
+            self.radius,
+            step.min(RING_STEPS) as f32 / RING_STEPS as f32,
+        );
+        let coverage = if track > 0. {
+            (fill / track).clamp(0., 1.)
         } else {
-            // Only pixel-footprint AA may touch the start/end boundary. There
-            // is no rounded cap extending past a confirmed angular fraction.
-            let end = self.angle - sweep;
-            let start = tau - self.angle;
-            (
-                (0.5 - end.min(start) * self.radius).clamp(0., 1.),
-                if start < end { 0. } else { sweep },
-            )
+            0.
         };
-        let track = mix_rgb(TRACK, [124., 155., 159.], 0.13 * self.motif);
-        let season = mix_rgb(stroke_rgb(angle / tau), self.motif_rgb, 0.78 * self.motif);
-        let rgb = mix_rgb(track, season, coverage);
+        let season = stroke_rgb(((self.angle - ARC_START) / ARC_SWEEP).clamp(0., 1.));
+        let rgb = mix_rgb(TRACK, season, coverage);
         [
             (rgb[0] * self.shade).round() as u8,
             (rgb[1] * self.shade).round() as u8,
             (rgb[2] * self.shade).round() as u8,
-            (255. * self.radial_alpha).round() as u8,
+            (255. * track).round() as u8,
         ]
     }
 }
@@ -290,6 +209,322 @@ fn ring_atlas() -> Image {
     );
     atlas.sampler = ImageSampler::linear();
     atlas
+}
+
+// Small independent, shaded alpha silhouettes, not marks on the progress
+// texture. They are composited as foreground UI objects at actual arc roots.
+const NATURE_SIZE: usize = 80;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NatureKind {
+    Ice,
+    Grass,
+    Leaf,
+}
+#[derive(Component)]
+pub(super) struct NatureDecoration {
+    kind: NatureKind,
+    after: usize,
+    phase: f32,
+    height: f32,
+}
+#[derive(Default)]
+pub(super) struct NatureMotion {
+    epoch: Option<u64>,
+    elapsed: f32,
+}
+
+fn polygon_alpha(x: f32, y: f32, points: &[(f32, f32)]) -> f32 {
+    let mut inside = false;
+    let mut distance = f32::INFINITY;
+    for i in 0..points.len() {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-8)).clamp(0., 1.);
+        distance = distance.min((x - a.0 - t * dx).hypot(y - a.1 - t * dy));
+    }
+    (0.5 + if inside { distance } else { -distance }).clamp(0., 1.)
+}
+fn line_alpha(x: f32, y: f32, a: (f32, f32), b: (f32, f32), width: f32) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-8)).clamp(0., 1.);
+    (width + 0.5 - (x - a.0 - t * dx).hypot(y - a.1 - t * dy)).clamp(0., 1.)
+}
+fn over(pixel: &mut [f32; 4], rgb: [f32; 3], alpha: f32) {
+    let a = alpha.clamp(0., 1.);
+    let old = pixel[3] * (1. - a);
+    let total = a + old;
+    if total > 0. {
+        for i in 0..3 {
+            pixel[i] = (rgb[i] * a + pixel[i] * old) / total;
+        }
+        pixel[3] = total;
+    }
+}
+fn nature_pixel(kind: NatureKind, x: f32, y: f32) -> [u8; 4] {
+    let mut p = [0.; 4];
+    match kind {
+        NatureKind::Ice => {
+            // Frost clings to the upper rim; the irregular, faceted icicles
+            // have individually varying widths, lengths and bright edges.
+            let ridge = [
+                (3., 11.),
+                (10., 7.),
+                (18., 10.),
+                (24., 5.),
+                (37., 8.),
+                (46., 4.),
+                (55., 9.),
+                (66., 5.),
+                (76., 11.),
+                (76., 20.),
+                (61., 21.),
+                (48., 17.),
+                (35., 21.),
+                (19., 18.),
+                (3., 19.),
+            ];
+            over(
+                &mut p,
+                [177., 222., 235.],
+                polygon_alpha(x, y, &ridge) * 0.95,
+            );
+            // Tiny actual frost-crystal sprigs grow out of the snowy cap.
+            for (cx, cy, r) in [(25., 8., 6.5), (55., 9., 7.)] {
+                for branch in 0..6 {
+                    let a = branch as f32 * std::f32::consts::TAU / 6.;
+                    let (sn, cs) = a.sin_cos();
+                    let rotate = |u: f32, v: f32| (cx + cs * u - sn * v, cy + sn * u + cs * v);
+                    let main = line_alpha(x, y, (cx, cy), rotate(0., r), 0.7);
+                    let left = line_alpha(x, y, rotate(0., r * 0.66), rotate(-2., r * 0.88), 0.5);
+                    let right = line_alpha(x, y, rotate(0., r * 0.66), rotate(2., r * 0.88), 0.5);
+                    over(&mut p, [228., 249., 255.], main.max(left).max(right) * 0.94);
+                }
+            }
+            for (root, w, len, lean) in [
+                (12., 13., 52., -2.),
+                (27., 12., 69., 3.),
+                (42., 15., 46., -4.),
+                (58., 12., 61., 4.),
+                (70., 8., 38., -1.),
+            ] {
+                let a = (root - w * 0.5, 15.);
+                let b = (root + w * 0.5, 15.);
+                let tip = (root + lean, len);
+                let poly = [
+                    a,
+                    b,
+                    (root + w * 0.16, 15. + (len - 15.) * 0.56),
+                    tip,
+                    (root - w * 0.22, 15. + (len - 15.) * 0.48),
+                ];
+                let mask = polygon_alpha(x, y, &poly);
+                let local = ((x - (root - w * 0.5)) / w).clamp(0., 1.);
+                let rgb = mix_rgb([204., 246., 253.], [44., 106., 153.], smooth(local));
+                over(&mut p, rgb, mask * 0.94);
+                let facet = [a, (root - w * 0.09, 15.), tip];
+                over(
+                    &mut p,
+                    [232., 251., 255.],
+                    polygon_alpha(x, y, &facet) * mask * 0.24,
+                );
+                let glint = line_alpha(
+                    x,
+                    y,
+                    (root - w * 0.29, 18.),
+                    (root + lean - 0.8, len - 5.),
+                    0.55,
+                );
+                over(&mut p, [216., 249., 255.], glint * mask * 0.56);
+            }
+        }
+        NatureKind::Grass => {
+            // Layer broad and fine tapering curved blades with asymmetric
+            // silhouette, dark roots and sunlit tips. No flat glyph surface.
+            for (root, tip, h, w, shade) in [
+                (16., 3., 46., 6., 0.15),
+                (26., 12., 65., 7., 0.32),
+                (36., 31., 71., 7., 0.46),
+                (47., 57., 60., 8., 0.24),
+                (59., 75., 48., 6., 0.42),
+                (31., 18., 39., 5., 0.65),
+                (44., 48., 76., 7., 0.72),
+                (54., 68., 36., 5., 0.61),
+                (39., 25., 53., 6., 0.56),
+            ] {
+                let mut pts = [(0., 0.); 14];
+                for j in 0..=6 {
+                    let t = j as f32 / 6.;
+                    let xx = root + (tip - root) * t * t;
+                    let yy = 75. - h * t;
+                    pts[j] = (xx - w * (1. - t).powf(0.7) * 0.5, yy);
+                }
+                for j in (0..=6).rev() {
+                    let t = j as f32 / 6.;
+                    let xx = root + (tip - root) * t * t;
+                    let yy = 75. - h * t;
+                    pts[13 - j] = (xx + w * (1. - t).powf(0.7) * 0.5, yy);
+                }
+                let m = polygon_alpha(x, y, &pts);
+                let t = ((75. - y) / h).clamp(0., 1.);
+                let dark = mix_rgb([27., 77., 47.], [69., 124., 49.], shade);
+                let light = mix_rgb([90., 166., 65.], [176., 214., 99.], shade);
+                over(&mut p, mix_rgb(dark, light, smooth(t)), m);
+            }
+        }
+        NatureKind::Leaf => {
+            let leaf = [
+                (8., 45.),
+                (13., 31.),
+                (23., 23.),
+                (32., 18.),
+                (45., 15.),
+                (60., 9.),
+                (72., 8.),
+                (70., 24.),
+                (65., 35.),
+                (59., 47.),
+                (48., 56.),
+                (35., 62.),
+                (23., 60.),
+                (12., 53.),
+            ];
+            let m = polygon_alpha(x, y, &leaf);
+            let diagonal = ((x + y - 55.) / 45.).clamp(0., 1.);
+            let base = mix_rgb([236., 157., 47.], [158., 65., 30.], smooth(diagonal));
+            over(&mut p, base, m);
+            // Midrib and lateral veins inhabit the actual leaf silhouette.
+            let vein = line_alpha(x, y, (13., 50.), (69., 12.), 0.9);
+            over(&mut p, [252., 203., 98.], vein * m * 0.85);
+            for (a, b) in [
+                ((28., 40.), (22., 27.)),
+                ((37., 34.), (34., 19.)),
+                ((45., 28.), (48., 15.)),
+                ((28., 40.), (34., 57.)),
+                ((40., 32.), (49., 49.)),
+                ((51., 24.), (59., 36.)),
+            ] {
+                over(
+                    &mut p,
+                    [243., 185., 83.],
+                    line_alpha(x, y, a, b, 0.55) * m * 0.65,
+                );
+            }
+            over(
+                &mut p,
+                [141., 79., 41.],
+                line_alpha(x, y, (3., 65.), (19., 47.), 1.25),
+            );
+        }
+    }
+    [
+        (p[0].round() as u8),
+        (p[1].round() as u8),
+        (p[2].round() as u8),
+        (p[3] * 255.).round() as u8,
+    ]
+}
+fn nature_image(kind: NatureKind) -> Image {
+    let mut pixels = Vec::with_capacity(NATURE_SIZE * NATURE_SIZE * 4);
+    for y in 0..NATURE_SIZE {
+        for x in 0..NATURE_SIZE {
+            pixels.extend(nature_pixel(kind, x as f32 + 0.5, y as f32 + 0.5));
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: NATURE_SIZE as u32,
+            height: NATURE_SIZE as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::linear();
+    image
+}
+fn decor_step(degrees: f32) -> usize {
+    (((degrees - 15.) / 330.).clamp(0., 1.) * RING_STEPS as f32).ceil() as usize
+}
+fn ring_root(degrees: f32, offset: f32) -> (f32, f32) {
+    let a = degrees.to_radians();
+    let r = RING_RADIUS * RING_UI_SIZE / RING_SIZE as f32 + offset;
+    (CENTER_X + r * a.sin(), CENTER_Y - r * a.cos())
+}
+fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Image>) {
+    let ice = images.add(nature_image(NatureKind::Ice));
+    let grass = images.add(nature_image(NatureKind::Grass));
+    let leaf = images.add(nature_image(NatureKind::Leaf));
+    for (kind, handle, deg, offset, w, h, phase) in [
+        (NatureKind::Ice, &ice, 32., 13., 43., 36., 0.),
+        (NatureKind::Ice, &ice, 55., 12., 50., 40., 0.7),
+        (NatureKind::Ice, &ice, 76., 8., 32., 32., 1.5),
+        (NatureKind::Grass, &grass, 145., 8., 46., 36., 0.),
+        (NatureKind::Grass, &grass, 169., 11., 57., 41., 1.),
+        (NatureKind::Grass, &grass, 192., 10., 52., 39., 1.9),
+        (NatureKind::Grass, &grass, 216., 8., 43., 34., 2.8),
+        (NatureKind::Leaf, &leaf, 283., 17., 30., 27., 0.4),
+        (NatureKind::Leaf, &leaf, 307., 23., 29., 26., 1.9),
+        (NatureKind::Leaf, &leaf, 330., 18., 25., 24., 3.1),
+    ] {
+        let (x, y) = ring_root(deg, offset);
+        let top = match kind {
+            NatureKind::Ice => y - h * 0.12,
+            NatureKind::Grass => y - h * 0.93,
+            NatureKind::Leaf => y - h * 0.5,
+        };
+        let mut node = pos(x - w * 0.5, top, w, h);
+        node.display = Display::None;
+        commands.spawn((
+            Name::new("E341 organic seasonal foreground"),
+            ChildOf(parent),
+            NatureDecoration {
+                kind,
+                after: decor_step(deg),
+                phase,
+                height: h,
+            },
+            Pickable::IGNORE,
+            ImageNode::new(handle.clone()),
+            UiTransform::IDENTITY,
+            node,
+        ));
+    }
+}
+fn nature_pose(
+    kind: NatureKind,
+    step: usize,
+    after: usize,
+    height: f32,
+    phase: f32,
+    elapsed: f32,
+    quiet: bool,
+) -> UiTransform {
+    if quiet {
+        return UiTransform::IDENTITY;
+    }
+    let t = elapsed * 0.85 + phase;
+    match kind {
+        NatureKind::Ice => UiTransform::IDENTITY,
+        NatureKind::Grass => {
+            let grow =
+                (0.45 + 0.55 * (step.saturating_sub(after) as f32 / 3.).clamp(0., 1.)).min(1.);
+            UiTransform {
+                scale: Vec2::new(1., grow),
+                translation: Val2::px(0., height * (1. - grow) * 0.5),
+                rotation: Rot2::radians(t.sin() * 0.035),
+            }
+        }
+        NatureKind::Leaf => UiTransform {
+            translation: Val2::px((t * 1.1).sin() * 7., (t * 0.8).cos() * 6.),
+            rotation: Rot2::radians(phase - 1.6 + t.sin() * 0.25),
+            ..UiTransform::IDENTITY
+        },
+    }
 }
 
 #[derive(Component)]
@@ -526,6 +761,7 @@ pub(super) fn spawn(
         },
         pos(208., 125., 184., 184.),
     ));
+    spawn_nature(&mut commands, parent, &mut images);
 }
 
 pub(super) fn rotate(
@@ -570,8 +806,26 @@ pub(super) fn update(
             Without<Meter>,
             Without<CopyLine>,
             Without<Back>,
+            Without<NatureDecoration>,
         ),
     >,
+    mut decor: Query<
+        (
+            &NatureDecoration,
+            &mut Node,
+            &mut UiTransform,
+            &mut ImageNode,
+        ),
+        (
+            Without<LoadingArt>,
+            Without<ProgressRing>,
+            Without<Sheet>,
+            Without<Back>,
+            Without<Meter>,
+            Without<CopyLine>,
+        ),
+    >,
+    mut nature_motion: Local<NatureMotion>,
     mut parts: FullscreenParts,
     mut history: Local<LayoutHistory>,
 ) {
@@ -587,11 +841,14 @@ pub(super) fn update(
         return;
     }
     let mut ring_active = false;
+    let mut displayed_step = 0;
+    let quiet = settings.as_ref().is_some_and(|s| s.quiet);
     if let Ok((mut state, mut image)) = ring.single_mut() {
         ring_active = active && images.contains(image.image.id());
         let count = model.gates.ordered().iter().filter(|&&b| b).count();
-        let instant = settings.is_some_and(|s| s.quiet) || model.phase != Phase::Building;
+        let instant = quiet || model.phase != Phase::Building;
         let step = state.advance(model.epoch(), count, instant, time.delta_secs());
+        displayed_step = step;
         let rect = Some(ring_frame(step));
         if image.rect != rect {
             image.rect = rect;
@@ -600,6 +857,38 @@ pub(super) fn update(
     }
     let full = ring_active && parts.sheet.single().is_ok();
     paint_fullscreen(&mut parts, &mut history, full, model.opacity);
+    if nature_motion.epoch != model.epoch() || quiet {
+        nature_motion.epoch = model.epoch();
+        nature_motion.elapsed = 0.;
+    } else if full && model.phase == Phase::Building && time.delta_secs().is_finite() {
+        nature_motion.elapsed = (nature_motion.elapsed + time.delta_secs().clamp(0., 0.05)) % 1000.;
+    }
+    for (d, mut node, mut pose, mut image) in &mut decor {
+        let visible = full && displayed_step >= d.after;
+        let display = if visible {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if visible {
+            pose.set_if_neq(nature_pose(
+                d.kind,
+                displayed_step,
+                d.after,
+                d.height,
+                d.phase,
+                nature_motion.elapsed,
+                quiet,
+            ));
+            let tint = Color::WHITE.with_alpha(model.opacity);
+            if image.color != tint {
+                image.color = tint;
+            }
+        }
+    }
     for (mut node, planet, progress) in &mut artwork {
         if planet {
             portrait_rect(&mut node, progress, full);
@@ -653,12 +942,9 @@ mod tests {
 
     fn sample(turn: f32) -> RingSample {
         RingSample {
-            angle: turn * std::f32::consts::TAU,
+            angle: ARC_START + turn * ARC_SWEEP,
             radius: RING_RADIUS,
-            radial_alpha: 1.,
             shade: 1.,
-            motif: 0.,
-            motif_rgb: [0.; 3],
         }
     }
 
@@ -667,7 +953,7 @@ mod tests {
         let track = sample(0.25).rgba(0);
         assert_eq!(sample(0.05).rgba(0), track);
         assert_eq!(sample(0.25).rgba(STEPS_PER_GATE), track);
-        let blue = sample(0.04).rgba(STEPS_PER_GATE);
+        let blue = sample(0.05).rgba(STEPS_PER_GATE);
         assert!(blue[2] > blue[0] && blue[2] > blue[1]);
         let green = sample(0.49).rgba(24);
         assert!(green[1] > green[0] && green[1] > green[2]);
@@ -790,29 +1076,32 @@ mod tests {
     }
 
     #[test]
-    fn seasonal_motifs_are_inside_fill_and_have_distinct_shapes() {
-        assert!(snow_crystal(0., 0.) > 0.9);
-        assert!(grass_blades(0., -7.) > 0.9);
-        assert!(autumn_leaf(0., 0.) > 0.9);
-        assert!(flame(0., 0.) > 0.9);
-        for shape in [snow_crystal, grass_blades, autumn_leaf, flame] {
-            assert_eq!(shape(14., 14.), 0.);
+    fn organic_silhouettes_are_separate_and_require_real_arc() {
+        for k in [NatureKind::Ice, NatureKind::Grass, NatureKind::Leaf] {
+            assert_eq!(nature_pixel(k, 0.5, 0.5)[3], 0);
+            let mut opaque = 0;
+            for y in 0..80 {
+                for x in 0..80 {
+                    if nature_pixel(k, x as f32 + 0.5, y as f32 + 0.5)[3] > 180 {
+                        opaque += 1;
+                    }
+                }
+            }
+            assert!(opaque > 150 && opaque < 5000, "{k:?} occupied {opaque}");
         }
-        let angle = 0.135 * std::f32::consts::TAU;
-        let (motif, motif_rgb) = seasonal_motif(angle, RING_RADIUS);
-        assert!(motif > 0.9);
-        let s = RingSample {
-            angle,
-            radius: RING_RADIUS,
-            radial_alpha: 1.,
-            shade: 1.,
-            motif,
-            motif_rgb,
-        };
-        let off = s.rgba(0);
-        let on = s.rgba(12);
-        assert!(on[0] > off[0] + 50 && on[2] > off[2] + 100);
-        assert_eq!(s.rgba(3), off);
+        assert!(decor_step(32.) < decor_step(169.) && decor_step(169.) < decor_step(307.));
+        assert_eq!(decor_step(345.), RING_STEPS);
+        for deg in [0_f32, 5., 10., 350., 355.] {
+            assert_eq!(arc_coverage(deg.to_radians(), RING_RADIUS, 1.), 0.);
+        }
+        // Fixed and advancing rounded ends are tangent to angular boundaries,
+        // not beyond them except the one-pixel antialias fringe.
+        assert!(arc_coverage(15_f32.to_radians(), RING_RADIUS, 1.) < 0.7);
+        assert!(arc_coverage(345_f32.to_radians(), RING_RADIUS, 1.) < 0.7);
+        let end = ARC_START + ARC_SWEEP / 3.;
+        assert!(arc_coverage(end - 0.05, RING_RADIUS, 1. / 3.) > 0.8);
+        assert_eq!(arc_coverage(end + 0.02, RING_RADIUS, 1. / 3.), 0.);
+        assert_eq!(arc_coverage(ARC_START, RING_RADIUS, 0.), 0.);
     }
 
     #[test]
@@ -828,15 +1117,20 @@ mod tests {
             assert_eq!(alpha(RING_SIZE / 2, RING_SIZE / 2), 0);
             assert_eq!(
                 alpha(RING_SIZE / 2, RING_SIZE / 2 - RING_RADIUS as usize),
+                0
+            );
+            assert_eq!(
+                alpha(RING_SIZE / 2 + RING_RADIUS as usize - 1, RING_SIZE / 2),
                 255
             );
             assert!(frame.max.x <= ATLAS_WIDTH as f32 && frame.max.y <= ATLAS_HEIGHT as f32);
         }
         assert!(
-            RingSample::at(RING_SIZE / 2, RING_SIZE / 2 - RING_RADIUS as usize - 13)
-                .unwrap()
-                .radial_alpha
-                > 0.
+            arc_coverage(
+                std::f32::consts::FRAC_PI_2,
+                RING_RADIUS + RING_HALF_WIDTH,
+                1.
+            ) > 0.
         );
     }
 }

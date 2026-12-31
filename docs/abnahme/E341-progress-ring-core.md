@@ -111,3 +111,44 @@ ECS-Fallbacktests PASS, `rustfmt`/`git diff --check` sauber. Headless ECS-
 Testausführung und echte neue Bildschirmbilder (720/800/1080, lange
 Fehlermeldung/Zurück, reduzierte Bewegung, verschiedene Gate-Anteile) sind
 weiter gemeinsame Restnachweise; nicht als bereits visuell abgenommen behandeln.
+
+## Zweites Nutzerfeedback — offener organischer Jahreszeitenbogen
+
+Ausgang `890c07a04ba400c62b43fe4b7a91f52abcbdfc9f` (tatsächlicher saisonaler
+Ladeschirm). Die 494px-Ring-/440px-Globus-/768px-Renderziel-Gestaltung sowie
+Original-GLB, Kamera, Blickrichtung, Feldbuch-Fallback, Fade und Lade-Gates
+bleiben unverändert. Nur der Ladeschirm erhält diese Änderung.
+
+- Offener 330°-Bogen, Beginn der tatsächlichen gefüllten Winkelausdehnung bei
+  15° im Uhrzeigersinn ab 12 Uhr, Ende bei 345°, 30° tatsächliche Lücke oben.
+  Runde Endkappen der Spur und des laufenden Fortschritts. Die Kappenmittelpunkte
+  liegen um `asin(13/207)` nach innen versetzt, sodass auch die runde Außenform
+  die bestätigte Winkelgrenze nicht überschreitet (ausgenommen Pixel-AA).
+  Ungefüllt bleibt die Spur dunkel; 6/6 bestätigt den vollständigen offenen
+  Bogen. Kein Timer und keine erfundenen Prozentzahlen.
+- Keine auf die Ringoberfläche gemalten Jahreszeiten-Icons mehr. Separate
+  schattierte und antialiasierte Alpha-Silhouetten werden als Vordergrund-
+  Geometrie im bestehenden UI platziert: unregelmäßig lange blau-weiße
+  facettierte Eiszapfen mit kleinen tatsächlichen Frostkristall-Ausläufern am
+  Schneerand, unten geschichtete verschieden hohe und gebogene Grashalme
+  mit dunklen Wurzeln und hellen Spitzen, links oben ockerfarbene Blätter mit
+  sichtbarer Mittelrippe und Seitenadern. Die Dekorationen wurzeln an der
+  realen Bogenposition, ragen daraus hervor und werden erst nach dem
+  tatsächlich dargestellten bestätigten Bogenabschnitt sichtbar.
+- Gras wächst anhand des bestätigten Fortschritts (nicht Zeit), seine Wurzel
+  bleibt am Ring. Herbstblätter schweben/rotieren in kleinen begrenzten
+  UiTransform-Bewegungen; keine neuen Partikel/Renderer. Bei Ruhemodus
+  statisch, bei neuer Epoch zurückgesetzt, zeitliche Dekobewegung nur in
+  `Building`; bei Gate-Rücknahme verschwinden unbestätigte Elemente sofort.
+  Elterneigene Ladeopacity wird auch auf alle neuen Dekorationen angewendet.
+  Drei einmalig erzeugte 80×80-RGBA8-Sprites (=76.8 kB) und bestehender
+  unveränderlicher Zustandsatlas; keine pro Frame angelegte Textur.
+
+**Prüfungen:** 5/5 direkte isolierte Rust-Quelltests PASS (0.10 s), darunter
+exakter 30°-Spalt, gerundete Grenzen ohne vorgetäuschte Winkelfüllung, echte
+Gate-Rücknahme, unterschiedliche getrennte Alpha-Silhouetten und deren
+Freischaltwinkel, bestehender GLB-Freiraum sowie Atlasrahmen/Transparenz.
+Bevy-0.20.1-Metadata-Typcheck der vollständigen tatsächlichen UI-Systeme und
+ECS-Testsignaturen PASS; Rustfmt und Git-Diff-Prüfung. Keine Cargo-/GPU-
+Ausführung durch dieses Arbeitspaket. Native finale Sichtprüfung/Animation
+und Fallbackprüfung im gemeinsamen Kernteam-Build ausdrücklich offen.
