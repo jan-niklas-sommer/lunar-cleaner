@@ -177,6 +177,12 @@ impl GlobalMapAdapter {
             return Err("duplicate actual road ID".into());
         }
         let base=*villages.iter().find(|v|v.is_homebase).ok_or("missing verified home village")?;
+        // Presentation-only: failure to bind the exact embedded design must
+        // never stop a valid game/save from opening or attach partial labels.
+        let curated=match world_design::bind_embedded(selected,partition.world().seed,layout.radius_m(),layout.terrain_settings(),&villages) {
+            Ok(v)=>v,
+            Err(err)=>{eprintln!("WORLD_DESIGN_REJECTED seed={} {err}",partition.world().seed);None}
+        };
         Ok(Self {
             world: partition.world(),
             radius_m: layout.radius_m(),
@@ -184,7 +190,7 @@ impl GlobalMapAdapter {
             requires_compact:selected.is_some(),
             selected_recipe: selected,
             terrain_settings: layout.terrain_settings(),
-            curated: None,
+            curated,
             road_geometry: roads.into_boxed_slice(),
             villages: villages.into_boxed_slice(),
             homebase_direction:base.direction,homebase_village:Some(base.id),
@@ -816,6 +822,13 @@ mod curated_atlas_map_tests {
         let settings = StorySettings { village_region_extra_m:0., village_milestones:vec![VillageMilestone { id:1, threshold_ppm:1_000_000, status:VillageStatus::Restored,reward:1 }],planet_completion_reward:1 };
         let story = GlobalStoryAdapter::new(&layout,&frost,&settings).unwrap();
         let mut adapter = GlobalMapAdapter::new(&layout,&frost,&settings,4).unwrap();
+        assert_eq!(adapter.world_design().unwrap().title(),"Funkeltau");
+        assert_eq!(adapter.world_design().unwrap().landmarks().len(),7);
+        assert_eq!(adapter.village_design(VillageId(121)).unwrap().name,"Sonnenquell");
+        // Test-only remove the auto-initialized labels to compare the original
+        // map-frame and deliberately exercise rejections for external fixtures.
+        let embedded=adapter.curated.take().unwrap();
+        assert_eq!(embedded.villages().len(),6);
         let home = *layout.villages().iter().find(|v|v.is_homebase).unwrap();
         let pose = MapPlayerPose::new(home.direction,home.access_heading).unwrap();
         let before = adapter.host_frame(&frost,&story,pose).unwrap();

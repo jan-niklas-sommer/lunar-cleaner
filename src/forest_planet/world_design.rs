@@ -10,6 +10,10 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const WORLD_DESIGN_VERSION: u32 = 1;
+// File schema and actual frozen terrain recipe versions are different contracts.
+const CURATED_SEED: u64 = 42;
+const SELECTED_RECIPE_V1: u32 = 1;
+const SELECTED_RECIPE_V2_CURATED: u32 = 2;
 const MAX_BYTES: usize = 256 * 1024;
 const MAX_VILLAGES: usize = 128;
 const MAX_LANDMARKS: usize = 384;
@@ -35,6 +39,28 @@ impl DesignSize {
             Self::Medium => "medium",
             Self::Large => "large",
         }
+    }
+    /// Immutable witness coordinates were authored for these exact selected
+    /// profile terms. This is only an atlas-compatibility check; the generator
+    /// continues to obtain its own physical settings from the frozen profile.
+    fn witnessed_recipe(self, recipe: SelectedPlanetRecipe, radius_m: f64) -> bool {
+        let (radius, graph, villages, links, subdivisions, resolution) = match self {
+            Self::Small => (1000.0, 28, 6, 2, 8, 131_072),
+            Self::Medium => (2000.0, 56, 24, 5, 8, 262_144),
+            Self::Large => (6250.0, 128, 120, 16, 11, 1_048_576),
+        };
+        recipe.size_id == self.recipe_id()
+            && matches!(
+                recipe.version,
+                SELECTED_RECIPE_V1 | SELECTED_RECIPE_V2_CURATED
+            )
+            && recipe.biome_version == BIOME_RECIPE_VERSION
+            && radius_m == radius
+            && recipe.graph_face_side == graph
+            && recipe.village_count == villages
+            && recipe.additional_links == links
+            && recipe.vegetation_subdivisions == subdivisions
+            && recipe.face_resolution == resolution
     }
     const fn recipe_id(self) -> u8 {
         match self {
@@ -243,8 +269,7 @@ impl WorldDesign {
         if recipe.size_id != d.size.recipe_id() || seed != d.seed {
             return Ok(None);
         }
-        if recipe.version != WORLD_DESIGN_VERSION
-            || recipe.biome_version != BIOME_RECIPE_VERSION
+        if !d.size.witnessed_recipe(recipe, radius_m)
             || radius_m.to_bits() != d.radius_m.to_bits()
             || usize::from(recipe.village_count) != d.village_count
             || actual.len() != d.village_count
@@ -326,6 +351,54 @@ impl WorldDesign {
             landmarks: landmarks.into_boxed_slice(),
         }))
     }
+}
+
+// Assets are embedded into the executable so runtime stage recipes do not need
+// another mutable-file lookup. Only parse the one actual selected size once at
+// map construction; a legacy/foreign profile does not even parse the catalogue.
+impl DesignSize {
+    fn embedded(self) -> &'static str {
+        match self {
+            Self::Small => include_str!("../../assets/world_design/planet_small.toml"),
+            Self::Medium => include_str!("../../assets/world_design/planet_medium.toml"),
+            Self::Large => include_str!("../../assets/world_design/planet_large.toml"),
+        }
+    }
+}
+
+/// Bind an embedded catalogue only for the witnessed seed42 and exact selected
+/// physical terms, V1 or the explicit unchanged-geography V2 curated marker.
+/// Same-size arbitrary historical profiles continue to get no labels. Validate
+/// every real village ID/coordinate even on V2 before exposing any metadata.
+pub(super) fn bind_embedded(
+    selected: Option<SelectedPlanetRecipe>,
+    seed: u64,
+    radius_m: f64,
+    terrain_settings: ForestTerrainSettings,
+    actual: &[VillageAnchor],
+) -> Result<Option<BoundWorldDesign>, String> {
+    let Some(recipe) = selected else {
+        return Ok(None);
+    };
+    if seed != CURATED_SEED || terrain_settings != ForestTerrainSettings::default() {
+        return Ok(None);
+    }
+    let size = match recipe.size_id {
+        0 => DesignSize::Small,
+        1 => DesignSize::Medium,
+        2 => DesignSize::Large,
+        _ => return Ok(None),
+    };
+    if !size.witnessed_recipe(recipe, radius_m) {
+        return Ok(None);
+    }
+    let source = WorldDesign::from_toml(size.embedded())?;
+    if source.size() != size || source.seed() != CURATED_SEED {
+        return Err(
+            "world design: embedded catalogue identity differs from witnessed size/seed".into(),
+        );
+    }
+    source.bind(selected, seed, radius_m, terrain_settings, actual)
 }
 
 #[cfg(test)]
@@ -507,6 +580,97 @@ mod tests {
         );
     }
     #[test]
+    fn embedded_catalogues_are_bounded_unique_and_actual_small_v1_v2_match() {
+        let sizes = [
+            (DesignSize::Small, 6, 7),
+            (DesignSize::Medium, 24, 10),
+            (DesignSize::Large, 120, 41),
+        ];
+        for (size, n, landmarks) in sizes {
+            let d = WorldDesign::from_toml(size.embedded()).unwrap();
+            assert_eq!(d.size(), size);
+            assert_eq!(d.seed(), 42);
+            assert_eq!(d.0.villages.len(), n);
+            assert_eq!(d.0.landmarks.len(), landmarks);
+        }
+        let l = fixture();
+        let mut recipe = l.selected_planet_recipe().unwrap();
+        let v1 = bind_embedded(
+            Some(recipe),
+            l.seed(),
+            l.radius_m(),
+            l.terrain_settings(),
+            l.villages(),
+        )
+        .unwrap()
+        .unwrap();
+        recipe.version = SELECTED_RECIPE_V2_CURATED;
+        let v2 = bind_embedded(
+            Some(recipe),
+            l.seed(),
+            l.radius_m(),
+            l.terrain_settings(),
+            l.villages(),
+        )
+        .unwrap()
+        .unwrap();
+        // Both recipe markers must verify these same actual source anchors;
+        // this check is metadata-only, the live V2 generation is separately proved.
+        assert_eq!(v1.villages(), v2.villages());
+        assert_eq!(v1.landmarks(), v2.landmarks());
+        assert_eq!(v1.title(), "Funkeltau");
+        for v in l.villages() {
+            assert_eq!(v2.village(v.id).unwrap().direction, v.direction);
+        }
+        recipe.additional_links += 1;
+        assert!(
+            bind_embedded(
+                Some(recipe),
+                l.seed(),
+                l.radius_m(),
+                l.terrain_settings(),
+                l.villages()
+            )
+            .unwrap()
+            .is_none()
+        );
+        recipe.additional_links -= 1;
+        assert!(
+            bind_embedded(
+                Some(recipe),
+                43,
+                l.radius_m(),
+                l.terrain_settings(),
+                l.villages()
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            bind_embedded(
+                None,
+                l.seed(),
+                l.radius_m(),
+                l.terrain_settings(),
+                l.villages()
+            )
+            .unwrap()
+            .is_none()
+        );
+        let mut bad_l = l.villages().to_vec();
+        bad_l[0].id = VillageId(u32::MAX);
+        assert!(
+            bind_embedded(
+                Some(recipe),
+                l.seed(),
+                l.radius_m(),
+                l.terrain_settings(),
+                &bad_l
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn applicable_wrong_radius_recipe_count_and_actual_id_fail() {
         let l = fixture();
         let s = text();
@@ -515,7 +679,7 @@ mod tests {
         assert!(bind(&d).is_err());
         let d = WorldDesign::from_toml(&s).unwrap();
         let mut bad = l.selected_planet_recipe().unwrap();
-        bad.version = 2;
+        bad.version = 3;
         assert!(
             d.bind(
                 Some(bad),
