@@ -2491,16 +2491,16 @@
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "6433a312 actual Mesh parity 1/1 integrated Main ebf4cc58, current actual 34m movement passed scope, per-sync native profile still open; no visual simplification.",
-      "updated": "2026-12-31T23:12:20+00:00"
+      "note": "Actual bounded Chrome f870/f1009 PostUpdate object frost 97.521/88.659 ms. Investigate actual new cap derivation and reuse/cache with bounded work, exact visual parity; no game/build or central edit.",
+      "updated": "2026-12-31T23:34:38+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
@@ -2918,14 +2918,14 @@
     },
     {
       "task": "E341-LOADING-RING-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "User approved exact CPU final individual icicles. Actual native 059e93fa startup PASS with final ring but actual Bevy ImageNode Auto letterboxes square texture in tall narrow node, making tiny ice. Exact Ice-only Stretch matches approved CPU dimensions, no redesign, no other art or GPU.",
-      "updated": "2026-12-31T23:12:26+00:00"
+      "note": "Approved exact native ring integrated c36965a1; fresh medium actual 3959 native PASS 6631ms and approved final screen delivered. First globe blank separated from approved art.",
+      "updated": "2026-12-31T23:34:41+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
@@ -2960,8 +2960,8 @@
     },
     {
       "task": "PERF-LIGHTING-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "examples/support/forest_session_visuals.rs",
@@ -2969,8 +2969,8 @@
         "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "User stutter blocker: actual baseline weather_tick no_weather resets clear/sky/adjusted rig on transient readiness. Safe strictly optical retained same-owner sky/rig only, clear on owner/fault/menu, current rebase; no physical/weather/contact/terrain authority or new render mode. Own source-only isolated worktree.",
-      "updated": "2026-12-31T22:29:47+00:00"
+      "note": "507855c7 integrated 3959 native sync walk all 1244 frames continuous optical surface and stable weather after one Off-Scene transition. No authority bypass.",
+      "updated": "2026-12-31T23:34:44+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:12:30+00:00"
+  "reported_at": "2026-12-31T23:34:46+00:00"
 }
