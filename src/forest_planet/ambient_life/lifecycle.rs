@@ -99,6 +99,9 @@ pub struct Lifecycle {
     retiring: BTreeMap<LifeId, Leave>,
     /// Round robin start for the expensive sight question.
     next: Option<LifeId>,
+    /// Per-frame queue, capacity reused across ticks instead of allocating and
+    /// stable-sorting a fresh vector of candidates every frame.
+    waiting: Vec<LifeId>,
 }
 
 impl Lifecycle {
@@ -113,6 +116,7 @@ impl Lifecycle {
         self.phases.clear();
         self.retiring.clear();
         self.next = None;
+        self.waiting.clear();
     }
     pub fn len(&self) -> usize {
         self.phases.len()
@@ -196,21 +200,8 @@ impl Lifecycle {
         }
         let retiring = &self.retiring;
         let leave = |id: &LifeId| retiring.get(id).copied().unwrap_or(Leave::Stay);
-        let mut waiting: Vec<LifeId> = self
-            .phases
-            .iter()
-            .filter(|(id, p)| match p {
-                Phase::Ready { .. } => true,
-                Phase::Present { .. } => leave(id) != Leave::Stay,
-                _ => false,
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        // Whoever already has credit goes on first, then the queue moves.
-        let start = self.next.map_or(0, |n| waiting.partition_point(|id| *id < n));
-        waiting.rotate_left(start);
-        let credit = |p: Phase| matches!(p, Phase::Ready { hidden_s } | Phase::Present { hidden_s } if hidden_s > 0.);
-        waiting.sort_by_key(|id| !credit(self.phases[id]));
+        let mut waiting = std::mem::take(&mut self.waiting);
+        waiting_order(&self.phases, self.next, &self.retiring, &mut waiting);
         for (n, id) in waiting.iter().copied().enumerate() {
             let phase = self.phases[&id];
             if n >= budget {
@@ -257,9 +248,33 @@ impl Lifecycle {
                 _ => {}
             }
         }
+        self.waiting = waiting;
         self.phases.retain(|_, p| *p != Phase::Ineligible);
         self.retiring.retain(|id, _| matches!(self.phases.get(id), Some(Phase::Present { .. })));
         out
+    }
+}
+
+/// Two ordered passes replace the old stable priority sort. A BTreeMap is
+/// already sorted by LifeId; each pass walks the exact rotated key order,
+/// first credited candidates and then uncredited ones. Work O(P log P) in the
+/// worst case because retirement membership is a map lookup, but no comparison
+/// sort (and therefore no repeated phase lookup in the comparator), nor any
+/// new queue allocation once capacity reaches the observed high-water mark.
+fn waiting_order(phases: &BTreeMap<LifeId, Phase>, next: Option<LifeId>, retiring: &BTreeMap<LifeId, Leave>, out: &mut Vec<LifeId>) {
+    out.clear();
+    let start = next.unwrap_or(LifeId { seed: 0, place: 0, slot: 0 });
+    for credit in [true, false] {
+        for (&id, phase) in phases.range(start..).chain(phases.range(..start)) {
+            let hidden_s = match phase {
+                Phase::Ready { hidden_s } => *hidden_s,
+                Phase::Present { hidden_s } if retiring.contains_key(&id) => *hidden_s,
+                _ => continue,
+            };
+            if (hidden_s > 0.) == credit {
+                out.push(id);
+            }
+        }
     }
 }
 
@@ -280,6 +295,29 @@ mod tests {
             .flat_map(|_| l.tick(&all, DT, T, 8, 4, |_, _| !seen))
             .map(|(_, s)| s)
             .collect()
+    }
+    #[test]
+    fn reused_queue_matches_original_stable_sort_and_rotated_ties() {
+        let phases: BTreeMap<_, _> = (0..100u16).map(|i| (id(i), match i % 4 {
+            0 => Phase::Queued,
+            1 => Phase::Ready { hidden_s: if i % 3 == 0 { 0.3 } else { 0. } },
+            2 => Phase::Present { hidden_s: if i % 5 == 0 { 0.2 } else { 0. } },
+            _ => Phase::Away { left_s: 2. },
+        })).collect();
+        let retiring: BTreeMap<_, _> = (0..100u16).filter(|i| i % 4 == 2 && i % 3 != 0).map(|i| (id(i), Leave::Fled)).collect();
+        let mut actual = Vec::new();
+        for start in [None, Some(id(0)), Some(id(14)), Some(id(49)), Some(id(100))] {
+            let mut reference: Vec<_> = phases.iter().filter(|(i, p)| match p {
+                Phase::Ready { .. } => true,
+                Phase::Present { .. } => retiring.contains_key(i),
+                _ => false,
+            }).map(|(i, _)| *i).collect();
+            let offset = start.map_or(0, |n| reference.partition_point(|i| *i < n));
+            reference.rotate_left(offset);
+            reference.sort_by_key(|i| !matches!(phases[i], Phase::Ready { hidden_s } | Phase::Present { hidden_s } if hidden_s > 0.));
+            waiting_order(&phases, start, &retiring, &mut actual);
+            assert_eq!(actual, reference);
+        }
     }
     #[test]
     fn frozen_places_stay_empty_even_unseen() {

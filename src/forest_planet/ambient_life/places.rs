@@ -142,8 +142,12 @@ fn disc(at: DVec3, r: f64) -> Vec<DVec3> {
 pub fn ground_ready(samples: &[DVec3], clear: impl Fn(&DVec3) -> bool) -> bool {
     samples.len() % DISC_SAMPLES == 0
         && samples.chunks(DISC_SAMPLES).all(|ring| {
-            ring.iter().take(7).all(&clear)
-                && ring.iter().filter(|d| clear(d)).count() * 10 >= ring.len() * 9
+            // The first seven are mandatory. Once those pass, only the ten
+            // rim cells remain: at most one may be frozen (16/17 == 94%).
+            // Do not query the same canonical frost cells twice; also stop
+            // once a second frozen rim cell makes the footprint impossible.
+            ring[..7].iter().all(&clear)
+                && ring[7..].iter().filter(|d| !clear(d)).take(2).count() < 2
         })
 }
 
@@ -402,7 +406,7 @@ pub fn habitats(layout: &ForestLayout, terrain: &ForestTerrain, observer: DVec3,
             if !calm {
                 return None;
             }
-            let open = terrain.sample(dir)?.moisture;
+            let open = s.moisture; // Reuse the exact sample above, not a second terrain query.
             let species = match id.unit(40) + 0.25 * (open - 0.5) {
                 k if k < 0.36 => Species::Hare,
                 k if k < 0.66 => Species::Fox,
@@ -447,6 +451,22 @@ fn face_direction(face: u8, u: f64, v: f64) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ground_ready_reads_each_canonical_cell_only_once() {
+        let all: Vec<_> = (0..DISC_SAMPLES).map(|i| DVec3::splat(i as f64)).collect();
+        let calls = std::cell::Cell::new(0);
+        let clear = |_: &DVec3| { calls.set(calls.get() + 1); true };
+        assert!(ground_ready(&all, clear));
+        assert_eq!(calls.get(), 17, "old path performed 24 reads on every clear disc");
+        calls.set(0);
+        assert!(!ground_ready(&all, |d| { calls.set(calls.get() + 1); d.x != 7. && d.x != 8. }));
+        assert_eq!(calls.get(), 9);
+        for mask in 0..(1usize << DISC_SAMPLES) {
+            let clear = |d: &DVec3| mask & (1usize << d.x as usize) != 0;
+            let expected = all.iter().take(7).all(&clear) && all.iter().filter(|d| clear(d)).count() * 10 >= all.len() * 9;
+            assert_eq!(ground_ready(&all, clear), expected);
+        }
+    }
     #[test]
     fn shore_and_float_need_their_own_clear_footprints() {
         let mut both = disc(DVec3::Y * 1000., 1.);
