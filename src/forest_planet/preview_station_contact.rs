@@ -57,7 +57,11 @@ impl StationContactSolid{
         let denom=dir.dot(frame.up)-slope*dir.dot(frame.back);if denom<=0.{return None;}
         let rad=(frame.origin.dot(frame.up)+intercept-slope*frame.origin.dot(frame.back))/denom;
         let p=frame.to_local(dir*rad);
-        (rad.is_finite()&&rad>0.&&rad<=cap&&p.x>=self.min.x&&p.x<=self.max.x&&p.z>=self.min.z&&p.z<=self.max.z).then_some(rad)
+        // V2 generated panels share exact closed edges. Resolve numerical
+        // body-space ray projection noise at those mathematical seams only;
+        // never change original station tolerance or sample physical grade.
+        let edge=if self.name.starts_with("COL_Foundation_"){GEOMETRY_TOL}else{0.};
+        (rad.is_finite()&&rad>0.&&rad<=cap&&p.x>=self.min.x-edge&&p.x<=self.max.x+edge&&p.z>=self.min.z-edge&&p.z<=self.max.z+edge).then_some(rad)
     }
     fn overlaps_horizontal_rect(&self,a:DVec3,d:DVec3,mut lo:f64,mut hi:f64,radius:f64)->bool{
         // On this segment piece, nearest rectangle excess is affine in
