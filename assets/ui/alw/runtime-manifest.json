@@ -476,6 +476,21 @@
       "sha256": "7143584536c2e2f243e4d16cb74c38d4b30860a07d5a8d2a11b146f495a87181",
       "bytes": 14251
     },
+    "assets/ui/alw/icons/raster/doppel_unkrautbrenner-192.png": {
+      "git_blob": "9dda5881e8544f88b7fb1bc0079a81cbcc551588",
+      "sha256": "19cdfd0049b05293260ba605d2a6d096c72661c47d812b20c8bd38c5a1158006",
+      "bytes": 37406
+    },
+    "assets/ui/alw/icons/raster/doppel_unkrautbrenner-64.png": {
+      "git_blob": "444c5ee0f37d533c4c47c02ff19b2dbe0bd6deb6",
+      "sha256": "61702cefa9c62e735c36551d446bc7a1e7b9e8366e80f92a6784be6e8e02c464",
+      "bytes": 6163
+    },
+    "assets/ui/alw/icons/raster/doppel_unkrautbrenner-96.png": {
+      "git_blob": "28fa5559aa4520e25b8cf76efc944c1adce88e97",
+      "sha256": "6e881b7512a77c4bafd3e84536b04d14d95299ca070c32aacd7fd4ab4387d7c4",
+      "bytes": 11992
+    },
     "assets/ui/alw/icons/raster/feuerstock-192.png": {
       "git_blob": "e6b402389ed8e4a505b573a16e6820a721c1ea1f",
       "sha256": "a7d5e561a77f387028d10e17f7ff93ced0a487352d86f1dfd65a1cd7dbb3456d",

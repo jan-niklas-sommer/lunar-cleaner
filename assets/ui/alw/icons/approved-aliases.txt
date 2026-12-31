@@ -6,3 +6,4 @@ feuerstock=feuerstock
 atem=atem
 bunsenbrenner=bunsenbrenner
 unkrautbrenner=unkrautbrenner
+doppel_unkrautbrenner=doppel_unkrautbrenner
