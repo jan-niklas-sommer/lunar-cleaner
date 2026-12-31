@@ -12,7 +12,8 @@ pub(super) fn install(app: &mut App) {
 }
 use bevy::{
     asset::{RenderAssetUsages, UntypedAssetLoadFailedEvent},
-    camera::visibility::NoFrustumCulling,
+    camera::{primitives::Aabb, visibility::{NoAutoAabb, NoFrustumCulling}},
+    math::Vec3A,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
 };
@@ -113,6 +114,10 @@ pub(super) fn setup(
         Transform::IDENTITY,
         Visibility::Hidden,
         NotShadowCaster,
+        Aabb::default(),
+        NoAutoAabb,
+        // The first complete strip publishes an exact padded bound. Invalid
+        // geometry keeps the historical conservative no-culling fallback.
         NoFrustumCulling,
         SceneContactTag::Ignore,
     ));
@@ -125,6 +130,7 @@ pub(super) fn setup(
             ..default()
         },
         Transform::IDENTITY,
+        Visibility::Hidden,
     ));
 }
 
@@ -187,7 +193,7 @@ pub(super) fn present(
             commands.entity(e).try_despawn();
             continue;
         }
-        *t = pose;
+        t.set_if_neq(pose);
         if rig.1 == lod {
             *pending = None;
             return;
@@ -317,7 +323,7 @@ fn laser(
         })
     });
     if let Some(next) = next {
-        **pose = next;
+        pose.set_if_neq(next);
         visible.set_if_neq(Visibility::Inherited);
     } else {
         visible.set_if_neq(Visibility::Hidden);
@@ -329,6 +335,30 @@ fn confirmed(hit: &Contact) -> bool {
 }
 
 impl Strip {
+    /// All vertices are already in the current local render frame. The
+    /// additive StandardMaterial uses these positions directly (no custom
+    /// vertex displacement) and the sheet is not a shadow caster. Publish
+    /// bounds from the very same completed geometry, with conservative f32
+    /// padding; never cull from a stale or non-finite box.
+    fn bounds(&self) -> Option<Aabb> {
+        let mut positions = self.v.iter().copied().map(Vec3::from_array);
+        let first = positions.next().filter(|v| v.is_finite())?;
+        let (mut lo, mut hi) = (first, first);
+        for p in positions {
+            if !p.is_finite() { return None; }
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        let mut bounds = Aabb::from_min_max(lo, hi);
+        // Account for f32 midpoint/half-extent roundoff, including a large
+        // LocalFrame translation. The centimetre guard also covers grazing
+        // planes; it does not change the mesh or actual working footprint.
+        let scale = lo.abs().max(hi.abs()).max_element();
+        let pad = 0.01 + scale * (8. * f32::EPSILON);
+        bounds.half_extents += Vec3A::splat(pad);
+        (bounds.center.is_finite() && bounds.half_extents.is_finite()).then_some(bounds)
+    }
+
     fn mesh(self) -> Mesh {
         let n = self.v.len();
         if n == 0 {
@@ -521,7 +551,26 @@ impl Strip {
         }
     }
 }
+/// No false Changed ticks for a stationary/dormant contact. Range and
+/// position are retained while off, exactly like the old renderer.
+fn publish_glow(
+    light: &mut Mut<PointLight>,
+    location: &mut Mut<Transform>,
+    visibility: &mut Mut<Visibility>,
+    lamp: Option<(Vec3, f32)>,
+) {
+    let intensity = if let Some((point, r)) = lamp {
+        let range = r * 1.25 + 1.;
+        if light.range != range { light.range = range; }
+        if location.translation != point { location.translation = point; }
+        620. * r * r
+    } else { 0. };
+    if light.intensity != intensity { light.intensity = intensity; }
+    visibility.set_if_neq(if intensity == 0. { Visibility::Hidden } else { Visibility::Inherited });
+}
+
 pub(super) fn effects(
+    mut commands: Commands,
     f: Option<Res<Fleet>>,
     remote: Option<Res<RemoteFleetArtRead>>,
     time: Res<Time>,
@@ -529,161 +578,236 @@ pub(super) fn effects(
     play: PlayRead,
     world: Res<WorldView>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut layer: Single<(&Mesh3d, &mut Visibility), With<LightSheet>>,
-    mut glow: Single<(&mut PointLight, &mut Transform), With<Glow>>,
+    mut layer: Single<(Entity, &Mesh3d, &mut Visibility, &mut Aabb, Has<NoFrustumCulling>), (With<LightSheet>, Without<Glow>)>,
+    mut glow: Single<(&mut PointLight, &mut Transform, &mut Visibility), With<Glow>>,
     rig: Query<(&Rig, &Transform), Without<Glow>>,
 ) {
-    let (light, location) = &mut *glow;
-    light.intensity = 0.;
-    let (handle, vis) = &mut *layer;
-    **vis = Visibility::Hidden;
-    if f.as_deref().is_none_or(|f|f.index.is_none()){
-        if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
-            // Same original single saucer column/additive mesh. The visual
-            // width is the real selected device aperture/work swath, not a
-            // guessed paid footprint. No wire area/radius -> no impact/ring,
-            // roof steam, or additional lamp. Never invent a free-air beam.
-            if row.rig.tier==crate::transport::FleetTier::Ufo&&row.driven&&row.rig.work.active{
-                if let Some(confirmed)=row.auxiliary{
-                    let p=&profiles.tiers[UFO];
-                    // Verified original Heat_Down is at this frozen local
-                    // socket (original local renderer uses the same offset).
-                    let lens=row.pose.transform_point(Vec3::new(0.,p.aux_y_m as f32,p.aux_z_m as f32));
-                    let foot=Vec3::new(lens.x,confirmed.y,lens.z);
-                    if foot.y<lens.y{
-                        let mut fx=Strip::default();fx.beam(lens,foot,p.width_m as f32*0.5,time.elapsed_secs());
-                        if let Some(mut mesh)=meshes.get_mut(&handle.0){*mesh=fx.mesh();**vis=Visibility::Inherited;}
+    let (light, location, light_vis) = &mut *glow;
+    let (entity, handle, vis, bounds, no_culling) = &mut *layer;
+    // Derive the final presentation before writing any ECS component. The
+    // previous hide-then-show/reset-then-light sequence dirtied unchanged
+    // state, and zero-power lights still entered Bevy's visible-light lists.
+    let (fx, lamp) = (|| {
+        if f.as_deref().is_none_or(|f|f.index.is_none()){
+            if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
+                // Same original single saucer column/additive mesh. The visual
+                // width is the real selected device aperture/work swath, not a
+                // guessed paid footprint. No wire area/radius -> no impact/ring,
+                // roof steam, or additional lamp. Never invent a free-air beam.
+                if row.rig.tier==crate::transport::FleetTier::Ufo&&row.driven&&row.rig.work.active{
+                    if let Some(confirmed)=row.auxiliary{
+                        let p=&profiles.tiers[UFO];
+                        // Verified original Heat_Down is at this frozen local
+                        // socket (original local renderer uses the same offset).
+                        let lens=row.pose.transform_point(Vec3::new(0.,p.aux_y_m as f32,p.aux_z_m as f32));
+                        let foot=Vec3::new(lens.x,confirmed.y,lens.z);
+                        if foot.y<lens.y{
+                            let mut fx=Strip::default();fx.beam(lens,foot,p.width_m as f32*0.5,time.elapsed_secs());
+                            return (fx, None);
+                        }
                     }
                 }
+                return (Strip::default(), None);
             }
-            return;
         }
-    }
-    let (Some(f),Some(play)) = (f,play.view()) else { return; };
-    let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
-        return;
-    };
-    let Some((_, body)) = rig.iter().find(|(rig, _)| rig.0 == i) else {
-        return;
-    };
-    let p = &f.profiles.tiers[i];
-    let mut fx = Strip::default();
-    let t = time.elapsed_secs();
-    let right = body.rotation * Vec3::X;
-    let ground = |dir| {
-        pilot
-            .frame
-            .body_to_local(drive::surface(&world, play.frost, dir))
-            .as_vec3()
-    };
-    let ring = |fx: &mut Strip, dir: DVec3, r: f32, width: f32, col: Vec3, alpha: f32| {
-        let side = tangent(f.heading, dir);
-        let perp = side.cross(dir);
-        for j in 0..=72 {
-            let a = j as f64 * std::f64::consts::TAU / 72.;
-            let ray = side * a.cos() + perp * a.sin();
-            let point = |dist: f32| ground(step_dir(dir, ray, dist as f64)) + Vec3::Y * 0.08;
-            fx.pair(
-                point((r - width).max(0.)),
-                point(r),
-                col,
-                col,
-                alpha,
-                0.,
-                j > 0,
-            )
+        let (Some(f),Some(play)) = (f,play.view()) else { return (Strip::default(), None); };
+        let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
+            return (Strip::default(), None);
+        };
+        let Some((_, body)) = rig.iter().find(|(rig, _)| rig.0 == i) else {
+            return (Strip::default(), None);
+        };
+        let p = &f.profiles.tiers[i];
+        let mut fx = Strip::default();
+        let t = time.elapsed_secs();
+        let right = body.rotation * Vec3::X;
+        let ground = |dir| {
+            pilot
+                .frame
+                .body_to_local(drive::surface(&world, play.frost, dir))
+                .as_vec3()
+        };
+        let ring = |fx: &mut Strip, dir: DVec3, r: f32, width: f32, col: Vec3, alpha: f32| {
+            let side = tangent(f.heading, dir);
+            let perp = side.cross(dir);
+            for j in 0..=72 {
+                let a = j as f64 * std::f64::consts::TAU / 72.;
+                let ray = side * a.cos() + perp * a.sin();
+                let point = |dist: f32| ground(step_dir(dir, ray, dist as f64)) + Vec3::Y * 0.08;
+                fx.pair(
+                    point((r - width).max(0.)),
+                    point(r),
+                    col,
+                    col,
+                    alpha,
+                    0.,
+                    j > 0,
+                )
+            }
+        };
+        if f.work.mode == Mode::Manual && f.altitude <= p.work_altitude_m {
+            if let Some(aim) = f.work.aim_body {
+                let origin = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
+                fx.saucer_marker(
+                    origin,
+                    pilot.frame.body_to_local(aim).as_vec3(),
+                    f.work
+                        .aim_normal
+                        .map(|n| pilot.frame.vector_to_local(n).as_vec3()),
+                    p.width_m as f32 * 0.5,
+                );
+            } else {
+                ring(
+                    &mut fx,
+                    f.work.target(p, f.dir, f.heading),
+                    p.width_m as f32 / 2.,
+                    0.16,
+                    ICE,
+                    0.85,
+                );
+            }
         }
-    };
-    if f.work.mode == Mode::Manual && f.altitude <= p.work_altitude_m {
-        if let Some(aim) = f.work.aim_body {
-            let origin = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
-            fx.saucer_marker(
-                origin,
-                pilot.frame.body_to_local(aim).as_vec3(),
-                f.work
-                    .aim_normal
-                    .map(|n| pilot.frame.vector_to_local(n).as_vec3()),
+        // The device volumes have their own bounded, premultiplied mesh.
+        // Keep the accepted saucer column, rim and drift on the additive sheet.
+        let saucer = i == UFO && f.work.active;
+        let mut lamp = None;
+        if saucer {
+            let lens = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
+            let below = f
+                .work
+                .aim_body
+                .map(|v| pilot.frame.body_to_local(v).as_vec3())
+                .unwrap_or_else(|| ground(f.dir));
+            lamp = fx.saucer(
+                lens,
+                below,
                 p.width_m as f32 * 0.5,
-            );
-        } else {
-            ring(
-                &mut fx,
-                f.work.target(p, f.dir, f.heading),
-                p.width_m as f32 / 2.,
-                0.16,
-                ICE,
-                0.85,
+                t,
+                pilot.frame,
+                &f.work.contacts,
             );
         }
-    }
-    // The device volumes have their own bounded, premultiplied mesh.
-    // Keep the accepted saucer column, rim and drift on the additive sheet.
-    let saucer = i == UFO && f.work.active;
-    let mut lamp = None;
-    if saucer {
-        let lens = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
-        let below = f
+        for hit in f
             .work
-            .aim_body
-            .map(|v| pilot.frame.body_to_local(v).as_vec3())
-            .unwrap_or_else(|| ground(f.dir));
-        lamp = fx.saucer(
-            lens,
-            below,
-            p.width_m as f32 * 0.5,
-            t,
-            pilot.frame,
-            &f.work.contacts,
-        );
-    }
-    for hit in f
-        .work
-        .contacts
-        .iter()
-        .filter(|hit| saucer && hit.body.is_none() && confirmed(hit))
-    {
-        let r = hit.radius as f32;
-        let end = ground(hit.dir) + Vec3::Y * 0.09;
-        let tint = GOLD;
-        ring(&mut fx, hit.dir, r, r.min(0.14 + r * 0.075), tint, 0.58);
-        let spread = (hit.area as f32 / std::f32::consts::PI).sqrt().min(r);
-        for j in 0..42 {
-            let a = j as f32 * 2.39996 + t * 0.23;
-            let u = (j as f32 * 0.618 + t * 0.86).fract();
-            let radius = spread + (r - spread) * ((j as f32 * 0.274).fract());
-            let ray = tangent(f.heading, hit.dir) * a.cos() as f64
-                + f.heading.cross(hit.dir) * a.sin() as f64;
-            let q = ground(step_dir(hit.dir, ray, radius as f64));
-            let h = r.sqrt();
-            let point = q + Vec3::Y * h * (0.06 + 0.38 * u) + right * u * u * 0.23 * h;
-            fx.strand(
-                point,
-                point + Vec3::Y * h * 0.24,
-                0.09 + 0.13 * h * u,
-                tint.lerp(Vec3::ONE, u),
-                0.47 * (1. - u),
-            );
+            .contacts
+            .iter()
+            .filter(|hit| saucer && hit.body.is_none() && confirmed(hit))
+        {
+            let r = hit.radius as f32;
+            let end = ground(hit.dir) + Vec3::Y * 0.09;
+            let tint = GOLD;
+            ring(&mut fx, hit.dir, r, r.min(0.14 + r * 0.075), tint, 0.58);
+            let spread = (hit.area as f32 / std::f32::consts::PI).sqrt().min(r);
+            for j in 0..42 {
+                let a = j as f32 * 2.39996 + t * 0.23;
+                let u = (j as f32 * 0.618 + t * 0.86).fract();
+                let radius = spread + (r - spread) * ((j as f32 * 0.274).fract());
+                let ray = tangent(f.heading, hit.dir) * a.cos() as f64
+                    + f.heading.cross(hit.dir) * a.sin() as f64;
+                let q = ground(step_dir(hit.dir, ray, radius as f64));
+                let h = r.sqrt();
+                let point = q + Vec3::Y * h * (0.06 + 0.38 * u) + right * u * u * 0.23 * h;
+                fx.strand(
+                    point,
+                    point + Vec3::Y * h * 0.24,
+                    0.09 + 0.13 * h * u,
+                    tint.lerp(Vec3::ONE, u),
+                    0.47 * (1. - u),
+                );
+            }
+            if lamp.is_none() || f.work.aim_body.is_none() {
+                lamp = Some((end + Vec3::Y * r * 0.28, r));
+            }
         }
-        if lamp.is_none() || f.work.aim_body.is_none() {
-            lamp = Some((end + Vec3::Y * r * 0.28, r));
-        }
-    }
-    if let Some((point, r)) = lamp {
-        light.range = r * 1.25 + 1.;
-        light.intensity = 620. * r * r;
-        location.translation = point;
-    }
+        (fx, lamp)
+    })();
+    publish_glow(light, location, light_vis, lamp);
     if fx.v.is_empty() {
+        vis.set_if_neq(Visibility::Hidden);
         return;
     }
     if let Some(mut mesh) = meshes.get_mut(&handle.0) {
+        if let Some(next) = fx.bounds() {
+            bounds.set_if_neq(next);
+            if *no_culling { commands.entity(*entity).remove::<NoFrustumCulling>(); }
+        } else if !*no_culling {
+            // Fail open for an unrepresentable bound: preserve the old
+            // behavior rather than incorrectly hiding a visible effect.
+            commands.entity(*entity).insert(NoFrustumCulling);
+        }
         *mesh = fx.mesh();
-        **vis = Visibility::Inherited
+        vis.set_if_neq(Visibility::Inherited);
+    } else {
+        vis.set_if_neq(Visibility::Hidden);
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_glow_only_changes_components_on_real_output_changes() {
+        let mut world = World::new();
+        let e = world.spawn((PointLight { intensity: 0., ..default() },
+            Transform::IDENTITY, Visibility::Hidden)).id();
+        let apply = |world: &mut World, lamp| {
+            let mut query = world.query::<(&mut PointLight, &mut Transform, &mut Visibility)>();
+            let (mut light, mut location, mut visible) = query.get_mut(world, e).unwrap();
+            publish_glow(&mut light, &mut location, &mut visible, lamp);
+        };
+        let dirty = |world: &World| {
+            let e = world.entity(e);
+            [e.get_ref::<PointLight>().unwrap().is_changed(),
+             e.get_ref::<Transform>().unwrap().is_changed(),
+             e.get_ref::<Visibility>().unwrap().is_changed()]
+        };
+        world.clear_trackers();
+        for _ in 0..120 { apply(&mut world, None); }
+        assert_eq!(dirty(&world), [false; 3]);
+        let pos = Vec3::new(1., 2., 3.);
+        apply(&mut world, Some((pos, 2.)));
+        assert_eq!(dirty(&world), [true; 3]);
+        assert_eq!(world.get::<PointLight>(e).unwrap().intensity, 2480.);
+        assert_eq!(world.get::<PointLight>(e).unwrap().range, 3.5);
+        assert_eq!(world.get::<Transform>(e).unwrap().translation, pos);
+        assert_eq!(world.get::<Visibility>(e), Some(&Visibility::Inherited));
+        world.clear_trackers();
+        for _ in 0..120 { apply(&mut world, Some((pos, 2.))); }
+        assert_eq!(dirty(&world), [false; 3]);
+        apply(&mut world, Some((pos + Vec3::X, 2.)));
+        assert_eq!(dirty(&world), [false, true, false]);
+        world.clear_trackers();
+        apply(&mut world, None);
+        assert_eq!(dirty(&world), [true, false, true]);
+        assert_eq!(world.get::<Visibility>(e), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<PointLight>(e).unwrap().intensity, 0.);
+        assert_eq!(world.get::<PointLight>(e).unwrap().range, 3.5);
+        assert_eq!(world.get::<Transform>(e).unwrap().translation, pos + Vec3::X);
+    }
+
+    #[test]
+    fn compact_sheet_bounds_enclose_all_current_vertices_or_fail_open() {
+        let mut sheet = Strip::default();
+        assert!(sheet.bounds().is_none());
+        sheet.beam(Vec3::new(0., 70., 0.), Vec3::new(0., 2., 0.), 25., 0.5);
+        sheet.roof_contact(Vec3::new(8., 21., 3.), Vec3::Y, 8., 0.5);
+        let contains_all = |sheet: &Strip| {
+            let bound = sheet.bounds().unwrap();
+            let lo = bound.min(); let hi = bound.max();
+            assert!(sheet.v.iter().all(|&p| {
+                let p = Vec3A::from_array(p);
+                p.cmpge(lo).all() && p.cmple(hi).all()
+            }));
+            bound
+        };
+        let before = contains_all(&sheet);
+        for p in &mut sheet.v { *p = (Vec3::from_array(*p) + Vec3::splat(75_000.)).to_array(); }
+        let after = contains_all(&sheet);
+        assert_ne!(before, after);
+        assert!((after.center - before.center).min_element() > 74_999.);
+        sheet.v[0][0] = f32::NAN;
+        assert!(sheet.bounds().is_none());
+    }
 
     #[test]
     fn ufo_shares_one_vertical_column_and_keeps_side_impacts_on_roofs() {
