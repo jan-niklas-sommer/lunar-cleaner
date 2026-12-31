@@ -525,6 +525,16 @@ impl NormalHomebasePlan{
         let curated_village=CuratedVillageReserve::read(layout,t,home.id,&curated_home)?;
 // CURATED_V2_HOMEBASE_END
         let authored_wings=recipe.curved_grade().then(StationYardReference::read).transpose()?;
+// CURATED_V2_HOMEBASE_BEGIN
+        // The small selected V2 sphere has materially different curvature.
+        // Its fixed original wing-height proxy can reject a genuinely fit
+        // adapted station. Use the same actual bounded physical Foundation
+        // planner that native source admission later rechecks. Historical
+        // V1 and already verified Medium/Large selection order are unchanged.
+        let small_adaptive=if t.selected_planet_recipe().is_some_and(|r|r.version()==2&&r.size_id==0){
+            Some(CuratedAdaptiveWings::read()?)
+        }else{None};
+// CURATED_V2_HOMEBASE_END
 
         // Bounded exact local road-cap prefilter ONCE, not a whole-planet
         // road scan for thousands of fine reservation samples per plot.
@@ -623,6 +633,21 @@ impl NormalHomebasePlan{
                 if let Some(reference)=authored_wings.as_ref(){
                     if !reference.fits(t,f,workshop,hangar){continue;}
                 }
+// CURATED_V2_HOMEBASE_BEGIN
+                if let Some(adaptive)=small_adaptive.as_ref(){
+                    // Full true dry/road/cabin/yard clearance and original
+                    // 14/12-degree ground gates are still checked on every
+                    // point. Fixed nominal wing-height/toe are only priors
+                    // for the original unadapted model; actual adapted
+                    // structural/ground/grade/lift/roof/approach geometry
+                    // must prove its own bounded feasibility instead.
+                    let Some((w,w_grade))=ground_range(plots[0],14.,f64::NEG_INFINITY,f64::INFINITY)else{continue;};
+                    let Some((h,h_grade))=ground_range(plots[1],12.,f64::NEG_INFINITY,f64::INFINITY)else{continue;};
+                    if adaptive.fits(t,f,workshop,hangar).is_err(){continue;}
+                    selected=Some((NormalStationYard{workshop,hangar,workshop_ground_y:w,hangar_ground_y:h,
+                        workshop_grade_y:w_grade,hangar_grade_y:h_grade},road,access));return true;
+                }
+// CURATED_V2_HOMEBASE_END
                 let Some((w,w_grade))=ground_range(plots[0],14.,-0.90,0.90)else{continue;};
                 let Some((h,h_grade))=ground_range(plots[1],12.,-0.70,0.70)else{continue;};
                 if w_grade[1]-w_grade[0]>1.35||h_grade[1]-h_grade[0]>0.85{continue;}
@@ -890,6 +915,46 @@ fn curated_global_road_guides(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)-
     }
     if heap.is_empty(){return Err("no actual curated global road candidates".into());}
     Ok(heap.into_sorted_vec())
+}
+/// V2-only planning eligibility from pinned original authoring geometry.
+/// The exact native original GLB/neutral proof still owns publication.
+#[derive(serde::Deserialize)]
+struct CuratedAdaptiveFile{schema_version:u32,model_assets:Vec<CuratedAdaptiveModel>}
+#[derive(serde::Deserialize)]
+struct CuratedAdaptiveBounds{min_xyz_m:[f64;3],max_xyz_m:[f64;3]}
+#[derive(serde::Deserialize)]
+struct CuratedAdaptiveCollider{name:String,corners_xyz_m:[[f64;3];8],bounds:CuratedAdaptiveBounds,enclosed_volume_m3:f64,allowed_volume_error_m3:f64}
+#[derive(serde::Deserialize)]
+struct CuratedAdaptiveModel{asset_path:String,marker_translations_xyz_m:BTreeMap<String,[f64;3]>,measured_zones:BTreeMap<String,CuratedAdaptiveBounds>,colliders:Vec<CuratedAdaptiveCollider>,details:BTreeMap<String,f64>}
+struct CuratedAdaptiveWing{solids:Vec<super::StationContactSolid>,reference:super::FoundationReference}
+struct CuratedAdaptiveWings{rows:BTreeMap<String,CuratedAdaptiveWing>}
+impl CuratedAdaptiveWings{
+ fn read()->Result<Self,String>{
+    let source:CuratedAdaptiveFile=toml::from_str(include_str!("../../docs/abnahme/E129-E130-station-authoring.toml")).map_err(|e|e.to_string())?;
+    if source.schema_version!=1||source.model_assets.len()!=6{return Err("invalid original adaptive authoring source".into());}
+    let mut rows=BTreeMap::new();for row in source.model_assets{
+        let markers=row.marker_translations_xyz_m.into_iter().map(|(k,p)|(k,DVec3::from_array(p))).collect::<BTreeMap<_,_>>();
+        let mut zones=BTreeMap::new();let mut lo=DVec3::splat(f64::INFINITY);let mut hi=DVec3::splat(f64::NEG_INFINITY);
+        for (k,b) in row.measured_zones{let a=DVec3::from_array(b.min_xyz_m);let z=DVec3::from_array(b.max_xyz_m);if !a.is_finite()||!z.is_finite()||!a.cmplt(z).all(){return Err("invalid original adaptive zone".into());}if k!="Zone_Join"{lo=lo.min(a);hi=hi.max(z);}zones.insert(k,(a,z));}
+        let mut solids=Vec::new();for c in row.colliders{
+            let min=DVec3::from_array(c.bounds.min_xyz_m);let max=DVec3::from_array(c.bounds.max_xyz_m);let corners=c.corners_xyz_m.map(DVec3::from_array);
+            if !min.is_finite()||!max.is_finite()||!min.cmplt(max).all()||corners.iter().any(|p|!p.is_finite()||p.cmplt(min-DVec3::splat(1e-8)).any()||p.cmpgt(max+DVec3::splat(1e-8)).any()){return Err("invalid original adaptive COL bounds".into());}
+            let mut bottom=[f64::INFINITY;2];let mut top=[f64::NEG_INFINITY;2];for (i,z) in [min.z,max.z].into_iter().enumerate(){for x in [min.x,max.x]{let mut y=corners.iter().filter(|p|(p.x-x).abs()<1e-7&&(p.z-z).abs()<1e-7).map(|p|p.y).collect::<Vec<_>>();if y.len()!=2{return Err("original adaptive COL corners not exact".into());}y.sort_by(f64::total_cmp);if bottom[i].is_finite()&&((bottom[i]-y[0]).abs()>1e-7||(top[i]-y[1]).abs()>1e-7){return Err("non-planar original adaptive COL".into());}bottom[i]=y[0];top[i]=y[1];}}
+            let volume=(max.x-min.x)*(max.z-min.z)*((top[0]-bottom[0]+top[1]-bottom[1])*0.5);
+            if !c.enclosed_volume_m3.is_finite()||c.enclosed_volume_m3<=0.||!c.allowed_volume_error_m3.is_finite()||(c.allowed_volume_error_m3-(c.enclosed_volume_m3*0.03+0.001)).abs()>1e-8||(volume-c.enclosed_volume_m3).abs()>1e-7*volume.max(1.){return Err("original adaptive COL volume differs".into());}
+            let solid=super::StationContactSolid::from_verified_reference(&c.name,min,max,bottom,top)?;solids.push(solid);lo=lo.min(min);hi=hi.max(max);
+        }
+        if (lo.x+hi.x)*0.5<0.{hi.x=hi.x.min(-6.7);}else{lo.x=lo.x.max(6.7);}
+        let reference=super::FoundationReference{markers,zones,ground_bounds:(lo,hi),lane_width_m:row.details.get("lane_width_m").copied(),aircraft_height_m:row.details.get("cessna_height_m").copied()};
+        if rows.insert(row.asset_path,CuratedAdaptiveWing{solids,reference}).is_some(){return Err("duplicate original adaptive source".into());}
+    }Ok(Self{rows})
+ }
+ fn wing(&self,asset:&str)->Result<&CuratedAdaptiveWing,String>{let name=asset.rsplit('/').next().ok_or("invalid source path")?.replace("_lod0.glb",".glb");self.rows.get(&format!("models/home_base/{name}")).ok_or("missing original adaptive wing".into())}
+ fn fits(&self,t:&ForestTerrain,f:BuildingFrame,workshop:NormalWorkshopSide,hangar:NormalHangarSide)->Result<(),String>{
+    let w=self.wing(workshop.asset_path())?;let h=self.wing(hangar.asset_path())?;
+    super::probe_foundation_site(t,f,super::NormalStationWing::Workshop,&w.solids,&w.reference)?;
+    super::probe_foundation_site(t,f,super::NormalStationWing::Hangar,&h.solids,&h.reference)
+ }
 }
 fn verify_curated_existing_vegetation(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,plan:&NormalHomebasePlan)->Result<(),String>{
     let f=plan.base.frame;let vegetation=local_vegetation(layout,t,f.up)?;
@@ -1163,6 +1228,50 @@ mod curated_homebase_regressions{
         // Real shared pedestrian routes may meet; only structures block
         // them, not an invented path collider.
         assert!(r.clear_access(f,&access));
+    }
+
+    #[test]
+    fn actual_curated_small_homebase_proves_adaptive_model_before_selection(){
+        let mut settings=ForestLayoutSettings::default();settings.graph_face_side=28;settings.village_count=6;
+        settings.additional_links=2;settings.vegetation_subdivisions=8;
+        let recipe=SelectedPlanetRecipe{size_id:0,version:2,face_resolution:131_072,
+            graph_face_side:28,village_count:6,additional_links:2,vegetation_subdivisions:8,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let t=ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),recipe).unwrap();
+        let mut layout=ForestLayout::new(&t,settings).unwrap();
+        let home=*layout.villages().iter().find(|v|v.is_homebase).unwrap();
+        let endpoint=layout.roads().iter().find_map(|r|if r.from==home.node{Some(r.end)}else if r.to==home.node{Some(r.start)}else{None}).unwrap();
+        let heading=(endpoint-home.direction*endpoint.dot(home.direction)).normalize();let angle=10./t.radius_m();
+        let start=(home.direction*angle.cos()+heading*angle.sin()).normalize();
+        let existing=place_village(&layout,&t,home.id).unwrap();
+        let reserve=CuratedVillageReserve::read(&layout,&t,home.id,&existing).unwrap().unwrap();
+        let plan=NormalHomebasePlan::place_and_reserve(&mut layout,&t,start).unwrap();
+        assert!(plan.matches_spawn(&t,&layout,start));
+        assert_eq!(plan.access_road(),RoadId(34359742539));assert_eq!(plan.access_ground().len(),75);
+        assert_eq!(plan.reserved_vegetation().len(),26);assert_eq!(plan.yard().workshop(),NormalWorkshopSide::Left);
+        assert_eq!(plan.yard().hangar(),NormalHangarSide::Right);
+        let f=plan.base().frame;
+        assert!(reserve.clear_rectangles(f,&[BASE_RESERVE,BASE_RAMP,plan.yard().workshop().reserve(),plan.yard().hangar().reserve()]));
+        assert!(reserve.clear_access(f,plan.access_ground()));
+        assert!(layout.road_proximity(plan.access_road(),plan.access_ground().last().unwrap().normalize())
+            .is_some_and(|p|p.centerline_distance_m<=p.half_width_m));
+        CuratedAdaptiveWings::read().unwrap().fits(&t,f,plan.yard().workshop(),plan.yard().hangar()).unwrap();
+        // Before adapted physical planning this same real nominal wing
+        // height envelope would have failed. No bare tolerance waiver can
+        // certify the physical support: exact shared planning above must.
+        assert!(plan.yard().sampled_ground_ranges().1[1]>0.70);
+        let raw_layout=ForestLayout::new(&t,settings).unwrap();
+        let cells:BTreeSet<_>=plan.reserved_vegetation().iter().map(|id|NodeId((id.0>>16) as u32)).collect();
+        for cell in cells{
+            let raw=raw_layout.vegetation_for_cell(&t,cell);let actual=layout.vegetation_for_cell(&t,cell);
+            assert!(plan.reserved_vegetation().iter().filter(|id|id.0>>16==u64::from(cell.0)).all(|id|raw.iter().any(|v|v.id==*id)));
+            assert!(raw.iter().filter(|v|!plan.reserved_vegetation().contains(&v.id)).eq(actual.iter()));
+        }
+        assert!(!plan.matches(&t,&raw_layout));
+        let replay=NormalHomebasePlan::place(&layout,&t,start).unwrap();
+        assert_eq!(plan.frozen_selection_bytes(),replay.frozen_selection_bytes());assert!(replay.matches_spawn(&t,&layout,start));
+        println!("CURATED_V2_SMALL_HOMEBASE_OK origin={:?} access={} reserved={} road={:?} ranges={:?}",f.origin,
+            plan.access_ground().len(),plan.reserved_vegetation().len(),plan.access_road(),plan.yard().sampled_ground_ranges());
     }
 
     #[test]
