@@ -2167,6 +2167,14 @@
       "text": "Actual V2 fresh Save/Leave real two writer receipts Exit0, cold Continue current visible world succeeds but body/heading mismatch Exit1 (Main a9abbba9 docs/abnahme/world-v2-20261231.md). Exact FRGLPGS1 Compact Extended schema lacks pose and resume constructs SessionStart historical checked home spawn; current V2 initial mainbase vs cold old village spawn differs. Legacy V1 home-respawn behavior intentional; we need versioned explicit V2 Solo pose persistence and validated restore, no old save rewrite/migration, no false test success. Please implement or hand back exact initial paths global_compact_checkpoint.rs, global_extended_owner.rs, global_movement.rs plus coordinated global_compact_extended_checkpoint.rs/global_session_bridge.rs as needed. Core will not edit your reserved files without handback; current source-only narrow proof diagnostics independent. Native cold save/restore E250 open.",
       "commit": "a9abbba9",
       "at": "2026-12-31T22:03:16+00:00"
+    },
+    {
+      "id": "kernteam-c48bb159442f",
+      "to": "doti",
+      "kind": "request",
+      "text": "Urgent E353 user 23:14 confirms intermittent bright flicker, cannot look while walking, actual speed reduced. Static trace: new async road key leaves exact applied ack stale, WorldView.center=None; owner-tree read/current foot clear and scene_before/camera turn off. Actual fresh 35c2748c Solo released but strict diagnostic start censors transitions; passive regression proof underway. Request narrow handback or your implementation of real single-owner local visual/physical coverage seam in global_decor_runtime.rs (current ready_within_split has complete ranked prefix/GLB checks). Do not simply relax exact ack or fake current. Separate strict scene/action gates from local retained prior visible chart witness (same world/current frame/complete current terrain/object/snow/actual body, old mesh/habitat and exact old/new local anchor rows, chart disk coverage); host/guest/split untouched. Core owns central/probe, will coordinate owner_trees/bridge scopes before source edits. Temporary exact sync opt-out possible without weakening authority; actual matched native evidence pending.",
+      "commit": null,
+      "at": "2026-12-31T22:17:37+00:00"
     }
   ],
   "claims": [
@@ -2578,8 +2586,8 @@
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Actual valid same EXE/stage/settings E353 road async A/B comparator Exit0: max185.60→38.53ms, >100ms3→0, sync4 CPU vs async4 worker, actual Wave2 967 stage. Document exact real raw/overlap and rejected prior incompatible stage attempts, no source changes or GPU/Cargo.",
-      "updated": "2026-12-31T21:59:32+00:00"
+      "note": "User 23:24 priority stutter blocker: actual trace and V2 evidence review, no new native run, no source changes beyond existing tools/docs scope until separately agreed.",
+      "updated": "2026-12-31T22:26:01+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2912,13 +2920,13 @@
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "User 22:41 reviewed actual native globe, wants much larger central globe, only loading screen no parchment book, original Fieldbook/menu remains. Artistic clockwise truthful ring frost crystals dark-blue start, bottom green grass/spring, right warm brown leaves/orange fiery accent top-right. Existing isolated planet child scope only; preserve parent loading.rs, gates, back/fallback/quiet/opacity. User live preview protected, no GPU/Cargo.",
-      "updated": "2026-12-31T21:41:59+00:00"
+      "note": "User 23:13 reviewed actual 35c2748c native screenshot; retains 30 degree gap and rounded ends. Refine exact child only: ice/snow rests atop cold arc, gravity-vertical icicles at top-right tip, grass rooted on INSIDE lower trough, richer drifting warm leaves upper-left, investigate actual first-frame blank globe. Source-only own worktree.",
+      "updated": "2026-12-31T22:17:31+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2931,24 +2939,54 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "One same agent existing own ready paths combined; actual new V2 save proof fresh Save/Leave and exact cold Continue. Only narrow read-only current-owned and checkpoint hash/receipt helpers in fieldbook_session/station_qa, no change to existing product/paid verifier or activation/runtime. Protected user preview, no test launch until user finished.",
-      "updated": "2026-12-31T21:42:46+00:00"
+      "note": "Paused at user explicit absolute stutter priority; real save-create pass, strict cold restore fails actual pose (Main a9abbba9); bd3c9ea4 diagnostics pending integration and Doti pose handback.",
+      "updated": "2026-12-31T22:25:52+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
         "examples/support/forest_session_loading.rs",
-        "examples/support/forest_road_async.rs",
         "examples/support/forest_session_road_walk_proof.rs",
         "docs/abnahme/performance-sprint/road-walk-flicker.md"
       ],
-      "note": "User explicitly 22:51:55 reports intermittent bright snow-like full screen flicker while normal slow walking. Reproduce in actual local V2 HD Solo using native opt-in fresh private small/medium proof, genuine queued input/path, actual camera/render/scene/road state and native before/during/after screenshots. No fix/speculative authority relaxation until measured, no user slot/pause, no concurrent native/Cargo while root candidate890c runs.",
-      "updated": "2026-12-31T21:52:59+00:00"
+      "note": "User 23:24 urgent absolute blocker; passive real walk/camera/motion diagnostics 601ccb2d, exact old async deadline frames0 and sync user close, retest. Central and road scope split to slot3.",
+      "updated": "2026-12-31T22:25:47+00:00"
+    },
+    {
+      "task": "E353-SOLO-ROAD-MITIGATION-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_road_async.rs",
+        "docs/abnahme/performance-sprint/road-mitigation.md"
+      ],
+      "note": "Safe exact local HD V2 Solo live road sync fallback independently scoped, explicit env0/1 unchanged, no stale ack/fake authority, no GPU/Cargo. Other full physical/presentation fix waits true measurement/handback.",
+      "updated": "2026-12-31T22:25:50+00:00"
+    },
+    {
+      "task": "E353-VEGETATION-AUDIT-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/vegetation-stutter-audit.md"
+      ],
+      "note": "Read-only existing resident vegetation/decor/frost/habitat lifecycle, 500 caps and ~380k vertices during walk; propose measured safe fixes, no shared source edits or GPU.",
+      "updated": "2026-12-31T22:25:55+00:00"
+    },
+    {
+      "task": "E353-INPUT-AUDIT-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/input-stutter-audit.md"
+      ],
+      "note": "Read-only real queued movement/look timing/camera regressions independent of async road gate; no shared source or GPU.",
+      "updated": "2026-12-31T22:25:58+00:00"
     }
   ],
   "acks": [
@@ -3170,5 +3208,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:03:18+00:00"
+  "reported_at": "2026-12-31T22:26:03+00:00"
 }
