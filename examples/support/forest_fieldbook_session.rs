@@ -2397,37 +2397,51 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
 pub(super) fn book_sync(world:&mut World) {
     let lang=native_language::selected(world);
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
+        if book_sync_start_phase(world,&mut owner){
+            book_sync_active(world,owner,lang);
+        }
+    });
+}
+// Cold deferred construction must not run beneath the large regular fieldbook
+// synchronization frame. Retain the same exclusive Update system, one resource
+// scope, owner and ordering; each former early return still skips active sync.
+#[inline(never)]
+fn book_sync_start_phase(world:&mut World,owner:&mut Mut<NativeBookController>)->bool {
         // Runs after the real dispatch even when native_session_input or
         // dispatch returned early on scene, focus or authority quarantine.
-        if let Some(reason)=owner.local_purchase_stop(world,Instant::now()){finish_local_unsent(world,&mut owner,reason);}
+        if let Some(reason)=owner.local_purchase_stop(world,Instant::now()){finish_local_unsent(world,owner,reason);}
         if let Some(epoch)=owner.loading_epoch{
             if !native_loading::input_blocked(world){owner.loading_epoch=None;owner.suppress_input=true;}
             else if native_loading::take_back(world)||native_loading::back_pressed(world){
                 owner.deferred_entry=None;
-                clear_owner(world,&mut owner);present(world,Page::Home,"");
+                clear_owner(world,owner);present(world,Page::Home,"");
                 native_loading::cancel(world,epoch);owner.loading_epoch=None;
-                native_audio::menu_cue(world,MenuCue::Back);return;
+                native_audio::menu_cue(world,MenuCue::Back);return false;
             }else if !world.resource::<cozy_menu::loading::LoadingScreen>().pending(){
                 // Render/readiness/watchdog/device failure: discard and tear down the actual
                 // owner once. Keep the opaque typed error screen with its Back action.
                 // No save, purchase, or input replay.
                 let had_deferred=owner.deferred_entry.take().is_some();
                 if had_deferred||owner.hd_wait.is_some()||owner.station_wait.is_some()||world.contains_resource::<NativeSessionPlay>(){
-                    clear_owner(world,&mut owner);present(world,Page::Home,"");
+                    clear_owner(world,owner);present(world,Page::Home,"");
                     native_audio::menu_cue(world,MenuCue::Reject);
                 }
-                return;
+                return false;
             }else if owner.deferred_entry.is_some(){
                 crate::global_session_bridge::start_trace(6,"book_sync deferred entry present; coverage poll");
-                let Some((request,slot,guest))=owner.deferred_entry.as_mut().and_then(|e|e.take_when_covered(world))else{return;};
+                let Some((request,slot,guest))=owner.deferred_entry.as_mut().and_then(|e|e.take_when_covered(world))else{return false;};
                 owner.deferred_entry=None;
                 crate::global_session_bridge::start_trace(7,"covered entry consumed; calling start_after_cover");
-                if start_after_cover(world,&mut owner,request,slot,guest).is_err(){
-                    clear_owner(world,&mut owner);present(world,Page::Home,"");
-                    native_loading::fail(world,epoch);native_audio::menu_cue(world,MenuCue::Reject);return;
+                if start_after_cover(world,owner,request,slot,guest).is_err(){
+                    clear_owner(world,owner);present(world,Page::Home,"");
+                    native_loading::fail(world,epoch);native_audio::menu_cue(world,MenuCue::Reject);return false;
                 }
             }
         }
+    true
+}
+#[inline(never)]
+fn book_sync_active(world:&mut World,mut owner:Mut<NativeBookController>,lang:Language) {
         // The approved pre-world selector supplies one choice. Consume it
         // through the existing canonical start/quarantine, never by creating
         // another role or guessing a default file/seed after world generation.
@@ -2630,7 +2644,6 @@ pub(super) fn book_sync(world:&mut World) {
         native_audio::sync_book_settings(world);
         tutorial::sync(world,&owner);
         tutorial::book_hint(world);
-    });
 }
 fn book_visibility(
     mut commands:Commands, state:Res<FieldState>,mut owner:ResMut<NativeBookController>,
