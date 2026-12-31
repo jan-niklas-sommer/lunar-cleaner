@@ -26,6 +26,11 @@ mod vehicle_contact;
 pub(crate) use vehicle_contact::{VehicleContactBox,VehicleContactRead,VehicleContactStatus,NormalBaseVehicleSurface,
     BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES,BASE_STATIC_SURFACE_TRIANGLES,BASE_DOOR_SURFACE_TRIANGLES};
 use std::sync::Arc;
+// V2_DETAIL_SUPPORT_BEGIN
+#[path="world_design/village_support.rs"]
+mod village_support;
+pub(crate) use village_support::{VillageDetailInput,VillageDetailModel,VerifiedVillageDetailSource,SupportedVillageDetail};
+// V2_DETAIL_SUPPORT_END
 
 // Same existing preview walking envelope and stair geometry contract.
 const BODY_RADIUS: f64 = 0.30;
@@ -515,6 +520,9 @@ pub struct WorldSupport {
     // Actual selected native Solo only; one state, preserved by move across
     // same-world support mirrors. Legacy/remote worlds retain fixed-open.
     native_doors:Option<NativeDoorState>,
+// V2_DETAIL_SUPPORT_BEGIN
+    village_details:BTreeMap<VillageId,Vec<SupportedVillageDetail>>,
+// V2_DETAIL_SUPPORT_END
 // E290_SUPPORT_EXTENSION_BEGIN
     // Immutable published selected residents; the compatibility mirror
     // receives this exact Arc, not a second selection/geometry owner.
@@ -532,6 +540,44 @@ impl PreparedNormalStationSupport<'_>{
     pub(crate) fn publish(self){self.owner.station_supports[self.index]=Some(self.value);}
 }
 impl WorldSupport {
+// V2_DETAIL_SUPPORT_BEGIN
+    /// Admit only an exact already-resident V2 village, with its approved
+    /// part source/pose transaction. Existing building loads remain unchanged.
+    pub(crate) fn load_v2_village_details(&mut self,terrain:&ForestTerrain,layout:&ForestLayout,village:&crate::preview_world_placements::VillageLayoutV2,parts:&[VillageDetailInput])->Result<(),String>{
+        if terrain.selected_planet_recipe().is_none_or(|r|r.version()!=2)||!layout.matches_terrain(terrain)||self.profile!=Some((terrain.seed(),terrain.radius_m().to_bits(),terrain.settings()))||
+            !layout.villages().iter().any(|a|a.id==village.buildings.village){
+            return Err("foreign resident detail world".into());
+        }
+        let current=self.villages.get(&village.buildings.village).ok_or("missing resident village buildings")?;
+        if current.len()!=village.buildings.buildings.len()||village.buildings.buildings.iter().any(|b|!current.iter().any(|c|c.id==b.id&&c.model==b.model)){
+            return Err("detail support requires matching resident V2 buildings".into());
+        }
+        // Verify authentic current canonical V2 anchor recipe; no caller may
+        // supply a newly positioned fake anchor or role.
+        let canonical=crate::preview_world_placements::place_village_v2(layout,terrain,village.buildings.village)?;
+        if canonical.decor_anchors!=village.decor_anchors||canonical.buildings!=village.buildings{
+            return Err("foreign V2 detail layout".into());
+        }
+        let prepared=village_support::prepare_details(terrain,village,parts)?;
+        self.village_details.insert(village.buildings.village,prepared);Ok(())
+    }
+    pub(crate) fn village_detail_support(&self,id:VillageId)->Option<&[SupportedVillageDetail]>{self.village_details.get(&id).map(Vec::as_slice)}
+    fn details_block_foot(&self,from:DVec3,to:DVec3,height:f64,step:f64)->bool{
+        self.village_details.values().flatten().any(|p|p.blocks_foot(from,to,height,step))
+    }
+    fn detail_floors(&self,dir:DVec3,cap:f64)->impl Iterator<Item=f64>+'_{
+        self.village_details.values().flatten().filter_map(move |p|p.floor_below(dir,cap))
+    }
+    fn details_vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{
+        use VehicleContactStatus as S;
+        let mut out=VehicleContactRead::new(S::Clear);
+        for p in self.village_details.values().flatten(){
+            out.add(p.vehicle_box(query,remaining.saturating_sub(out.interval_tests)));
+            if out.status!=S::Clear{break;}
+        }
+        out
+    }
+// V2_DETAIL_SUPPORT_END
 // E290_SUPPORT_EXTENSION_BEGIN
     pub(crate) fn arid_rock_support(&self)->&BTreeMap<u64,AridRockSupport>{&self.arid_rocks}
     pub(crate) fn publish_arid_rock_support(&mut self,rows:BTreeMap<u64,AridRockSupport>){
@@ -725,6 +771,13 @@ impl WorldSupport {
         self.normal_base_vehicle.as_ref()?.door_sweep_clear(self.homebase.as_ref()?.frame,query,group.key)
     }
     pub(crate) fn normal_base_vehicle_exterior(&self,query:VehicleContactBox)->Option<bool>{
+// V2_DETAIL_SUPPORT_BEGIN
+        if !self.village_details.is_empty(){
+            match self.details_vehicle_box(query,65_536).status{
+                VehicleContactStatus::Clear=>{},VehicleContactStatus::Blocked=>return Some(false),_=>return None,
+            }
+        }
+// V2_DETAIL_SUPPORT_END
         if !self.normal_homebase{return None;}
 // E290_SUPPORT_EXTENSION_BEGIN
         if !self.arid_rocks.is_empty(){
@@ -763,6 +816,11 @@ impl WorldSupport {
         let remaining=full_remaining;
         let mut result={let mut combined=arch;combined.add(result);combined};
 // E290_SUPPORT_EXTENSION_END
+// V2_DETAIL_SUPPORT_BEGIN
+        if result.status==S::Clear&&!self.village_details.is_empty(){
+            result.add(self.details_vehicle_box(query,result.remaining(remaining)[2]));
+        }
+// V2_DETAIL_SUPPORT_END
         if result.status!=S::Clear{return result;}
         for station in self.station_supports.iter().flatten(){
             result.add(station.vehicle_box(query,result.remaining(remaining)[2]));
@@ -828,10 +886,16 @@ impl WorldSupport {
             return Err("duplicate building ID".into());
         }
         self.villages.insert(village.village, buildings);
+// V2_DETAIL_SUPPORT_BEGIN
+        self.village_details.remove(&village.village);
+// V2_DETAIL_SUPPORT_END
         self.profile = Some(profile);
         Ok(())
     }
     pub fn unload(&mut self, id: VillageId) -> bool {
+// V2_DETAIL_SUPPORT_BEGIN
+        self.village_details.remove(&id);
+// V2_DETAIL_SUPPORT_END
         self.villages.remove(&id).is_some()
     }
     pub fn buildings(&self) -> impl Iterator<Item = &SupportedBuilding> {
@@ -919,6 +983,15 @@ impl WorldSupport {
     /// floor. From above it, falling/stepping contacts that actual surface.
     pub(crate) fn support_radius_for_foot(&self,terrain:&ForestTerrain,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
         let old=self.support_radius(terrain,dir)?;
+// V2_DETAIL_SUPPORT_BEGIN
+        if !self.village_details.is_empty(){
+            if !foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
+            let cap=foot_radius+max_step_m.min(0.35);
+            return Some(self.station_supports.iter().flatten().filter_map(|s|s.floor_below(dir,foot_radius,max_step_m))
+                .chain(self.arid_rocks.values().filter_map(|r|r.floor_below(dir,cap)))
+                .chain(self.detail_floors(dir,cap)).fold(old,f64::max));
+        }
+// V2_DETAIL_SUPPORT_END
 // E290_SUPPORT_EXTENSION_BEGIN
         if !self.arid_rocks.is_empty(){
             if !foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
@@ -950,6 +1023,9 @@ impl WorldSupport {
         self.blocked_existing(foot_body)||self.station_blocks_body(foot_body,BODY_HEIGHT)
     }
     pub(crate) fn station_blocks_body(&self,foot:DVec3,height_m:f64)->bool{
+// V2_DETAIL_SUPPORT_BEGIN
+        if self.details_block_foot(foot,foot,height_m,0.){return true;}
+// V2_DETAIL_SUPPORT_END
 // E290_SUPPORT_EXTENSION_BEGIN
         if self.arid_blocks_foot(foot,foot,height_m){return true;}
 // E290_SUPPORT_EXTENSION_END
@@ -961,6 +1037,9 @@ impl WorldSupport {
     /// foot to candidate foot. Grounded caller supplies its real step cap;
     /// airborne movement always passes zero. No extra terrain queries.
     pub(crate) fn movement_blocked(&self,from:DVec3,to:DVec3,height_m:f64,max_step_m:f64)->bool{
+// V2_DETAIL_SUPPORT_BEGIN
+        if self.details_block_foot(from,to,height_m,max_step_m){return true;}
+// V2_DETAIL_SUPPORT_END
 // E290_SUPPORT_EXTENSION_BEGIN
         if self.arid_blocks_foot(from,to,height_m){return true;}
 // E290_SUPPORT_EXTENSION_END

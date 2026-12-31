@@ -397,6 +397,16 @@ impl NormalHomebasePlan{
         // terrain samples of every verified path step. No vegetation outside
         // the intended construction envelopes/corridor is suppressed.
         let existing=place_village(layout,t,home_id)?;
+// CURATED_V2_HOMEBASE_BEGIN
+        // V2 construction may remove only the already verified forest
+        // witness. It must not gain access by intersecting the actual
+        // published village square, any house, or a reserved detail pad.
+        if let Some(reservations)=CuratedVillageReserve::read(layout,t,home_id,&existing)?{
+            if !reservations.clear_rectangles(f,&plots)||!reservations.clear_access(f,&plan.access){
+                return Err("normal Homebase V2 construction overlaps reserved village land".into());
+            }
+        }
+// CURATED_V2_HOMEBASE_END
         let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
         let mut probes=Vec::new();
         let (road,access)=normal_access_for_road_probes(layout,t,f,&existing,&[],start,from,plan.road,recipe,Some(&mut probes))
@@ -438,6 +448,9 @@ impl NormalHomebasePlan{
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let existing=place_village(layout,t,home.id)?;
         let vegetation=if planning_only{Vec::new()}else{local_vegetation(layout,t,home.direction)?};
+// CURATED_V2_HOMEBASE_BEGIN
+        let curated_village=CuratedVillageReserve::read(layout,t,home.id,&existing)?;
+// CURATED_V2_HOMEBASE_END
         let authored_wings=recipe.curved_grade().then(StationYardReference::read).transpose()?;
 
         // Bounded exact local road-cap prefilter ONCE, not a whole-planet
@@ -453,6 +466,11 @@ impl NormalHomebasePlan{
             counts[0]+=1;
             let f=candidate.frame;
             if !clear_of_vegetation(f,&[BASE_RESERVE,BASE_RAMP],&vegetation){counts[1]+=1;return false;}
+// CURATED_V2_HOMEBASE_BEGIN
+            if curated_village.as_ref().is_some_and(|v|!v.clear_rectangles(f,&[BASE_RESERVE,BASE_RAMP])){
+                counts[2]+=1;return false;
+            }
+// CURATED_V2_HOMEBASE_END
             let clear_point=|x:f64,z:f64,pad:f64|->Option<DVec3>{
                 let q=f.to_body(DVec3::new(x,0.,z)).try_normalize()?;
                 if q.distance(start)*t.radius_m()<4.+pad||roads.iter().any(|&id|layout.road_proximity(id,q)
@@ -480,8 +498,19 @@ impl NormalHomebasePlan{
             }
             // Entire true dry access corridor to an existing verified road.
             // No new road, invented doorway or hidden terrain modification.
+// CURATED_V2_HOMEBASE_BEGIN
+            let (road,access)=if let Some(v)=curated_village.as_ref(){
+                let Some(pair)=curated_normal_access(layout,t,f,&existing,&vegetation,start,
+                    if expanded.get(){Some(&roads)}else{None},recipe,v)else{counts[3]+=1;return false;};
+                pair
+            }else{
+// CURATED_V2_HOMEBASE_END
             let Some((road,access))=normal_access(layout,t,f,&existing,&vegetation,start,
                 if expanded.get(){Some(&roads)}else{None},recipe)else{counts[3]+=1;return false;};
+// CURATED_V2_HOMEBASE_BEGIN
+                (road,access)
+            };
+// CURATED_V2_HOMEBASE_END
             let ground_range=|rect:PlotRect,max_grade:f64,min_y:f64,max_y:f64|->Option<([f64;2],[f64;2])>{
                 let mut low=f64::INFINITY;let mut high=f64::NEG_INFINITY;
                 let mut grade_low=f64::INFINITY;let mut grade_high=f64::NEG_INFINITY;
@@ -503,6 +532,9 @@ impl NormalHomebasePlan{
             for (workshop,hangar) in [(NormalWorkshopSide::Right,NormalHangarSide::Left),(NormalWorkshopSide::Left,NormalHangarSide::Right)]{
                 let plots=[workshop.reserve(),hangar.reserve()];
                 if !clear_of_vegetation(f,&plots,&vegetation)||access.iter().any(|p|plots.iter().any(|rect|rect.covers(f.to_local(*p),0.7))){continue;}
+// CURATED_V2_HOMEBASE_BEGIN
+                if curated_village.as_ref().is_some_and(|v|!v.clear_rectangles(f,&plots)){continue;}
+// CURATED_V2_HOMEBASE_END
                 // A curvature-neutral ground quality check cannot authorize
                 // an actual unsupported fixed model. Rescue candidates must
                 // additionally pass the current original footing/ramp/berth
@@ -708,6 +740,135 @@ fn local_vegetation(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)->Result<Ve
         }
     }}Ok(rows)
 }
+// CURATED_V2_HOMEBASE_BEGIN
+/// Actual V2 settlement reservation witness. A plan's offered detail pads
+/// are a conservative superset of measured prop admission: accepted
+/// base/frost unions fit their pads. Reserving every offered pad avoids
+/// a native renderer dependency in this immutable terrain/placement owner.
+struct CuratedVillageReserve{
+    disks:Vec<(DVec3,f64)>,
+    paths:Vec<(DVec3,DVec3)>,
+}
+impl CuratedVillageReserve{
+    fn read(layout:&ForestLayout,t:&ForestTerrain,home:VillageId,existing:&crate::preview_world_placements::VillageBuildings)
+        ->Result<Option<Self>,String>{
+        if !t.selected_planet_recipe().is_some_and(|r|r.version()==2){return Ok(None);}
+        let home_anchor=layout.villages().iter().find(|v|v.id==home&&v.is_homebase)
+            .ok_or("missing V2 Homebase village")?;
+        let mut out=Self{disks:Vec::new(),paths:Vec::new()};
+        // Include every actual clearing that can reach the original 220m
+        // construction-source cap, even if a future profile is denser.
+        for anchor in layout.villages(){
+            if anchor.id!=home&&anchor.direction.distance(home_anchor.direction)*t.radius_m()>
+                SOURCE_RADIUS_M+anchor.clearing_radius_m+2.{continue;}
+            let plan=crate::preview_world_placements::place_village_v2(layout,t,anchor.id)?;
+            if anchor.id==home&&plan.buildings!=*existing{
+                return Err("V2 Homebase village dispatch disagrees with actual curated recipe".into());
+            }
+            for b in &plan.buildings.buildings{
+                let extent=b.footprint.min.abs().max(b.footprint.max.abs()).length();
+                out.push_disk(b.ground_position,extent)?;
+                out.push_path(t,&b.entry_directions)?;
+            }
+            if let Some(p)=plan.plaza.as_ref(){
+                out.push_disk(p.ground_position,p.radius_m)?;
+                out.push_path(t,&p.road_approach)?;
+            }
+            for a in &plan.decor_anchors{
+                out.push_disk(a.ground_position,a.max_radius_m)?;
+            }
+        }
+        Ok(Some(out))
+    }
+    fn push_disk(&mut self,center:DVec3,radius:f64)->Result<(),String>{
+        if !center.is_finite()||!radius.is_finite()||radius<=0.{
+            return Err("invalid V2 village reservation disk".into());
+        }
+        self.disks.push((center,radius));Ok(())
+    }
+    fn push_path(&mut self,t:&ForestTerrain,directions:&[DVec3])->Result<(),String>{
+        if directions.len()<2||directions.iter().any(|q|!q.is_normalized()){
+            return Err("invalid V2 village reservation route".into());
+        }
+        let ground=directions.iter().map(|&q|t.sample(q).filter(|s|s.water==WaterKind::Dry)
+            .map(|s|s.ground_position()).ok_or("missing/drowned V2 village access support"))
+            .collect::<Result<Vec<_>,_>>()?;
+        for p in ground.windows(2){self.paths.push((p[0],p[1]));}
+        Ok(())
+    }
+    // Real authored horizontal circles and sampled route segments in the
+    // candidate's actual local frame. Continuous padded rectangles and
+    // corridors prevent a narrow prop between legacy grid samples from
+    // slipping through; extra margin covers chart curvature/sampling.
+    fn clear_rectangles(&self,f:BuildingFrame,plots:&[PlotRect])->bool{
+        for &(center,radius) in &self.disks{
+            let p=f.to_local(center);
+            if !p.is_finite(){return false;}
+            if p.length()>300.+radius{continue;}
+            if plots.iter().any(|rect|rect.covers(p,radius+0.65)){return false;}
+        }
+        for &(a,b) in &self.paths{
+            let a=f.to_local(a);let b=f.to_local(b);
+            if !a.is_finite()||!b.is_finite(){return false;}
+            if a.length()>300.&&b.length()>300.{continue;}
+            if plots.iter().any(|rect|curated_segment_rect(a,b,*rect,0.95)){return false;}
+        }
+        true
+    }
+    fn clear_access(&self,f:BuildingFrame,access:&[DVec3])->bool{
+        if access.len()<2||access.iter().any(|p|!p.is_finite()){return false;}
+        for &(center,radius) in &self.disks{
+            let q=f.to_local(center);
+            if !q.is_finite(){return false;}
+            if q.length()>300.+radius{continue;}
+            let q=DVec2::new(q.x,q.z);
+            for p in access.windows(2){
+                let a=f.to_local(p[0]);let b=f.to_local(p[1]);
+                if curated_point_segment(q,DVec2::new(a.x,a.z),DVec2::new(b.x,b.z))<=radius+0.95{return false;}
+            }
+        }
+        // Separate walkable entrances may meet/cross on the actual road,
+        // but building/yards never obstruct these reserved route corridors.
+        true
+    }
+}
+fn curated_point_segment(p:DVec2,a:DVec2,b:DVec2)->f64{
+    let d=b-a;
+    if d.length_squared()<=1e-16{return p.distance(a);}
+    p.distance(a+d*((p-a).dot(d)/d.length_squared()).clamp(0.,1.))
+}
+fn curated_segment_rect(a:DVec3,b:DVec3,rect:PlotRect,pad:f64)->bool{
+    let mut lo:f64=0.;let mut hi:f64=1.;
+    for (start,end,min,max) in [(a.x,b.x,rect.x0-pad,rect.x1+pad),(a.z,b.z,rect.z0-pad,rect.z1+pad)]{
+        let d=end-start;
+        if d.abs()<=1e-12{
+            if start<min||start>max{return false;}
+        }else{
+            let q=(min-start)/d;let r=(max-start)/d;
+            lo=lo.max(q.min(r));hi=hi.min(q.max(r));
+            if lo>hi{return false;}
+        }
+    }
+    true
+}
+/// Try exactly the existing road candidates and genuine original physical
+/// access builder. Only V2 adds the continuous curated reservation gate.
+/// No invented path or movement geometry; no source mutation.
+fn curated_normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,
+    existing:&crate::preview_world_placements::VillageBuildings,vegetation:&[VegetationAnchor],
+    start:DVec3,alternative_roads:Option<&[RoadId]>,recipe:NormalPlotRecipe,curated:&CuratedVillageReserve)
+    ->Option<(RoadId,Vec<DVec3>)>{
+    let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize()?;
+    let first=layout.road_near(from,38.)?;
+    let check=|id|normal_access_for_road(layout,t,f,existing,vegetation,start,from,id,recipe)
+        .filter(|(_,path)|curated.clear_access(f,path));
+    if let Some(result)=check(first.road){return Some(result);}
+    let mut ranked=alternative_roads?.iter().filter_map(|&id|layout.road_proximity(id,from))
+        .filter(|r|r.road!=first.road&&r.centerline_distance_m<=r.half_width_m+38.).collect::<Vec<_>>();
+    ranked.sort_by(|a,b|(a.centerline_distance_m-a.half_width_m).total_cmp(&(b.centerline_distance_m-b.half_width_m)).then(a.road.cmp(&b.road)));
+    ranked.into_iter().find_map(|r|check(r.road))
+}
+// CURATED_V2_HOMEBASE_END
 fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
     vegetation:&[VegetationAnchor],start:DVec3,alternative_roads:Option<&[RoadId]>,recipe:NormalPlotRecipe)->Option<(RoadId,Vec<DVec3>)>{
     let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize()?;
@@ -816,3 +977,62 @@ mod normal_locality_regressions {
         }
     }
 }
+// CURATED_V2_HOMEBASE_BEGIN
+#[cfg(test)]
+mod curated_homebase_regressions{
+    use super::*;
+    use crate::terrain::{ForestTerrainSettings,SelectedPlanetRecipe};
+
+    #[test]
+    fn continuous_v2_reservation_blocks_between_samples_and_crossing_path(){
+        let f=BuildingFrame{origin:DVec3::Y*2000.,right:DVec3::X,up:DVec3::Y,back:DVec3::Z};
+        let at=|x,z|f.to_body(DVec3::new(x,0.,z));
+        // A narrow detail pad near the wing edge must not slip between
+        // sampled vertices; an entry segment crossing a rectangle is a
+        // blocker even when both sampled ends are outside the rectangle.
+        let mut r=CuratedVillageReserve{disks:vec![(at(35.6,0.75),0.4)],paths:Vec::new()};
+        assert!(!r.clear_rectangles(f,&[NormalHangarSide::Right.reserve()]));
+        assert!(r.clear_rectangles(f,&[NormalHangarSide::Left.reserve()]));
+        let access=[at(34.,-2.),at(37.,3.)];
+        assert!(!r.clear_access(f,&access));
+        assert!(r.clear_access(f,&[at(-40.,-2.),at(-40.,3.)]));
+        r.disks.clear();
+        r.paths.push((at(-50.,0.),at(50.,0.)));
+        assert!(!r.clear_rectangles(f,&[BASE_RESERVE]));
+        assert!(r.clear_rectangles(f,&[PlotRect{x0:-5.,x1:5.,z0:3.,z1:8.}]));
+        // Real shared pedestrian routes may meet; only structures block
+        // them, not an invented path collider.
+        assert!(r.clear_access(f,&access));
+    }
+
+    #[test]
+    fn actual_curated_medium_homebase_respects_published_village_plan(){
+        let settings=ForestLayoutSettings::default();
+        let recipe=SelectedPlanetRecipe{size_id:1,version:2,face_resolution:262_144,
+            graph_face_side:settings.graph_face_side,village_count:settings.village_count,
+            additional_links:settings.additional_links,vegetation_subdivisions:settings.vegetation_subdivisions,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let t=ForestTerrain::with_selected_recipe(42,2000.,ForestTerrainSettings::default(),recipe).unwrap();
+        let mut layout=ForestLayout::new(&t,settings).unwrap();
+        let home=*layout.villages().iter().find(|v|v.is_homebase).unwrap();
+        let endpoint=layout.roads().iter().find_map(|r|if r.from==home.node{Some(r.end)}
+            else if r.to==home.node{Some(r.start)}else{None}).unwrap();
+        let heading=(endpoint-home.direction*endpoint.dot(home.direction)).normalize();
+        let angle=10./t.radius_m();
+        let start=(home.direction*angle.cos()+heading*angle.sin()).normalize();
+        let existing=place_village(&layout,&t,home.id).unwrap();
+        let v2=crate::preview_world_placements::place_village_v2(&layout,&t,home.id).unwrap();
+        assert_eq!(v2.buildings,existing);
+        let reservation=CuratedVillageReserve::read(&layout,&t,home.id,&existing).unwrap().unwrap();
+        assert!(v2.plaza.is_some()&&!v2.decor_anchors.is_empty());
+        let plan=NormalHomebasePlan::place_and_reserve(&mut layout,&t,start).unwrap();
+        assert!(plan.matches_spawn(&t,&layout,start));
+        assert_eq!(existing,place_village(&layout,&t,home.id).unwrap());
+        let f=plan.base().frame;
+        assert!(reservation.clear_rectangles(f,&[BASE_RESERVE,BASE_RAMP,plan.yard().workshop().reserve(),plan.yard().hangar().reserve()]));
+        assert!(reservation.clear_access(f,plan.access_ground()));
+        println!("CURATED_V2_HOMEBASE_OK origin={:?} home={} access={} disks={} paths={} reserved_vegetation={}",
+            f.origin,home.id.0,plan.access_ground().len(),reservation.disks.len(),reservation.paths.len(),plan.reserved_vegetation().len());
+    }
+}
+// CURATED_V2_HOMEBASE_END

@@ -1,0 +1,262 @@
+{
+  "normalized_witness_sha256": "cb77c12bca67f7b69f713a3c196f4d2c6c5965c07f7d73f23bc0cd52257b8df2",
+  "report": {
+    "small": {
+      "recipe": 2,
+      "radius": 1000.0,
+      "frost_resolution": 131072,
+      "sites": 6,
+      "roads": 182,
+      "generation_s": 2.213,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Funkeltau",
+          "6",
+          "7"
+        ]
+      },
+      "homes": 24,
+      "home_distribution": {
+        "4": 6
+      },
+      "planned_buildings": 30,
+      "loaded_buildings": 30,
+      "services": 6,
+      "plazas": 6,
+      "planner_pads": 41,
+      "detail_placements": 41,
+      "model_omissions": 0,
+      "detail_omission_reasons": {},
+      "archetypes": {
+        "ForkMarket": 1,
+        "LaneHamlet": 4,
+        "Courtyard": 1
+      },
+      "exact_repeats": 3,
+      "entry_pass": 29,
+      "entry_failed": 1,
+      "entry_failures": [
+        {
+          "village_id": 1950,
+          "slot": 36,
+          "model": "villages/haeuser/huette_ausguck",
+          "route_points": 11,
+          "steps": 4,
+          "peak": 0.370819,
+          "result": "step:0.370819:DVec3(1.8054838915815563, -0.3599999928474761, -5.524848664795424)"
+        }
+      ],
+      "max_sampled_step": 0.370819,
+      "max_placement_ms": 6.481,
+      "raw_summary": "sites=6 homes=24 buildings=30 services=6 plazas=6 anchors=41 detail_placements=41 detail_parts=41 support_fail=0 entry_fail=1 detail_fail=0 repeat_exact=3 max_step=0.370819 max_build_ms=6.481 elapsed_s=2.300 homes_distribution={4: 6} omitted={\"planner_missing_slot_2\": 1, \"planner_missing_slot_4\": 2, \"planner_missing_slot_6\": 4, \"planner_missing_slot_8\": 6}"
+    },
+    "medium": {
+      "recipe": 2,
+      "radius": 2000.0,
+      "frost_resolution": 262144,
+      "sites": 24,
+      "roads": 939,
+      "generation_s": 9.522,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Taukranz",
+          "24",
+          "10"
+        ]
+      },
+      "homes": 96,
+      "home_distribution": {
+        "4": 24
+      },
+      "planned_buildings": 120,
+      "loaded_buildings": 120,
+      "services": 24,
+      "plazas": 24,
+      "planner_pads": 163,
+      "detail_placements": 156,
+      "model_omissions": 7,
+      "detail_omission_reasons": {
+        "slot_2_TerrainSupport": 4,
+        "slot_1_TerrainSupport": 3
+      },
+      "archetypes": {
+        "ForkMarket": 6,
+        "LaneHamlet": 8,
+        "Courtyard": 10
+      },
+      "exact_repeats": 3,
+      "entry_pass": 114,
+      "entry_failed": 6,
+      "entry_failures": [
+        {
+          "village_id": 14536,
+          "slot": 35,
+          "model": "villages/haeuser/huette_weber",
+          "route_points": 15,
+          "steps": 0,
+          "peak": 0.002318,
+          "result": "blocked:DVec3(-3.4039423676292935, 0.36315519889545045, -4.954176132620343)"
+        },
+        {
+          "village_id": 4234,
+          "slot": 34,
+          "model": "villages/haeuser/huette_fischer",
+          "route_points": 13,
+          "steps": 6,
+          "peak": 0.513362,
+          "result": "step:0.513362:DVec3(0.004717683171534315, -0.3599999928473092, -5.724028486380993)"
+        },
+        {
+          "village_id": 4234,
+          "slot": 36,
+          "model": "villages/haeuser/huette_ausguck",
+          "route_points": 18,
+          "steps": 1,
+          "peak": 0.538896,
+          "result": "step:0.538896:DVec3(0.5264752094197367, 0.3971106020421895, -10.092212262222759)"
+        },
+        {
+          "village_id": 166,
+          "slot": 32,
+          "model": "villages/haeuser/huette_foerster",
+          "route_points": 12,
+          "steps": 7,
+          "peak": 0.728389,
+          "result": "step:0.728389:DVec3(-1.3809545433465877, -0.17999999284725932, -5.618096178778768)"
+        },
+        {
+          "village_id": 166,
+          "slot": 37,
+          "model": "villages/haeuser/huette_baecker",
+          "route_points": 18,
+          "steps": 1,
+          "peak": 0.457744,
+          "result": "step:0.457744:DVec3(-1.1076924437875157, 0.6814719297163161, -10.519989638629925)"
+        },
+        {
+          "village_id": 15831,
+          "slot": 37,
+          "model": "villages/haeuser/huette_baecker",
+          "route_points": 18,
+          "steps": 5,
+          "peak": 0.309788,
+          "result": "step:0.309788:DVec3(0.9652428540828133, -0.5399999928471944, -6.270486230409368)"
+        }
+      ],
+      "max_sampled_step": 0.728389,
+      "max_placement_ms": 5.121,
+      "raw_summary": "sites=24 homes=96 buildings=120 services=24 plazas=24 anchors=163 detail_placements=156 detail_parts=162 support_fail=0 entry_fail=6 detail_fail=0 repeat_exact=3 max_step=0.728389 max_build_ms=5.121 elapsed_s=9.792 homes_distribution={4: 24} omitted={\"model_1_TerrainSupport\": 3, \"model_2_TerrainSupport\": 4, \"planner_missing_slot_2\": 2, \"planner_missing_slot_3\": 1, \"planner_missing_slot_4\": 5, \"planner_missing_slot_5\": 7, \"planner_missing_slot_6\": 20, \"planner_missing_slot_8\": 18}"
+    },
+    "large": {
+      "recipe": 2,
+      "radius": 6250.0,
+      "frost_resolution": 1048576,
+      "sites": 120,
+      "roads": 4857,
+      "generation_s": 66.828,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Die Weite der sechs Haine",
+          "120",
+          "41"
+        ]
+      },
+      "homes": 480,
+      "home_distribution": {
+        "4": 120
+      },
+      "planned_buildings": 600,
+      "loaded_buildings": 600,
+      "services": 120,
+      "plazas": 120,
+      "planner_pads": 796,
+      "detail_placements": 760,
+      "model_omissions": 36,
+      "detail_omission_reasons": {
+        "slot_1_TerrainSupport": 15,
+        "slot_2_TerrainSupport": 17,
+        "slot_0_TerrainSupport": 4
+      },
+      "archetypes": {
+        "LaneHamlet": 54,
+        "ForkMarket": 16,
+        "Courtyard": 50
+      },
+      "exact_repeats": 3,
+      "entry_pass": 593,
+      "entry_failed": 7,
+      "entry_failures": [
+        {
+          "village_id": 98085,
+          "slot": 33,
+          "model": "villages/haeuser/huette_kraeuter",
+          "route_points": 11,
+          "steps": 6,
+          "peak": 0.431169,
+          "result": "step:0.431169:DVec3(-0.9351486674878835, -0.5399999928487593, -6.055648561150196)"
+        },
+        {
+          "village_id": 59613,
+          "slot": 35,
+          "model": "villages/haeuser/huette_weber",
+          "route_points": 13,
+          "steps": 7,
+          "peak": 0.660552,
+          "result": "step:0.660552:DVec3(2.3842301362483713, -0.3599999928486092, -5.689038331069359)"
+        },
+        {
+          "village_id": 89829,
+          "slot": 32,
+          "model": "villages/haeuser/huette_foerster",
+          "route_points": 14,
+          "steps": 5,
+          "peak": 0.429964,
+          "result": "step:0.429964:DVec3(0.494616971500641, -0.35999999284698225, -5.837696979237814)"
+        },
+        {
+          "village_id": 89829,
+          "slot": 37,
+          "model": "villages/haeuser/huette_baecker",
+          "route_points": 19,
+          "steps": 4,
+          "peak": 0.307402,
+          "result": "step:0.307402:DVec3(0.726663749971644, -0.5515893557668226, -9.67130279984686)"
+        },
+        {
+          "village_id": 63474,
+          "slot": 36,
+          "model": "villages/haeuser/huette_ausguck",
+          "route_points": 19,
+          "steps": 3,
+          "peak": 0.25068,
+          "result": "step:0.250680:DVec3(0.06329690715426506, -0.35999999284667905, -5.743558476310155)"
+        },
+        {
+          "village_id": 98176,
+          "slot": 32,
+          "model": "villages/haeuser/huette_foerster",
+          "route_points": 13,
+          "steps": 8,
+          "peak": 0.695913,
+          "result": "step:0.695913:DVec3(0.4964218025754277, -0.3599999928481099, -5.825896832841475)"
+        },
+        {
+          "village_id": 2698,
+          "slot": 35,
+          "model": "villages/haeuser/huette_weber",
+          "route_points": 15,
+          "steps": 0,
+          "peak": 0.002668,
+          "result": "blocked:DVec3(-3.3497200195012984, 0.36727725512042175, -4.993899646505039)"
+        }
+      ],
+      "max_sampled_step": 0.695913,
+      "max_placement_ms": 10.035,
+      "raw_summary": "sites=120 homes=480 buildings=600 services=120 plazas=120 anchors=796 detail_placements=760 detail_parts=779 support_fail=0 entry_fail=7 detail_fail=0 repeat_exact=3 max_step=0.695913 max_build_ms=10.035 elapsed_s=68.092 homes_distribution={4: 120} omitted={\"model_0_TerrainSupport\": 4, \"model_1_TerrainSupport\": 15, \"model_2_TerrainSupport\": 17, \"planner_missing_slot_1\": 1, \"planner_missing_slot_2\": 5, \"planner_missing_slot_3\": 13, \"planner_missing_slot_4\": 36, \"planner_missing_slot_5\": 32, \"planner_missing_slot_6\": 95, \"planner_missing_slot_7\": 1, \"planner_missing_slot_8\": 101}"
+    }
+  },
+  "support_or_detail_error_rows": []
+}
