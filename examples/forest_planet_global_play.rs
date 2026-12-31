@@ -1172,7 +1172,7 @@ fn apply_native_visual_rig(
     mut fog:Query<&mut bevy::pbr::DistanceFog,With<GlobalCamera>>,
     mut water:Option<ResMut<GlobalWaterSettings>>,
 ) {
-    let adjusted=weather.as_ref().and_then(|owner|owner.rig());
+    let adjusted=weather.as_ref().and_then(|owner|owner.display_rig());
     if profile.applied_frame==pilot.frame && adjusted.is_none()&&!profile.applied_weather { return; }
     let effective=adjusted.unwrap_or(profile.rig); // never cumulatively weather the last applied rig
     let (key,transform)=&mut *sun;
