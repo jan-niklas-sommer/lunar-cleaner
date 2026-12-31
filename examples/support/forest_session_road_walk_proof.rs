@@ -170,12 +170,13 @@ impl CaptureLedger {
 enum WalkProofMode {
     Visual,
     Trace,
+    Heat,
 }
 fn proof_mode(
     value: &std::ffi::OsStr,
     product: bool,
     shipping: bool,
-    _trace_build: bool,
+    trace_build: bool,
 ) -> Result<WalkProofMode, String> {
     if product || shipping {
         return Err("road walk proof is explicit development-only".into());
@@ -184,7 +185,8 @@ fn proof_mode(
         Some("1") => Ok(WalkProofMode::Visual),
         // The same low-overhead walk route works in normal and diagnostic builds.
         Some("trace") => Ok(WalkProofMode::Trace),
-        _ => Err("road walk proof requires explicit 1 or trace".into()),
+        Some("heat") if !trace_build => Ok(WalkProofMode::Heat),
+        _ => Err("road walk proof requires explicit 1, trace, or normal-build heat".into()),
     }
 }
 #[derive(Resource)]
@@ -302,6 +304,9 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
     if economy.sandbox() || economy.persistence_terms().0.to_bits() != 500_000f64.to_bits() {
         return Err("road walk requires ordinary non-Sandbox 500k economy".into());
     }
+    if mode == WalkProofMode::Heat {
+        return install_heat(app, slot, out, &size, &economy);
+    }
     let log = if mode == WalkProofMode::Trace {
         let seconds = std::env::var("FOREST_PERF_BOUNDED_SECONDS")
             .ok()
@@ -387,6 +392,293 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
             .after(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
     );
     Ok(())
+}
+
+// Separate, explicitly requested ordinary HD Solo plasma regression. No
+// screenshots, scene gates or game receipts are synthesized. This observes
+// the existing queue/canonical tick; it never creates another gameplay tick.
+const HEAT_TOOL:&str="plasmagewehr";
+const HEAT_CHUNK:ChunkId=ChunkId(18185);
+const HEAT_MAX_SHOTS:usize=8;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum HeatPhase{Release,Shop,Purchase,Resume,EquipOnly,Aim,Impact,Recover}
+#[derive(Clone,Copy,Debug)]
+struct HeatBaseline{area:f64,source:u64,balance:f64,frontier:u64}
+#[derive(Clone,Copy,Debug)]
+struct HeatImpact{serial:u64,point:DVec3,area:f64,source:u64,delta:f64}
+#[derive(Resource)]
+struct HeatProof{
+    start:Instant,phase_since:Instant,phase:HeatPhase,asked:bool,slot:PathBuf,out:PathBuf,
+    baseline:Option<HeatBaseline>,selected:Option<usize>,equipped:Option<HeatBaseline>,
+    target:Option<DVec3>,shot_base:Option<HeatBaseline>,row_before:Option<u64>,launched:Option<u64>,impacts:Vec<HeatImpact>,
+    offers:u32,healthy:u32,frames:u64,gameplay_frames:u64,blank:u64,physical_wait:u64,impact_captured:usize,
+    last_gate:Option<(bool,bool,bool,bool,bool,bool,bool,bool,bool)>,capture_press:bool,
+    pending:Arc<AtomicUsize>,complete:Arc<AtomicUsize>,captures:CaptureLedger,
+    final_capture:Option<CaptureReceipt>,finishing:Option<(Instant,bool)>,error:Option<String>,finished:bool,
+}
+impl HeatProof{
+    fn set(&mut self,phase:HeatPhase){self.phase=phase;self.phase_since=Instant::now();self.healthy=0;}
+    fn fail(&mut self,e:impl Into<String>){if self.error.is_none(){self.error=Some(e.into());}}
+}
+fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestEconomy)->Result<(),String>{
+    if size!="medium"||crate::private_join_path(&slot).is_err()
+        ||["FOREST_PERF_BOUNDED_SECONDS","FOREST_PERF_TRACE_MARKERS","TRACE_CHROME","FOREST_PERF_FRAMES",
+            "FOREST_PERF_RENDER","FOREST_PERF_OCCLUSION","FOREST_LIFE_PROOF_HOME","FOREST_LIFE_PROOF_WARM",
+            "FOREST_FIELDBOOK_COMPACT_SOLO","FOREST_BOOK_COMPACT_SOLO_SLOT"].iter().any(|k|std::env::var_os(k).is_some()){
+        return Err("heat proof requires isolated normal medium V2 HD Solo without profiling/render experiments".into());
+    }
+    for flag in ["FOREST_FIELDBOOK_EXTENDED","FOREST_FIELDBOOK_CONFIGURED_HEAT","FOREST_OWNER_TREE_BANK",
+        "FOREST_FIELDBOOK_NORMAL_WORLD","FOREST_FIELDBOOK_NORMAL_STATION"]{
+        if std::env::var(flag).as_deref()!=Ok("1"){return Err(format!("heat proof requires {flag}=1"));}
+    }
+    let (i,t)=economy.tools().iter().enumerate().find(|(_,t)|t.id==HEAT_TOOL).ok_or("configured catalog lacks exact plasmagewehr")?;
+    if economy.is_owned(i)||!t.supported||t.price.to_bits()!=25_000f64.to_bits()
+        ||!matches!(&t.effect,preview_economy::ForestHeatEffect::Configured(_)){
+        return Err("heat proof requires actual fresh purchasable configured plasmagewehr".into());
+    }
+    let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
+        asked:false,slot,out,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
+        impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
+        capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
+        .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
+        .add_systems(Update,heat_steer.after(native_session_input).before(native_session_dispatch))
+        .add_systems(PostUpdate,heat_observe.after(native_book::NativeBookVisibilityReady)
+            .after(cozy_menu::loading::Paint).after(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    Ok(())
+}
+fn heat_baseline(play:&NativeSessionPlay)->Option<HeatBaseline>{
+    let e=play.bridge.economy()?;
+    Some(HeatBaseline{area:play.bridge.area_m2()?,source:play.bridge.source_sequence()?,balance:e.balance(),frontier:play.pending.frontier(HEAT_CHUNK)})
+}
+fn heat_capture_input(world:&mut World){
+    let Some(p)=world.get_resource::<HeatProof>()else{return;};
+    if p.phase!=HeatPhase::Aim||p.finishing.is_some()||p.error.is_some()||world.get_resource::<Pilot>().is_none_or(|v|v.captured){return;}
+    let focused=world.try_query_filtered::<&Window,With<PrimaryWindow>>().is_some_and(|mut q|q.single(world).is_ok_and(|w|w.focused));
+    if !focused||native_loading::input_blocked(world)||!world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden){return;}
+    let mut mouse=world.resource_mut::<ButtonInput<MouseButton>>();if mouse.pressed(MouseButton::Left){return;}
+    mouse.press(MouseButton::Left);world.resource_mut::<HeatProof>().capture_press=true;
+}
+fn heat_ground(world:&World,scene:&SceneContactQuery<'_,'_>,forward:DVec3)->Option<global_heat::GroundContact>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let e=play.bridge.economy()?;
+    if e.selected().id!=HEAT_TOOL||!e.is_owned(e.selected_index())||!e.selected().supported{return None;}
+    let (pulse,_)=e.server_configured_profile(e.selected_index())?;
+    let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
+    let camera=play.bridge.runtime().camera();let frost=play.bridge.surface()?;
+    let aim=BodyHeatAim{frame:pilot.frame,origin:camera.origin_body,forward:forward.try_normalize()?,eye_height_m:0.};
+    let target=global_object_heat::resolve_heat_target_with_radius(world,scene,&view.terrain,frost,e.selected(),aim,play.bridge.runtime().snow_depth_m(),pulse.radius_m).ok()?;
+    let HeatTarget::Ground(g)=target else{return None;};
+    (stream.state().grid().cell_for(g.direction)==Some(HEAT_CHUNK)&&frost.frost_at(g.direction).is_some_and(|v|v>0)).then_some(g)
+}
+fn heat_survey(world:&World,scene:&SceneContactQuery<'_,'_>,prior:Option<DVec3>)->Option<DVec3>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let frost=play.bridge.surface()?;let pilot=world.get_resource::<Pilot>()?;
+    let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
+    let camera=play.bridge.runtime().camera();let radius=view.terrain.radius_m();let d=pilot.dir.try_normalize()?;
+    let forward=pilot.heading.try_normalize()?;let right=forward.cross(d).try_normalize()?;
+    // Small deterministic read-only survey: actual dry canonical ground,
+    // actual cell/chunk, actual frost >0 and actual first scene contact.
+    // Candidate directions are never submitted as receipts or teleports.
+    for metres in [6.,9.,12.,16.] { for angle in [0.,0.65,-0.65,1.3,-1.3,2.1,-2.1,3.141592653589793_f64] {
+        let t=forward*angle.cos()+right*angle.sin();let a: f64=metres/radius;
+        let direction=(d*a.cos()+t*a.sin()).normalize();
+        if stream.state().grid().cell_for(direction)!=Some(HEAT_CHUNK){continue;}
+        let Some(cell)=frost.cell_at(direction)else{continue;};let Some(dir)=frost.cell_direction(cell)else{continue;};
+        if frost.frost_cell(cell).is_none_or(|v|v==0)||view.terrain.sample(dir).is_none_or(|s|s.water_surface_radius_m.is_some()){continue;}
+        let depth=play.bridge.runtime().snow_depth_m();let Some(r)=view.terrain.frost_support_radius_m(dir)else{continue;};
+        let Ok(Some(hit))=global_heat::first_ground_contact_checked(&view.terrain,frost,depth,dir*(r+depth+0.03),-dir,depth+0.06,None)else{continue;};
+        if frost.cell_at(hit.direction)!=Some(cell)||prior.is_some_and(|p|p.distance(hit.point)<5.){continue;}
+        let Some(aim)=(hit.point-camera.origin_body).try_normalize()else{continue;};
+        if let Some(g)=heat_ground(world,scene,aim).filter(|g|g.point.distance(hit.point)<0.6&&prior.is_none_or(|p|p.distance(g.point)>=5.)){return Some(g.point);}
+    }}None
+}
+fn heat_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    let Some(proof)=world.get_resource::<HeatProof>()else{return;};
+    let synthetic=proof.capture_press;let phase=proof.phase;let prior=proof.impacts.last().map(|x|x.point);let old_target=proof.target;
+    if synthetic{world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);world.resource_mut::<HeatProof>().capture_press=false;}
+    if !matches!(phase,HeatPhase::Aim|HeatPhase::Impact|HeatPhase::Recover)||world.resource::<HeatProof>().finishing.is_some()||world.resource::<HeatProof>().error.is_some(){return;}
+    let raw=world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|k|[KeyCode::KeyW,KeyCode::KeyA,KeyCode::KeyS,KeyCode::KeyD].into_iter().any(|x|k.pressed(x)))
+        ||!synthetic&&world.get_resource::<ButtonInput<MouseButton>>().is_some_and(|m|m.pressed(MouseButton::Left));
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return;};let Some((queued,dt))=play.queued.as_ref()else{return;};
+    if raw||PhysicalOffer::from_input(&queued.local).interactive(){world.resource_mut::<HeatProof>().fail("manual movement/heat during isolated heat proof");return;}
+    if phase!=HeatPhase::Aim||!queued.local.controls_enabled||queued.simulation_paused||queued.local.shop_open||queued.local.shop.is_some(){return;}
+    let dt=*dt;let camera=play.bridge.runtime().camera();let pilot=world.resource::<Pilot>();let dir=pilot.dir;let heading=pilot.heading;let pitch=pilot.pitch;
+    let scene=match contacts.get(world){Ok(v)=>v,Err(_)=>return};
+    let target=old_target.or_else(||heat_survey(world,&scene,prior));
+    let Some(target)=target else{drop(scene);world.resource_mut::<HeatProof>().fail("no verified frozen visible ground target in actual chunk18185 survey");return;};let Some(aim)=(target-camera.origin_body).try_normalize()else{return;};
+    let Some(flat)=(aim-dir*aim.dot(dir)).try_normalize()else{return;};
+    let yaw=heading.cross(flat).dot(-dir).atan2(heading.dot(flat));let down=aim.dot(dir).clamp(-1.,1.).asin()-pitch;
+    let aligned=aim.angle_between(camera.forward)<0.025&&yaw.abs()<0.03&&down.abs()<0.03;
+    let hit=aligned&&heat_ground(world,&scene,camera.forward).is_some_and(|g|g.point.distance(target)<0.6&&prior.is_none_or(|p|p.distance(g.point)>=5.));
+    drop(scene);
+    let mut p=world.resource_mut::<HeatProof>();
+    if p.target.is_none(){p.target=Some(target);println!("HEAT_PROOF target shot={} chunk={HEAT_CHUNK:?} point={target:?}",p.impacts.len()+1);}
+    if hit{p.offers=p.offers.saturating_add(1);if p.offers>60{p.fail("configured cadence did not accept bounded offered trigger");return;}}
+    drop(p);
+    if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((frame,_))=play.queued.as_mut(){
+        // Do not alter controls_enabled, simulation_paused, shop, authority or
+        // current camera. Only submit ordinary input while actually admitted.
+        frame.local.movement.yaw_rad=if hit{0.}else{yaw.clamp(-2.*dt,2.*dt)};
+        frame.local.movement.pitch_rad=if hit{0.}else{down.clamp(-1.5*dt,1.5*dt)};
+        frame.local.heat_held=hit;
+    }
+}
+/// Read-only hook from the actual existing confirmed ControlsTick. The
+/// production caller owns dispatch/receipt publication; this module never
+/// mutates them. No resource in ordinary gameplay => immediate return.
+pub(super) fn record_heat_tick(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,stream:&GlobalStreamRender){
+    use global_coop_adapter::{ConfiguredVisualEvent,ConfiguredVisualStage};
+    let Some(mut p)=world.get_resource_mut::<HeatProof>()else{return;};
+    if p.finishing.is_some()||p.error.is_some(){return;}
+    let events=&tick.session.configured_visual.events;
+    if events.is_empty(){return;}
+    if play.bridge.role()!=SessionRole::Solo||tick.session.configured_visual.world!=play.bridge.extended_world_identity(){p.fail("foreign configured lifecycle");return;}
+    for event in events {
+        let ConfiguredVisualEvent::Path{action,stage,..}=*event else{p.fail("configured activation without an eligible actual path");return;};
+        if p.selected!=Some(action.tool_index)||play.bridge.economy().is_none_or(|e|e.selected().id!=HEAT_TOOL||e.selected_index()!=action.tool_index){p.fail("unexpected actual selected tool lifecycle");return;}
+        match stage{
+            ConfiguredVisualStage::Started=>{
+                if p.phase!=HeatPhase::Aim||p.launched.is_some()||p.target.is_none()||p.offers==0{p.fail("unexpected/repeated real configured launch");return;}
+                p.launched=Some(action.serial);p.set(HeatPhase::Impact);
+                println!("HEAT_PROOF launch shot={} serial={} tool={HEAT_TOOL} actual_origin={:?} actual_end={:?} owner_s={} due_s={}",p.impacts.len()+1,action.serial,action.origin_body,action.end_body,action.launched_owner_s,action.due_owner_s);
+            },
+            ConfiguredVisualStage::Ground{point_body,changed:true,..}=>{
+                if p.phase!=HeatPhase::Impact||p.launched!=Some(action.serial)||p.impacts.len()>=2{p.fail("unmatched configured Ground completion");return;}
+                let SessionFrameAuthority::Solo(runtime)=&tick.session.authority else{p.fail("missing actual Solo receipt authority");return;};
+                let matching:Vec<_>=runtime.heat.receipts.iter().filter(|r|r.contact.point.distance(point_body)<1e-5&&r.delta.newly_thawed_m2>0.).collect();
+                if matching.len()!=1{p.fail("configured Ground completion lacks unique positive canonical receipt");return;}
+                let receipt=matching[0];let Some(now)=heat_baseline(play)else{p.fail("missing actual post-receipt canonical read");return;};let Some(before)=p.shot_base else{p.fail("missing pre-shot canonical read");return;};
+                if stream.state().grid().cell_for(receipt.contact.direction)!=Some(HEAT_CHUNK)||now.source<=before.source||now.area<=before.area||!receipt.delta.newly_thawed_m2.is_finite(){p.fail("actual receipt did not positively thaw selected canonical chunk");return;}
+                let impact=HeatImpact{serial:action.serial,point:receipt.contact.point,area:now.area,source:now.source,delta:receipt.delta.newly_thawed_m2};
+                if p.impacts.last().is_some_and(|x|x.serial==impact.serial||x.source>=impact.source||x.point.distance(impact.point)<5.){p.fail("repeated receipt/target or stale sequence");return;}
+                p.impacts.push(impact);p.set(HeatPhase::Recover);
+                println!("HEAT_PROOF receipt shot={} serial={} tool={HEAT_TOOL} chunk={HEAT_CHUNK:?} source={} area_m2={} actual_delta_m2={} contact={:?} frontier_before={}",p.impacts.len(),impact.serial,impact.source,impact.area,impact.delta,impact.point,before.frontier);
+            },
+            other=>{p.fail(format!("actual configured shot failed: {other:?}"));return;}
+        }
+    }
+}
+fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
+    let native=world.get_resource::<FrameCount>()?.0;
+    let path=p.out.join(format!("heat-{:06}-{kind}.png",p.frames));
+    let can=p.captures.requested<HEAT_MAX_SHOTS&&p.pending.load(Ordering::Acquire)<2&&absent(&path);
+    let (r,new)=p.captures.admit(native,p.frames,path,can)?;
+    if new {
+        let pending=p.pending.clone();let complete=p.complete.clone();let file=r.path.clone();
+        pending.fetch_add(1,Ordering::AcqRel);println!("HEAT_PROOF screenshot_requested native_frame={native} kind={kind}");
+        world.spawn(Screenshot::primary_window()).observe(move|event:On<ScreenshotCaptured>|{
+            let(w,h)=(event.image.width(),event.image.height());if absent(&file){save_to_disk(file.clone())(event);}
+            if std::fs::metadata(&file).is_ok_and(|m|m.is_file()&&m.len()>0){complete.fetch_add(1,Ordering::AcqRel);println!("HEAT_PROOF screenshot_complete native_frame={native} width={w} height={h} path={file:?}");}
+            pending.fetch_sub(1,Ordering::AcqRel);
+        });
+    }Some(r)
+}
+fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
+    if p.finishing.is_some(){return;}
+    println!("HEAT_PROOF RESULT reason={reason:?} pass={ok} selected={:?} shots={} frames={} gameplay_frames={} blank_frames={} physical_wait_frames={} elapsed_ms={} (visual inspection pending)",p.selected,p.impacts.len(),p.frames,p.gameplay_frames,p.blank,p.physical_wait,p.start.elapsed().as_millis());
+    p.final_capture=heat_shot(world,p,"final");p.finishing=Some((Instant::now(),ok));
+}
+fn heat_observe(world:&mut World){
+    world.resource_scope(|world,mut p:Mut<HeatProof>|{
+        if p.finished{return;}
+        if let Some((at,ok))=p.finishing{
+            if p.pending.load(Ordering::Acquire)==0||at.elapsed()>Duration::from_secs(5){
+                let complete=p.complete.load(Ordering::Acquire);let missing=p.pending.load(Ordering::Acquire);
+                let final_saved=p.final_capture.as_ref().is_some_and(|r|std::fs::metadata(&r.path).is_ok_and(|m|m.is_file()&&m.len()>0));
+                println!("HEAT_PROOF EXIT complete={complete} missing={missing} requested={} final_saved={final_saved}",p.captures.requested);
+                p.finished=true;world.write_message(if ok&&complete>0&&missing==0&&complete==p.captures.requested&&final_saved{AppExit::Success}else{AppExit::error()});
+            }return;
+        }
+        if let Some(e)=p.error.take(){heat_finish(world,&mut p,false,&e);return;}
+        if !absent(&p.slot){heat_finish(world,&mut p,false,"private save unexpectedly created");return;}
+        if p.start.elapsed()>Duration::from_secs(90){heat_finish(world,&mut p,false,"total 90s proof deadline");return;}
+        if p.phase!=HeatPhase::Release&&p.phase_since.elapsed()>Duration::from_secs(if p.phase==HeatPhase::Recover{26}else{15}){let reason=format!("bounded {:?} deadline",p.phase);heat_finish(world,&mut p,false,&reason);return;}
+        if world.get_resource::<NativeSessionPlay>().is_some_and(|v|v.fatal_visual||v.bridge.fault().is_some()){heat_finish(world,&mut p,false,"actual native scene/core fault");return;}
+        if !p.asked&&world.get_resource::<ForestBookAccess>().is_some_and(|a|!a.busy&&!a.can_continue&&a.fresh_solo.ready())
+            &&world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden())&&!native_loading::input_blocked(world){
+            p.asked=true;println!("HEAT_PROOF actual_start_solo_intent=true");world.write_message(FieldIntent::StartSolo);return;
+        }
+        let (phase,loading_epoch,active_slot)=native_book::autoproof_phase(world);
+        let hidden=world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden);let cover=native_loading::input_blocked(world);
+        let exact_solo=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<global_extended_owner::ExtendedSessionOwner>()).is_some_and(|(v,o)|v.bridge.role()==SessionRole::Solo&&v.normal_tree_tag.is_some()
+            &&v.bridge.profile().selected_size().is_some_and(|s|s.version()==2&&s.size().key()=="medium")&&v.bridge.station_solo_world()==Some(o.world_identity())&&!v.bridge.station_solo_pending());
+        if !exact_solo{if p.phase!=HeatPhase::Release{heat_finish(world,&mut p,false,"selected actual Solo owner changed");}return;}
+        let (Some(play),Some(stream),Some(pilot),Some(view),Some(decor),Some(road),Some(snow))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<GlobalStreamRender>(),world.get_resource::<Pilot>(),world.get_resource::<WorldView>(),world.get_resource::<GlobalDecorBridge>(),world.get_resource::<NativeDecorRoad>(),world.get_resource::<GlobeSnow>())else{return;};
+        let Some(actual)=heat_baseline(play)else{return;};
+        let selected=play.bridge.economy().map(|e|(e.selected_index(),e.selected().id.clone(),e.is_owned(e.selected_index()),e.selected().supported,e.selected().reach_m,e.selected().price));
+        let owned_at=play.bridge.economy().and_then(|e|e.tools().iter().enumerate().find(|(_,t)|t.id==HEAT_TOOL).map(|(i,_)|e.is_owned(i))).unwrap_or(false);
+        let pending=play.pending.contains(&HEAT_CHUNK);let dirty=play.pending.len();let source_ready=play.snow_ready;let scene_usable=play.scene_snow_usable();
+        let ground=native_split::primary_scene_ready(&play.bridge,stream);let center=view.center.is_some();
+        let foot=normal_foot_is_current(play,pilot,stream,Some(decor),world.get_resource(),world.get_resource());
+        let objects=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()).is_some_and(|stamp|Some(stamp)==play.object_stamp)&&play.object_scene_frame==Some(pilot.frame)&&play.object_guest_session==play.bridge.guest_session();
+        let key=decor.decor().presentation_key();let road_ack=key.is_some()&&key==decor.applied_presentation()&&key==road.applied;
+        let pair=snow.resident.get(&HEAT_CHUNK).is_some_and(|r|stream.active_request(HEAT_CHUNK)==Some(r.request)&&stream.active_entities(HEAT_CHUNK).is_some_and(|(e,_)|e==r.parent)&&r.part.as_ref().is_none_or(|(e,m)|world.get::<ChildOf>(*e).is_some_and(|v|v.parent()==r.parent)&&world.get::<Mesh3d>(*e).is_some_and(|v|v.0==*m)&&world.get::<Visibility>(*e)==Some(&Visibility::Inherited)&&world.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(m).is_some())));
+        let geometry=snow.resident.get(&HEAT_CHUNK).and_then(|r|{
+            let (vertices,indices)=if let Some((_,handle))=&r.part{let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle)?;(mesh.count_vertices(),mesh.indices().map_or(0,|i|i.len()))}else{(0,0)};
+            Some((r.built_tick,r.refined,vertices,indices))
+        });
+        let body=confirmed_body(world);let local_chunk=stream.state().grid().cell_for(pilot.dir);
+        let mut cams=world.try_query_filtered::<(&Camera,Option<&RenderLayers>),With<GlobalCamera>>().expect("actual camera query");
+        let camera=cams.iter(world).any(|(c,_)|c.is_active);let layer=cams.iter(world).any(|(c,l)|c.is_active&&l.is_none_or(|v|v.intersects(&RenderLayers::layer(0))));
+        let healthy=hidden&&!cover&&camera&&layer&&center&&ground&&scene_usable&&source_ready&&objects&&foot&&road_ack&&pair&&geometry.is_some()&&!pending&&body.is_some();
+        p.frames+=1;
+        if hidden&&!matches!(p.phase,HeatPhase::Release|HeatPhase::Shop|HeatPhase::Purchase){
+            p.gameplay_frames+=1;if !camera||!layer{p.blank+=1;}if !foot||!scene_usable{p.physical_wait+=1;}
+            let gate=(camera,layer,center,ground,scene_usable,source_ready,objects,foot,pair);
+            if p.last_gate!=Some(gate){
+                let first=p.last_gate.is_none();p.last_gate=Some(gate);
+                println!("HEAT_PROOF gate frame={} phase={:?} camera={camera} layer={layer} center={center} ground={ground} snow_usable={scene_usable} snow_exact={source_ready} object={objects} foot={foot} pair={pair} road_ack={road_ack} pending={pending} dirty={dirty} local_frontier={} area={} source={} actual_geometry={geometry:?}",p.frames,p.phase,actual.frontier,actual.area,actual.source);
+                if !first&&p.captures.requested<HEAT_MAX_SHOTS-3{heat_shot(world,&mut p,"gate");}
+            }
+        }
+        match p.phase{
+            HeatPhase::Release=>{
+                if phase!="released_slot"||!active_slot||loading_epoch||!healthy{return;}
+                if local_chunk!=Some(HEAT_CHUNK)||owned_at{heat_finish(world,&mut p,false,"fresh actual Homebase chunk/tool differs from reproduction");return;}
+                p.baseline=Some(actual);heat_shot(world,&mut p,"before");if !native_book::pad_modal(world,false,true){heat_finish(world,&mut p,false,"actual workbench action rejected");return;}
+                p.set(HeatPhase::Shop);
+            },
+            HeatPhase::Shop=>{
+                if world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden()&&s.page==cozy_menu::Page::Shop){
+                    println!("HEAT_PROOF purchase_intent id={HEAT_TOOL}");world.write_message(FieldIntent::Purchase{id:HEAT_TOOL.to_owned()});p.set(HeatPhase::Purchase);
+                }
+            },
+            HeatPhase::Purchase=>{
+                let Some((idx,id,owned,supported,reach,price))=selected else{return;};
+                if id!=HEAT_TOOL||!owned{return;}
+                let before=p.baseline.unwrap();if !supported||!reach.is_finite()||(before.balance-actual.balance-price).abs()>1e-4||actual.area.to_bits()!=before.area.to_bits()||actual.frontier!=before.frontier{
+                    heat_finish(world,&mut p,false,"actual purchase/selection changed unexpected wallet or frost");return;}
+                if world.get_resource::<native_book::NativeBookController>().is_none_or(|b|b.any_local_purchase_pending()){return;}
+                p.selected=Some(idx);p.equipped=Some(actual);
+                println!("HEAT_PROOF selected id={id} index={idx} owned={owned} supported={supported} reach_m={reach} price={price} debited={} area={} source={} frontier={}",before.balance-actual.balance,actual.area,actual.source,actual.frontier);
+                // Only return the presentation page to its real Pause menu;
+                // Resume is still consumed/validated by the actual book owner.
+                world.resource_mut::<FieldState>().present(cozy_menu::Page::Pause,"Heat-Proof: Ausrüstung bestätigt.");
+                world.write_message(FieldIntent::Resume);p.set(HeatPhase::Resume);
+            },
+            HeatPhase::Resume=>{if hidden&&!cover{p.set(HeatPhase::EquipOnly);}},
+            HeatPhase::EquipOnly=>{
+                let before=p.equipped.unwrap();if actual.area.to_bits()!=before.area.to_bits()||actual.source!=before.source||actual.frontier!=before.frontier{heat_finish(world,&mut p,false,"equip-only interval changed canonical frost/source");return;}
+                p.healthy=if healthy{p.healthy+1}else{0};if p.healthy>=60{
+                    println!("HEAT_PROOF equip_only_complete stable_frames={} source={} area={} frontier={}",p.healthy,actual.source,actual.area,actual.frontier);
+                    heat_shot(world,&mut p,"equipped");p.shot_base=Some(actual);p.row_before=geometry.map(|g|g.0);
+                    println!("HEAT_PROOF pre_shot shot=1 actual_geometry={geometry:?} frontier={}",actual.frontier);p.set(HeatPhase::Aim);
+                }
+            },
+            HeatPhase::Aim|HeatPhase::Impact=>{},
+            HeatPhase::Recover=>{
+                if let Some(last)=p.impacts.last(){if actual.source<last.source||actual.area+1e-8<last.area{heat_finish(world,&mut p,false,"confirmed receipt disappeared");return;}}
+                if p.impact_captured<p.impacts.len()&&p.captures.requested<HEAT_MAX_SHOTS-1{
+                    if heat_shot(world,&mut p,"impact").is_some(){p.impact_captured=p.impacts.len();}
+                }
+                let exact_replaced=geometry.zip(p.row_before).is_some_and(|(g,b)|g.0>b)&&p.shot_base.is_some_and(|b|actual.frontier>b.frontier);
+                p.healthy=if healthy&&exact_replaced{p.healthy+1}else{0};
+                if p.healthy>=30 {
+                    println!("HEAT_PROOF recovered shot={} stable_frames={} pending={pending} actual_pair={pair} source={} area={} frontier={} actual_geometry={geometry:?}",p.impacts.len(),p.healthy,actual.source,actual.area,actual.frontier);
+                    if p.impacts.len()==2{let ok=p.blank==0;heat_finish(world,&mut p,ok,if ok{"two confirmed configured receipts and exact recovered resident; no white frame observed"}else{"two receipts but actual world layer lost"});}
+                    else{p.target=None;p.launched=None;p.offers=0;p.shot_base=Some(actual);p.row_before=geometry.map(|g|g.0);println!("HEAT_PROOF pre_shot shot=2 actual_geometry={geometry:?} frontier={}",actual.frontier);p.set(HeatPhase::Aim);}
+                }
+            },
+        }
+    });
 }
 
 fn confirmed_pose(world: &World) -> Option<transport::BodyPose> {
@@ -866,6 +1158,14 @@ mod tests {
             assert!(proof_mode(OsStr::new("trace"), product, shipping, trace_build).is_err());
         }
         assert!(proof_mode(OsStr::new("0"), false, false, true).is_err());
+    }
+    #[test]
+    fn heat_mode_is_private_normal_development_only(){
+        use std::ffi::OsStr;
+        assert_eq!(proof_mode(OsStr::new("heat"),false,false,false).unwrap(),WalkProofMode::Heat);
+        assert!(proof_mode(OsStr::new("heat"),false,false,true).is_err());
+        assert!(proof_mode(OsStr::new("heat"),true,false,false).is_err());
+        assert!(proof_mode(OsStr::new("heat"),false,true,false).is_err());
     }
     #[test]
     fn one_actual_screenshot_receipt_per_native_frame_even_when_local_count_changes() {
