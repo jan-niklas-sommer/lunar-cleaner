@@ -1,9 +1,9 @@
 """Build the fieldbook snow globe with Python's standard library. Y up, +Z front."""
 from math import sin, cos, pi, sqrt, radians
-from pathlib import Path
+from ladeassets import ROOT, COZY, parts
 import struct
 import json
-from lade_dorf import cabin, truck
+
 
 def add(a,b):
     return tuple(x+y for x,y in zip(a,b))
@@ -16,6 +16,7 @@ def cross(a,b):
 class Model:
     def __init__(self):
         self.vertices=[]
+        self.indices=[]
         self.place(0,0,base=0)
 
     def place(self,lon,lat,scale=1,base=.99):
@@ -34,24 +35,45 @@ class Model:
         if length<1e-10:
             return
         n=tuple(v/length for v in n)
-        # Bake cool skylight and a warm key into the little painted facets.
+        self.indices.extend(range(len(self.vertices), len(self.vertices)+3))
+        for point in (a,b,c):
+            self.vertex(point,n,tuple((v/255)**2.2 for v in bytes.fromhex(color)))
+
+    def vertex(self,point,n,color):
         key=max(0,-.48*n[0]+.72*n[1]+.50*n[2])
-        light=.55+.19*n[1]+.47*key
-        rgb=tuple(min(1,(v/255)**2.2*(light+t*(1-key))) for v,t in
-                  zip(bytes.fromhex(color),(-.10,.02,.19)))
-        self.vertices.extend((*p,*n,*rgb,1.) for p in (a,b,c))
+        light=.59+.16*n[1]+.46*key
+        rgb=[round(255*min(1,max(0,v*(light+t*(1-key))))) for v,t in
+             zip(color,(-.08,.02,.16))]
+        self.vertices.append((*point,*n,*rgb,255))
+
+    def original(self,path,yaw,offset=(0,0,0)):
+        a=radians(yaw)
+        def turn(p):
+            x,y,z=add(p,offset)
+            return self.transform((x*cos(a)+z*sin(a),y,z*cos(a)-x*sin(a)))
+        origin=turn((0,0,0))
+        for points,normals,colors,indices in parts(path):
+            points=list(map(turn,points))
+            start=len(self.vertices)
+            self.indices.extend(start+i for i in indices)
+            if normals is None:
+                # Skinning changes the fur silhouette. Average the posed face normals.
+                normals=[(0,0,0)]*len(points)
+                for i,j,k in zip(*[iter(indices)]*3):
+                    a0,b,c=[points[v] for v in (i,j,k)]
+                    n=cross([x-y for x,y in zip(b,a0)],[x-y for x,y in zip(c,a0)])
+                    for v in (i,j,k):
+                        normals[v]=add(normals[v],n)
+            else:
+                normals=[tuple(x-y for x,y in zip(turn(n),origin)) for n in normals]
+            for point,n,color in zip(points,normals,colors,strict=True):
+                length=sqrt(sum(v*v for v in n))
+                unit=tuple(v/length for v in n) if length else (0,1,0)
+                self.vertex(point,unit,color)
 
     def quad(self,a,b,c,d,color):
         self.tri(a,b,c,color)
         self.tri(a,c,d,color)
-
-    def box(self,p,size,color,rz=0):
-        points=[]
-        for i in range(8):
-            x,y,z=[s*(.5 if i&(1<<k) else -.5) for k,s in enumerate(size)]
-            points.append(add(p,(x*cos(rz)-y*sin(rz),x*sin(rz)+y*cos(rz),z)))
-        for face in ('0132','4675','0451','2376','0264','1573'):
-            self.quad(*(points[int(i)] for i in reversed(face)),color)
 
     def lathe(self,p,profile,color,count=10,axis='y'):
         def point(ring,i):
@@ -69,71 +91,70 @@ class Model:
         angles=[pi*(i/(count//2)-.5) for i in range(count//2+1)]
         self.lathe(p,[(ry*sin(a),rx*cos(a),rz*cos(a)) for a in angles],color,count)
 
-    def cyl(self,p,radius,h,color,axis='y'):
-        r=radius
-        self.lathe(p,[(-h/2,0,0),(-h/2,r,r),(h/2,r,r),(h/2,0,0)],color,12,axis)
-
     def write(self,path):
-        data=b''.join(struct.pack('<10f',*v) for v in self.vertices)
+        # Bounding sphere fits the portrait camera at every rotation.
+        limit=sqrt(1.45**2+6.05**2)*sin(.56/2)
+        assert all(sum(x*x for x in v[:3]) < limit**2 for v in self.vertices)
+        assert len(self.indices)%3==0 and 0<=min(self.indices)<=max(self.indices)<len(self.vertices)
+        verts=b''.join(struct.pack('<6f4B',*v) for v in self.vertices)
+        indices=struct.pack(f'<{len(self.indices)}I',*self.indices)
+        data=verts+indices
         coords=list(zip(*self.vertices))[:3]
         acc=[dict(bufferView=0,byteOffset=offset,componentType=5126,count=len(self.vertices),type=t)
              for offset,t in [(0,'VEC3'),(12,'VEC3'),(24,'VEC4')]]
+        acc[2].update(componentType=5121,normalized=True)
+        acc.append(dict(bufferView=1,componentType=5125,count=len(self.indices),type='SCALAR'))
         acc[0].update(min=list(map(min,coords)),max=list(map(max,coords)))
         doc=dict(asset=dict(version='2.0'),scene=0,scenes=[dict(nodes=[0])],
                  nodes=[dict(name='Winterwald',mesh=0)],
-                 meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1,COLOR_0=2),material=0)])],
+                 meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1,COLOR_0=2),indices=3,material=0)])],
                  materials=[dict(pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=1))],
-                 buffers=[dict(byteLength=len(data))],bufferViews=[dict(buffer=0,byteLength=len(data),byteStride=40,target=34962)],accessors=acc)
+                 buffers=[dict(byteLength=len(data))],bufferViews=[dict(buffer=0,byteLength=len(verts),byteStride=28,target=34962),
+                     dict(buffer=0,byteOffset=len(verts),byteLength=len(indices),target=34963)],accessors=acc)
         header=json.dumps(doc,separators=(',',':')).encode()
         header+=b' '*(-len(header)%4)
         path.write_bytes(struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(data),len(header),b'JSON')
                          +header+struct.pack('<I4s',len(data),b'BIN\0')+data)
-        print(path,len(self.vertices)//3,'triangles')
+        print(path,len(self.indices)//3,'triangles')
 
 snow='f4fcff'
-def fir(m):
-    m.cyl((0,.10,0),.032,.22,'764635')
-    for j in range(3):
-        y=.07+j*.105
-        r=.148-j*.028
-        m.lathe((0,y,0),[(0,0,0),(0,r*.91,r*.91),(.025,r,r),(.175,0,0)],
-                ['125157','196668','24827a'][j],8)
-        m.lathe((0,y+.059,0),[(0,0,0),(0,r*.81,r*.81),(.021,r*.84,r*.84),(.138,0,0)],snow,8)
-
-def cat(m):
-    ginger,cream,ink='ed8031','fff0cd','322231'
-    m.ball((0,.147,0),(.133,.169,.112),ginger)
-    m.ball((0,.127,.067),(.081,.121,.064),cream)
-    m.ball((0,.322,.032),(.186,.148,.148),ginger,18)
-    for s in (-1,1):
-        m.ball((s*.083,.032,.076),(.059,.047,.067),cream)
-        m.lathe((s*.115,.39,.033),[(0,0,0),(0,.074,.069),(.151,.009,.009),(.153,0,0)],ginger,8)
-        m.lathe((s*.115,.414,.061),[(0,0,0),(0,.044,.048),(.098,0,0)],'ef9983',8)
-        m.ball((s*.077,.335,.164),(.026,.034,.021),ink)
-        m.ball((s*.071,.346,.182),(.008,.009,.006),snow)
-        m.ball((s*.033,.278,.165),(.047,.036,.027),cream)
-    m.ball((0,.295,.19),(.018,.012,.009),ink)
-    for i in (-1,0,1):
-        m.ball((i*.038,.425,.116),(.012,.036,.014),'a44321')
-    for i in range(9):
-        a=i*pi/16
-        m.ball((.085+.135*sin(a),.22-.151*cos(a),-.04),(.042,)*3,
-               cream if i>=7 else ('ad4524' if i in (3,6) else ginger))
-
 m=Model()
 def ice(j,i):
     edge=5+round(1.3*sin(i*pi/6)+.7*cos(i*pi/3))
     return '78bccc' if j<edge else ('b2e0e9' if j==edge else 'e0f3f6')
 m.ball((0,0,0),(1,1,1),ice,36)
-for lon,lat,shape,scale in [(0,58,cat,1.14),(-41,24,cabin,1.18),(36,12,truck,1.24),
-                             (139,38,cabin,1.1),(205,4,cabin,1),(276,-19,truck,1)]:
-    m.place(lon,lat,scale)
-    m.lathe((0,0,0),[(-.14,0,0),(-.08,.285,.232),(-.025,.302,.238),(0,.278,.215),(0,0,0)],snow,20)
-    shape(m)
-for lat,longitudes in [(73,[101,231]),(44,[52,82,187,238,270]),(18,[2,72,97,168,242,276]),
-                       (-9,[-41,-16,9,65,112,150,178,232]),(-36,[4,43,86,127,196,239,319]),
-                       (-65,[60,164,258])]:
+def drift(rx,rz):
+    m.lathe((0,0,0),[(-.16,0,0),(-.09,rx,rz),(-.026,rx*1.03,rz*1.03),
+                     (0,rx*.94,rz*.94),(0,0,0)],snow,24)
+
+# Common ground plane for buildings and their separately authored frost layer.
+for lon,lat,name,scale,yaw in [(-43,30,'foerster',.074,-145),
+                               (140,36,'ausguck',.054,154),
+                               (217,5,'kraeuter',.066,-159)]:
+    m.place(lon,lat,base=1.002)
+    drift(4.95*scale,5.25*scale)
+    m.place(lon,lat,scale,base=1.002)
+    for suffix in ('','_frost'):
+        m.original(COZY/f'villages/haeuser/huette_{name}{suffix}_lod2.glb',yaw,(0,0,.72))
+
+m.place(0,64,base=1.002)
+drift(.276,.352)
+m.place(0,64,1.25,base=1.002)
+m.original(COZY/'tiere/katze_lod2.glb',166,(0,0,-.055))
+
+for lon,lat,yaw in [(39,17,105),(277,-18,-105)]:
+    m.place(lon,lat,base=1.002)
+    drift(.352,.249)
+    m.place(lon,lat,.096,base=1.002)
+    m.original(ROOT/'assets/models/waldflotte/front/unimog_lod2.glb',yaw)
+
+for lat,longitudes in [(70,[141,236]),(43,[67,92,190,238,269]),
+                       (17,[2,76,108,172,267]),(-10,[-44,-16,11,66,119,155,187,243]),
+                       (-37,[3,43,86,129,195,232,318]),(-65,[60,164,258])]:
     for lon in longitudes:
-        m.place(lon,lat,.57+((lon*13)%43)/100)
-        fir(m)
-m.write(Path(__file__).resolve().parents[1]/'assets/ui/winterwald.glb')
+        style=('a','b','sapling','sparse')[(lon+lat)%4]
+        path=COZY/f'nature/conifers/pine_{style}_lod2.glb'
+        height=max(p[1] for vertices,*_ in parts(path) for p in vertices)
+        m.place(lon,lat,(.27+.004*((lon*13)%43))/height)
+        m.original(path,lon*7)
+m.write(ROOT/'assets/ui/winterwald.glb')
