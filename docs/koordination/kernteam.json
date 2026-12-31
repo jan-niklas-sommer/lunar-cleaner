@@ -2396,14 +2396,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "a8e39281 verified 21/21, strict visual interior -2.83% triangles; next opt-in slightly larger visual-only error A/B proof, exact zero contour and canonical Frost remain",
-      "updated": "2026-12-31T19:09:06+00:00"
+      "note": "24/24 real CPU, 36 actual pulses 288 complete pages 534788V/2675652I, old aggregate cap exceeded without per-page cap increase, 66 exact cross-cube boundaries; native staging required",
+      "updated": "2026-12-31T19:23:19+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2733,14 +2733,14 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Actual private path launcher corrected, 9/9 Python, native Exit101 actual physical Homebase; preparing world bootstrap compatibility on separate scope",
-      "updated": "2026-12-31T19:05:12+00:00"
+      "note": "Extend own exact private launcher for explicit V2 medium/small/large test slots, opt-in and fail closed, no actual GPU launch",
+      "updated": "2026-12-31T19:23:17+00:00"
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
@@ -2779,14 +2779,14 @@
     },
     {
       "task": "WORLD-STATION-NATIVE-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station.rs",
         "docs/world-design/station-native.md"
       ],
-      "note": "Bind separately proven V2 actual foundation model geometry into real station verification/render/support and Fleet markers, preserve strict old path, no hidden pad/no fake paid state; coordinate physical agent",
-      "updated": "2026-12-31T19:14:35+00:00"
+      "note": "891f19cf pushed actual 2/2 cached Rust helper tests, shared physically adaptive station and native clone true source; full native gates pending",
+      "updated": "2026-12-31T19:23:15+00:00"
     },
     {
       "task": "WORLD-STATION-PROOF-CORE",
@@ -2810,6 +2810,17 @@
       ],
       "note": "Separate optional Bevy Chrome trace feature and exact dependency lock, metadata-only; no parallel Cargo compilation",
       "updated": "2026-12-31T19:20:15+00:00"
+    },
+    {
+      "task": "PERF-SNOW-PAGES-NATIVE-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_snow_pages.rs",
+        "docs/abnahme/performance-sprint/snow-pages-native.md"
+      ],
+      "note": "Isolated bounded native page staging/publish transaction adapter with strict current canonical and neighbor seam proof, no central callsite edits or GPU",
+      "updated": "2026-12-31T19:23:21+00:00"
     }
   ],
   "acks": [
@@ -3031,5 +3042,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:21:15+00:00"
+  "reported_at": "2026-12-31T19:23:22+00:00"
 }
