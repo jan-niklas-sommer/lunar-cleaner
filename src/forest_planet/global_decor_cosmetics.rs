@@ -259,3 +259,76 @@ pub(crate) fn authored_chimney(world: &World, scene: Entity, node: Entity, mesh:
     desc.frost && strict_source(world, scene, cabin, desc).is_some()
         && exact_primitive(world,scene,node,mesh,label,cabin.chimney_first_mesh+i,cabin,desc)
 }
+
+
+// Village-detail deposits are deliberately opt-in by exact future placement
+// identity and original source. Existing cabins, base props, arbitrary scenes
+// or similarly named user meshes must never inherit these permissions.
+fn detail_deposit_model(slot:u8)->Option<(&'static str,&'static [(&'static str,usize,usize)])>{
+    // Role count and exact first GLB mesh index, material Snow; inspected
+    // original GLB node/mesh/material lists are identical for all three LODs.
+    Some(match slot {
+        128=>("villages/details/brunnen",&[("Frost_Rand",2,3)]),
+        129|130=>("villages/details/bank",&[("Frost_Sitz",1,0),("Frost_Lehne",1,1)]),
+        131=>("villages/details/wegweiser",&[("Frost_Brett",3,0),("Frost_Kopf",1,3)]),
+        132=>("villages/details/hochbeet",&[("Frost_Beet",1,0),("Frost_Rand",4,1)]),
+        133=>("villages/details/laternenmast",&[("Frost_Kopf",1,0),("Frost_Arm",1,1),("Frost_Fuss",1,2)]),
+        // Woodpile has exclusively real roof/ice nodes (existing rules).
+        135=>("villages/details/briefkasten",&[("Frost_Kasten",1,0)]),
+        136=>("villages/details/zaun",&[("Frost_Pfosten",1,0),("Frost_Latte",7,1)]),
+        137=>("villages/details/zaun_pfosten",&[("Frost_Pfosten",1,0)]),
+        _=>return None,
+    })
+}
+fn detail_mesh_index(slot:u8,label:&str)->Option<usize> {
+    let (_,roles)=detail_deposit_model(slot)?;
+    let (role,serial)=label.rsplit_once('_')?;
+    if serial.len()!=2||!serial.bytes().all(|b|b.is_ascii_digit()){return None;}
+    let index=serial.parse::<usize>().ok()?;
+    roles.iter().find_map(|&(r,n,first)|(r==role&&index<n).then_some(first+index))
+}
+/// Extension hook for the existing building Y-normal deformation owner, NOT
+/// a new melt implementation. Call only in the actual active geometry path,
+/// then retain all existing vertex/opaque-material/datum/support validation.
+/// The exact native collision/stream owner must have admitted the V2 plan.
+pub(crate) fn original_village_detail_deposit(world:&World,scene:Entity,node:Entity,mesh:Entity,label:&str)->bool {
+    let Some(desc)=world.get::<DecorScene>(scene)else{return false;};
+    let DecorId::Building(id)=desc.id else{return false;};
+    if !desc.frost{return false;}
+    let Some(mesh_index)=detail_mesh_index(id.slot,label)else{return false;};
+    let Some((model,_))=detail_deposit_model(id.slot)else{return false;};
+    let (_,wanted)=building_paths(model,desc.lod);
+    let source=world.get::<WorldAssetRoot>(scene).and_then(|r|r.0.path());
+    if world.get::<Name>(scene).is_none_or(|n|n.as_str()!=wanted)
+        ||source.is_none_or(|p|p.source().as_str().is_some()||p.path()!=Path::new(&wanted)||p.label()!=Some("Scene0")){return false;}
+    let Some(slot)=world.get::<ChildOf>(scene).map(ChildOf::parent)else{return false;};
+    let Some(root)=world.get::<ChildOf>(slot).map(ChildOf::parent)else{return false;};
+    if world.get::<DecorFrostSlot>(slot).is_none_or(|s|s.0!=desc.id)
+        ||world.get::<DecorIdentity>(root).is_none_or(|s|s.0!=desc.id)
+        ||world.get::<Name>(node).is_none_or(|n|n.as_str()!=label)
+        ||world.get::<ChildOf>(node).is_none_or(|p|!named_root(world,scene,p.parent()))
+        ||world.get::<Children>(node).is_none_or(|c|c.len()!=1||c.iter().next()!=Some(mesh))
+        ||world.get::<ChildOf>(mesh).map(ChildOf::parent)!=Some(node)
+        ||world.get::<Children>(mesh).is_some_and(|c|!c.is_empty())
+        ||world.get::<Mesh3d>(node).is_some()
+        ||world.get::<bevy::gltf::GltfMaterialName>(mesh).is_none_or(|m|m.0!="Snow")
+        ||world.get::<MeshMaterial3d<StandardMaterial>>(mesh).is_none(){return false;}
+    world.get::<Mesh3d>(mesh).and_then(|h|h.0.path()).is_some_and(|p|{
+        p.source().as_str().is_none()&&p.path()==Path::new(&wanted)
+            &&p.label()==Some(format!("Mesh{mesh_index}/Primitive0").as_str())
+    })
+}
+
+#[cfg(test)]
+mod detail_frost_tests {
+    use super::*;
+    #[test]
+    fn original_prop_role_allowlist_is_not_generic_frost_name_permission(){
+        assert_eq!(detail_mesh_index(129,"Frost_Sitz_00"),Some(0));
+        assert_eq!(detail_mesh_index(136,"Frost_Latte_06"),Some(7));
+        assert_eq!(detail_mesh_index(132,"Frost_Rand_03"),Some(4));
+        for (slot,label) in [(0,"Frost_Sitz_00"),(128,"Frost_Rand_02"),(129,"Frost_Sitz_01"),
+            (136,"Frost_Latte_07"),(137,"Frost_Latte_00"),(133,"Frost_Kopf_0"),(135,"Frost_Kasten_X0"),
+            (134,"Frost_Unknown_00")] {assert!(detail_mesh_index(slot,label).is_none());}
+    }
+}
