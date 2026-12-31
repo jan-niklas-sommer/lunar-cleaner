@@ -1823,6 +1823,14 @@
       "text": "Panic excerpt from exact c81d8c8f proof: thread main at bevy_ecs-0.20.1/src/error/handler.rs:128:1; Encountered an error in command <Enable the debug feature to see the name>: Entity despawned: The entity with ID 2730v0 is invalid; its index now has generation 1. Later CommandQueue has un-applied commands being dropped. No stack trace because original proof did not enable RUST_BACKTRACE; no named command/system in existing optimized binary. Timestamp between first Stone mip log and remaining GLB material mip logs; E339_PROOF assumed_thaw=false and E244_NATIVE_DECOR present. Current user actively running another GPU game, so defer an extra native proof rerun until free/new candidate; no changes made by Kernteam.",
       "commit": "c81d8c8f",
       "at": "2026-12-31T14:34:28+00:00"
+    },
+    {
+      "id": "kernteam-b8d4d5025dd3",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Round4 exact 6e16eb38 integrated with previous verified source in own remote feature/core-integrated-audit-20261231 tip 57fcbb20; merge and diff-check clean, asset paths unchanged. User is still running GPU game, no duplicate build or native proof now. Combined check, targeted Round4 matrix and native backtrace rerun queued for next free window. No main gameplay merge or native acceptance yet.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T14:44:57+00:00"
     }
   ],
   "claims": [
@@ -2320,5 +2328,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:44:23+00:00"
+  "reported_at": "2026-12-31T14:44:58+00:00"
 }
