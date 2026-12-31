@@ -2938,8 +2938,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2947,8 +2947,8 @@
         "tools/world_design/fleet_stage/",
         "docs/world-design/fleet-stage-closure.md"
       ],
-      "note": "59882d18 +67413db7 exact final dbcee stage, native screenshot and interactive preview; actual Medium fresh final visible PASS 7372ms, user live PID27752, 28/28 launcher; canonical shipping package still Doti pending",
-      "updated": "2026-12-31T21:39:16+00:00"
+      "note": "User interactive preview PID27752 protected. Independent source-only V2 genuine Solo save/restore test driver in existing native autoproof/launcher scope; actual real FieldIntent/receipt/save and same exact private slot, no direct mutations/fake approval, separate explicit proof-only opt-in. No native/GPU/Cargo until preview ends, no user slot access.",
+      "updated": "2026-12-31T21:39:51+00:00"
     }
   ],
   "acks": [
@@ -3170,5 +3170,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:39:24+00:00"
+  "reported_at": "2026-12-31T21:39:53+00:00"
 }
