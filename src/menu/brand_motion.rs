@@ -1,6 +1,6 @@
 //! E351 shared motion samples. Only presentation changes; hitboxes,
 //! navigation, input focus, receipts, and real sound events retain their owners.
-use super::brand::State;
+use super::brand::{interaction_glow,State};
 
 pub use super::brand::VisualState;
 
@@ -80,6 +80,22 @@ impl Transition{
         self.sample()
     }
 }
+/// A finite paint-only entrance for either independent halo. No layout,
+/// looping or audio. A deselected/invalid/disabled selection disappears
+/// immediately so an old item can never appear actively selected. The actual
+/// focus ring is independent; Reduced mode settles the halo at target alpha.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum GlowRole{Selected,Focus}
+pub fn glow_transition(from_alpha:f32,role:GlowRole,visual:VisualState,policy:MotionPolicy)->Transition{
+    let glow=interaction_glow(visual);
+    let (spec,kind)=match role{
+        GlowRole::Selected=>(glow.selected,MotionKind::Select),
+        GlowRole::Focus=>(glow.focus,MotionKind::Focus),
+    };
+    let Some(spec)=spec else{return transition_to(Pose::default(),Pose::default(),kind,MotionPolicy::Reduced);};
+    let from_alpha=if from_alpha.is_finite(){from_alpha.clamp(0.,spec.alpha)}else{0.};
+    transition_to(Pose{accent:from_alpha,..Pose::default()},Pose{accent:spec.alpha,..Pose::default()},kind,policy)
+}
 /// Declarative mapping only. Emit through the existing canonical audio owner
 /// (UiSignals or SessionMenuAudio in Forest); a skin does not emit a cue.
 /// Always invoke confirmed receipts only after existing sequence validation.
@@ -150,6 +166,23 @@ pub const fn cue(origin:FeedbackOrigin)->Option<FeedbackCue>{
         assert!(t.done());assert_eq!(settled.scale,1.);assert_eq!(settled.lift_px,0.);
         assert_eq!(settled.accent,Pose::for_state(State::Pressed).accent);
         assert_eq!(t.advance(0.5,MotionPolicy::Full),settled);
+    }
+    #[test]fn independent_glows_settle_once_without_moving_layout_or_replaying(){
+        let visual=VisualState{selected:true,focused:true,..Default::default()};
+        let glow=interaction_glow(visual);
+        let selected_alpha=glow.selected.unwrap().alpha;let focus_alpha=glow.focus.unwrap().alpha;
+        let mut selected=glow_transition(0.,GlowRole::Selected,visual,MotionPolicy::Full);
+        let mid=selected.advance(0.07,MotionPolicy::Full);
+        assert!(mid.accent>0.&&mid.accent<selected_alpha);assert_eq!((mid.scale,mid.lift_px),(1.,0.));
+        let focus=glow_transition(0.,GlowRole::Focus,visual,MotionPolicy::Reduced);
+        assert!(focus.done());assert_eq!(focus.sample().accent,focus_alpha);
+        let settled=selected.advance(0.,MotionPolicy::Reduced);
+        assert_eq!(settled.accent,selected_alpha);assert!(selected.done());
+        assert_eq!(selected.advance(1.,MotionPolicy::Full),settled);
+        let blocked=VisualState{disabled:true,..visual};
+        let gone=glow_transition(selected_alpha,GlowRole::Selected,blocked,MotionPolicy::Full);
+        assert!(gone.done());assert_eq!(gone.sample(),Pose::default());
+        assert_eq!(glow_transition(f32::NAN,GlowRole::Focus,blocked,MotionPolicy::Reduced).sample().accent,focus_alpha);
     }
     #[test]fn visual_samples_and_remote_replays_never_play_sfx(){
         assert_eq!(cue(FeedbackOrigin::VisualOnly),None);

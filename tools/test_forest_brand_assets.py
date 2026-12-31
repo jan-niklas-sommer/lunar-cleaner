@@ -7,7 +7,7 @@ import unittest
 from forest_brand_assets import (
     BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE, BRAND_PROFILE, BRAND_ROOT,
     APPROVED_LOGO, RUNTIME_LOGO, LOGO_SHA256, LOGO_BYTES, load_brand_manifest,
-    check_brand_manifest, check_brand_namespace, verify_brand_bytes, BRAND_CATALOG_PORTRAITS,
+    check_brand_manifest, check_brand_namespace, verify_brand_bytes, BRAND_CATALOG_PORTRAITS, BRAND_FONT_LICENSES, BRAND_CURSOR_PATHS,
 )
 
 
@@ -88,6 +88,29 @@ class BrandAssetsTests(unittest.TestCase):
         tree["assets/ui/catalog/unapproved.png"]="e"*40
         with self.assertRaises(ValueError):
             load_brand_manifest(tree, self.read(rows))
+
+    def test_optional_exact_fonts_and_cursor(self):
+        tree, rows = self.fixture()
+        font = "assets/fonts/Fraunces-Bold.ttf"
+        data = b"\x00\x01\x00\x00" + b"fixture"
+        rows[font] = {"git_blob":"e"*40, "sha256":hashlib.sha256(data).hexdigest(), "bytes":len(data)}
+        tree[font]="e"*40
+        with self.assertRaises(ValueError):
+            load_brand_manifest(tree, self.read(rows))
+        tree[BRAND_FONT_LICENSES[font]]="f"*40
+        load_brand_manifest(tree, self.read(rows))
+        verify_brand_bytes(font,data,rows[font])
+        with self.assertRaises(ValueError):
+            verify_brand_bytes("asset.png",data,rows[font])
+        cursor="assets/ui/alw/cursor/flame-32.png"
+        self.assertIn(cursor, BRAND_CURSOR_PATHS)
+        rows[cursor]={"git_blob":"a"*40,"sha256":"b"*64,"bytes":8}
+        tree[cursor]="a"*40
+        load_brand_manifest(tree,self.read(rows))
+        cursor_other="assets/ui/alw/cursor/arbitrary.png"
+        rows[cursor_other]=rows[cursor];tree[cursor_other]="a"*40
+        with self.assertRaises(ValueError):
+            load_brand_manifest(tree,self.read(rows))
 
     def test_image_hash_and_header(self):
         data = b"\x89PNG\r\n\x1a\n" + b"fixture"

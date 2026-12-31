@@ -1,6 +1,31 @@
 {
   "profile": "a-little-warmer-ui-v1",
   "files": {
+    "assets/fonts/Fraunces-Bold.ttf": {
+      "git_blob": "2db569e462f80c23b0777af8363c246821b6710d",
+      "sha256": "3404710f1fb8f8c147f2eb8e79c6f61439c06f462e853f0b104a69bf9cd02d65",
+      "bytes": 72492
+    },
+    "assets/fonts/Nunito-Bold.ttf": {
+      "git_blob": "69096898f635ab346bbbdf239255246a54c38446",
+      "sha256": "ad443e47990c5fc4b263693b3018b7807868263b8c42ccb1115e030158931960",
+      "bytes": 132148
+    },
+    "assets/ui/alw/cursor/flame-32.png": {
+      "git_blob": "4236fc45073c89f047413319c99e0af22883e2ad",
+      "sha256": "67145a6d11894715b842c3a7578a0ca2bd1ba45cf88d3d81b05ec533fe6aa52e",
+      "bytes": 2290
+    },
+    "assets/ui/alw/cursor/flame-48.png": {
+      "git_blob": "249dbecde90ec42ee9b55af4bf46963ba5fc7d87",
+      "sha256": "dcfe7f0e3d7cb684eb6d10603fbe446e9970d2692100b49f2f2d29971a387b83",
+      "bytes": 4210
+    },
+    "assets/ui/alw/cursor/flame-64.png": {
+      "git_blob": "67c9bff724ba0bfef5c7a292e3bd225091052b08",
+      "sha256": "604e69fcdbaf75b376935348b685ef78c3a9af0d740f9b93b9fbbb897e61183e",
+      "bytes": 6562
+    },
     "assets/ui/alw/foundation/brand-seal.png": {
       "git_blob": "5cec5d09aae45b95d7d83868254b006b826713f2",
       "sha256": "87d744f5bc734ced179b3e163859cf810a344bd35c8a26028312358d3b0e9ec0",
@@ -255,6 +280,11 @@
       "git_blob": "5a9f0fae9b903b0f6cae29138bd50dd353e05cf1",
       "sha256": "98961e90a50e9abee935fec6d460af6ab25a229bf1c4061336bf3a71164d51a3",
       "bytes": 1909668
+    },
+    "assets/ui/alw/foundation/plaque-ivory.png": {
+      "git_blob": "6bb688354d0062e8994e01929b47ac8d26203416",
+      "sha256": "eef88af101ccfa92e2bfd80eeb95453fb9be26f8f60b2fd88a6fc89f4a436a84",
+      "bytes": 1492273
     },
     "assets/ui/alw/foundation/tab-disabled.png": {
       "git_blob": "a16b6640d588407a8846cfc8687de914a5140e70",

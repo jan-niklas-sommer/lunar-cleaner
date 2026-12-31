@@ -8,6 +8,7 @@ use bevy::{
     picking::{hover::Hovered,events::{PointerPress,PointerRelease,PointerClick,PointerDragEnd,PointerCancel},pointer::PointerButton},
     prelude::*,
     text::{EditableText, TextCursorStyle},
+    sprite::{BorderRect,TextureSlicer},
     ui::{InteractionDisabled, Pressed, widget::TextShadow},
     ui_widgets::{Activate, Button, TextInput},
     window::PrimaryWindow,
@@ -56,6 +57,8 @@ pub struct Art {
     brand_buttons: std::collections::HashMap<(brand::Tone,brand::State),Handle<Image>>,
     bold: Handle<Font>,
     regular: Handle<Font>,
+    display: Handle<Font>,
+    action: Handle<Font>,
 }
 impl Art {
     pub fn loaded(&self, s: &AssetServer) -> bool {
@@ -65,6 +68,8 @@ impl Art {
             && self.brand_buttons.values().all(|h|s.is_loaded_with_dependencies(h.id()))
             && s.is_loaded_with_dependencies(self.bold.id())
             && s.is_loaded_with_dependencies(self.regular.id())
+            && s.is_loaded_with_dependencies(self.display.id())
+            && s.is_loaded_with_dependencies(self.action.id())
     }
     fn img(&self, k: &str) -> ImageNode {
         if k=="alw-sheet"{
@@ -81,6 +86,14 @@ impl Art {
     fn button(&self,tone:brand::Tone,state:brand::State)->ImageNode{
         brand::material(brand::SurfaceKind::Button,tone,state).image(self.brand_buttons[&(tone,state)].clone())
     }
+    fn display_font(&self,size:f32)->TextFont {
+        TextFont{font:self.display.clone().into(),..TextFont::from_font_size(size)}
+    }
+    fn action_font(&self,size:f32)->TextFont {
+        TextFont{font:self.action.clone().into(),..TextFont::from_font_size(size)}
+    }
+    /// Existing body and numeric readback remain Fira; do not infer a role
+    /// from size or from the contents of localized dynamic text.
     fn font(&self, size: f32, bold: bool) -> TextFont {
         TextFont {
             font: if bold {
@@ -430,6 +443,7 @@ pub struct FieldState {
     drawn_language: Option<Language>,
     drawn_journal: Option<Vec<String>>,
     drawn_industry: Option<shop_pages::IndustryPageKey>,
+    drawn_shop_layout:Option<ShopLayout>,
     restore: Option<Action>,
     trail: Vec<(Page, Action)>,
     port: String,
@@ -514,7 +528,7 @@ struct View;
 #[derive(Component)]
 struct Sheet;
 #[derive(Component)]
-struct ShopSheet;
+struct ShopSheet(ShopLayout);
 #[derive(Component)]
 struct Viewport;
 #[derive(Component)]
@@ -621,6 +635,7 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         .map(|&k| (k, s.load(format!("{ROOT}/{k}.png")))).collect();
     for (key,path) in [
         ("alw-logo","ui/alw/foundation/logo.png"),
+        ("alw-plaque","ui/alw/foundation/plaque-ivory.png"),
         ("alw-setting-display","ui/alw/map_settings/setting-display.png"),
         ("alw-setting-graphics","ui/alw/map_settings/setting-graphics.png"),
         ("alw-setting-audio","ui/alw/map_settings/setting-audio.png"),
@@ -645,6 +660,8 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         imgs,brand_buttons,
         bold: s.load(brand::FONT_HEAD),
         regular: s.load(brand::FONT_BODY),
+        display: s.load(brand::FONT_DISPLAY),
+        action: s.load(brand::FONT_ACTION),
     });
     c.spawn((
         UiLayoutRoot::new_2d(),
@@ -691,19 +708,34 @@ fn paper_layout(size: Vec2, book: Vec2) -> (Vec2, f32) {
         zoom,
     )
 }
-const SHOP_EXTENT:Vec2=Vec2::new(1400.,780.);
-fn wide_shop_layout(screen:Vec2)->(Vec2,f32){
-    let margin=(screen.min_element()*0.025).clamp(4.,24.);
+/// These are two authored layouts of the same shop, not a second UI or
+/// a scaled-down wide page. The logical viewport includes current UiScale.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) enum ShopLayout{Wide,Compact}
+impl ShopLayout{
+    pub(super) const fn extent(self)->Vec2{
+        match self{Self::Wide=>Vec2::new(1400.,780.),Self::Compact=>Vec2::new(624.,468.)}
+    }
+}
+fn shop_layout(screen:Vec2)->ShopLayout{
+    if screen.is_finite()&&screen.x>=1100.&&screen.y>=620.{ShopLayout::Wide}else{ShopLayout::Compact}
+}
+fn shop_canvas_layout(screen:Vec2,layout:ShopLayout)->(Vec2,f32){
+    let extent=layout.extent();
+    // At the actual 640x480 minimum, compact's 624x468 + 6px margins
+    // fits at 1x; its authored 50px core targets stay usable.
+    let margin=match layout{ShopLayout::Wide=>(screen.min_element()*0.025).clamp(4.,24.),
+        ShopLayout::Compact=>(screen.min_element()*0.0125).clamp(2.,6.)};
     let usable=(screen-Vec2::splat(margin*2.)).max(Vec2::ONE);
-    let z=(usable.x/SHOP_EXTENT.x).min(usable.y/SHOP_EXTENT.y).clamp(0.001,2.4);
-    // UiTransform scales from center; preserve identical actual hit targets
-    // and center of the whole authored shop canvas.
-    ((screen-SHOP_EXTENT)*0.5,z)
+    let z=(usable.x/extent.x).min(usable.y/extent.y).clamp(0.001,2.4);
+    // UiTransform scales from center. Actual hit targets and the exact
+    // authored layout scale together; no alternate input/navigation owner.
+    ((screen-extent)*0.5,z)
 }
 fn apply_lunex(
     dim: Single<&Dimension, With<Viewport>>,
     bounds: Single<&Dimension, With<Bounds>>,
-    mut sheet: Query<(&mut Node,&mut UiTransform,Has<ShopSheet>),(With<Sheet>,Without<HomeFallbackLogo>)>,
+    mut sheet: Query<(&mut Node,&mut UiTransform,Option<&ShopSheet>),(With<Sheet>,Without<HomeFallbackLogo>)>,
     mut fallbacks:Query<&mut Visibility,With<HomeFallback>>,
     mut logos:Query<&mut Node,(With<HomeFallbackLogo>,Without<Sheet>)>,
     menu:Option<Res<cabin::MenuScene>>,
@@ -726,8 +758,10 @@ fn apply_lunex(
         (l.book_offset,l.zoom)
     }else{paper_layout(size,book)};
     for (mut n,mut tr,shop) in &mut sheet{
-        let (extent,offset,z)=if shop{
-            let (o,f)=wide_shop_layout(size);(SHOP_EXTENT,o,f)
+        let (extent,offset,z)=if let Some(shop)=shop{
+            // The marker is the mode used to create these exact actionable
+            // rows. Never resize old wide children with the compact extent.
+            let (o,f)=shop_canvas_layout(size,shop.0);(shop.0.extent(),o,f)
         }else{(book,offset,z)};
         let v=(px(extent.x),px(extent.y),px(offset.x),px(offset.y));
         if (n.width, n.height, n.left, n.top) != v {
@@ -776,6 +810,17 @@ fn text(
     ))
     .id()
 }
+/// Only prominent headings use the approved display type. Action labels use
+/// the rounded face explicitly, leaving live balances, metric values, captions,
+/// body and editable input unchanged in Fira.
+fn heading_text(c:&mut Commands,p:Entity,a:&Art,v:&str,x:f32,y:f32,w:f32,size:f32,ink:Color)->Entity{
+    let e=text(c,p,a,v,x,y,w,size,true,ink);
+    c.entity(e).insert(a.display_font(size));e
+}
+fn action_text(c:&mut Commands,p:Entity,a:&Art,v:&str,x:f32,y:f32,w:f32,size:f32,ink:Color)->Entity{
+    let e=text(c,p,a,v,x,y,w,size,true,ink);
+    c.entity(e).insert(a.action_font(size));e
+}
 fn action(c:&mut Commands,p:Entity,a:&Art,key:Action,caption:&str,icon:&str,y:f32,primary:bool,order:i32)->Entity {
     action_sized(c,p,a,key,caption,icon,y,primary,order,70.)
 }
@@ -812,7 +857,7 @@ fn action_sized(
     let size=if height<44.{19.}else if height<52.{21.}else{24.};
     let top=if matches!(key,Action::SelectPlanetSize(_))||height<=60.&&matches!(key,Action::Solo|Action::Host){5.}
         else{(height-size*1.25)*0.5};
-    let label=text(c,e,a,caption,76.,top,338.,size,true,if primary{brand::INK}else{brand::CREAM});
+    let label=action_text(c,e,a,caption,76.,top,338.,size,if primary{brand::INK}else{brand::CREAM});
     if matches!(key, Action::Dusk | Action::Quiet) {
         c.entity(label).insert(OptionLabel(key));
     }
@@ -833,11 +878,14 @@ fn home_action(c:&mut Commands,p:Entity,a:&Art,key:Action,caption:&str,reason:Op
     let e=c.spawn((ChildOf(p),Name::new(reason.map_or_else(||caption.to_owned(),|r|format!("{caption}: {r}"))),
         Button,key,Hovered::default(),TabIndex(order),BrandedAction,HomeAction,image,
         pos(74.,y,442.,76.))).id();
-    home_text(c,e,a,caption,30.,if reason.is_some(){7.}else{16.},370.,36.,false,brand::CREAM);
-    if let Some(reason)=reason {home_text(c,e,a,reason,30.,49.,370.,17.,false,brand::MUTED);}
+    // The approved painted ice cap consumes ~65 logical pixels at 76px
+    // tall. Keep lettering safely on the light interior in every state.
+    let title=home_text(c,e,a,caption,76.,if reason.is_some(){13.}else{16.},307.,34.,false,brand::CREAM);
+    c.entity(title).insert(a.action_font(34.));
+    if let Some(reason)=reason {home_text(c,e,a,reason,76.,49.,307.,16.,false,brand::MUTED);}
     // The true focused button retains an unmistakable shape/arrow as well as color.
     // The cue has no picker or tab/activation component.
-    let cue=home_text(c,e,a,"›",404.,10.,32.,42.,true,brand::INK);
+    let cue=home_text(c,e,a,"›",384.,10.,32.,42.,true,brand::INK);
     c.entity(cue).insert((Ring(e),Visibility::Hidden));
     e
 }
@@ -1415,6 +1463,7 @@ impl FieldState {
         self.present(Page::Pause,notice);
         self.trail.push((Page::Pause,Action::Shelf));
         self.catalog_index=index;self.page=Page::Shop;
+        if index!=usize::MAX{self.restore=Some(Action::ShopSelect(index));}
     }
     /// A native accepted/denied production action keeps normal back navigation.
     pub fn present_industry(&mut self,notice:impl Into<String>) {
@@ -1462,7 +1511,7 @@ fn rebuild(
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
-    (sizes,network,split):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
+    (sizes,network,split,logical_viewport):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>,Single<&Dimension,With<Viewport>>),
     (settings,display,controls,details):(Option<Res<ForestBookSettings>>,Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>,Option<Res<ForestGraphicsDetails>>),
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -1494,10 +1543,15 @@ fn rebuild(
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
+    // Viewport runs before rebuild in the existing chain. Only crossing
+    // authored modes invalidates the widgets, not every pixel/DPI adjustment.
+    let actual_shop_layout=(s.page==Page::Shop).then(||shop_layout(Vec2::new(logical_viewport.x,logical_viewport.y)));
+    let shop_layout_changed=s.page==Page::Shop&&s.drawn_shop_layout!=actual_shop_layout;
     // Genuine affordability/owned-row changes can rebuild the shop, but
     // must not redirect keyboard/controller focus to its first category.
     let shop_offer_changed=s.page==Page::Shop&&s.drawn==Some(Page::Shop)&&data.is_changed();
-    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed||shop_offer_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let shop_mode_restore=s.page==Page::Shop&&s.drawn==Some(Page::Shop)&&shop_layout_changed;
+    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed||shop_offer_changed||shop_mode_restore{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=if s.page==Page::Industry{
         if s.drawn==Some(Page::Industry)&&industry.as_ref().is_some_and(|j|!j.is_changed()){
@@ -1510,7 +1564,8 @@ fn rebuild(
         || (matches!(s.page,Page::Settings|Page::Graphics|Page::GraphicsDetails|Page::Accessibility) && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
-        || (s.page==Page::Industry && s.drawn_industry!=actual_industry);
+        || (s.page==Page::Industry && s.drawn_industry!=actual_industry)
+        || shop_layout_changed;
     if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
         return;
     }
@@ -1523,6 +1578,7 @@ fn rebuild(
     s.drawn_language=actual_language;
     s.drawn_journal=actual_journal;
     s.drawn_industry=actual_industry;
+    s.drawn_shop_layout=actual_shop_layout;
     for e in &old {
         c.entity(e).despawn();
     }
@@ -1552,8 +1608,10 @@ fn rebuild(
         c.spawn((ChildOf(root),Sheet,Name::new("Cinematic main menu actions"),pos(45.,58.,600.,704.),Pickable::IGNORE)).id()
     }else if s.page==Page::Shop{
         // Same root, navigation, InputFocus and owner; only the view's visual canvas differs.
-        c.spawn((ChildOf(root),Sheet,ShopSheet,Name::new("A Little Warmer equipment shop"),a.img("alw-shop-sheet"),
-            pos(0.,0.,SHOP_EXTENT.x,SHOP_EXTENT.y),Pickable::IGNORE)).id()
+        let layout=actual_shop_layout.expect("actual Shop page layout");
+        let extent=layout.extent();
+        c.spawn((ChildOf(root),Sheet,ShopSheet(layout),Name::new("A Little Warmer equipment shop"),a.img("alw-shop-sheet"),
+            pos(0.,0.,extent.x,extent.y),Pickable::IGNORE)).id()
     }else{
         c.spawn((ChildOf(root),Sheet,Name::new("Leinenband mit Papierlage"),a.img("alw-sheet"),
             pos(45.,58.,600.,704.),Pickable::IGNORE)).id()
@@ -1651,7 +1709,7 @@ fn rebuild(
             true,
             RUST,
         );
-        text(
+        heading_text(
             &mut c,
             p,
             &a,
@@ -1659,8 +1717,7 @@ fn rebuild(
             77.,
             109.,
             439.,
-            if s.page==Page::Home{47.}else if settings_pages::is_page(s.page){53.}else{66.},
-            true,
+            if s.page==Page::Home{47.}else if settings_pages::is_page(s.page){51.}else{59.},
             INK,
         );
         let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
@@ -1677,8 +1734,17 @@ fn rebuild(
         if cinematic{
             home_text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),104.,245.,390.,28.,true,brand::CREAM);
         }else if s.page==Page::Shop{
-            let e=text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),440.,360.,520.,32.,true,brand::CREAM);
+            let layout=actual_shop_layout.expect("actual Shop page layout");
+            let extent=layout.extent();
+            let width=(extent.x*0.80).min(520.);
+            let e=text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),(extent.x-width)*0.5,extent.y*0.46,width,
+                if layout==ShopLayout::Compact{24.}else{32.},true,brand::CREAM);
             c.entity(e).insert(TextLayout::justify(Justify::Center));
+            // An in-flight real purchase temporarily retires its action
+            // buttons. Keep the actual inspected row rather than silently
+            // jumping to the first category when the real result arrives.
+            if data.catalog.get(s.catalog_index).is_some(){s.restore=Some(Action::ShopSelect(s.catalog_index));}
+            else if s.restore.is_none(){s.restore=previous_action;}
         }else{text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);}
         focus.clear();
         return;
@@ -2214,7 +2280,8 @@ fn rebuild(
             }
         }
         Page::Industry => shop_pages::render_industry(&mut c,p,&a,&server,&mut s,industry.as_deref(),lang,&mut buttons),
-        Page::Shop => shop_pages::render_shop(&mut c,p,&a,&server,&mut s,&data,lang,&mut buttons,access.is_some()),
+        Page::Shop => shop_pages::render_shop(&mut c,p,&a,&server,&mut s,&data,lang,&mut buttons,access.is_some(),
+            actual_shop_layout.expect("actual Shop page layout")),
     }
     if cinematic{
         if !s.notice.is_empty(){home_text(&mut c,p,&a,&s.notice,104.,567.,405.,18.,false,brand::CREAM);}
@@ -2242,6 +2309,11 @@ fn rebuild(
     if let Some(e) = field_focus.or_else(|| {
         buttons.iter().find(|(k, _)| *k == restore)
             .or_else(||other_audio_adjustment(restore).and_then(|other|buttons.iter().find(|(k,_)|*k==other)))
+            .or_else(||if s.page==Page::Shop&&data.catalog.get(s.catalog_index).is_some(){
+                // Offer changes can invalidate Order; the existing actual
+                // inspected row remains the logical alternative in both modes.
+                buttons.iter().find(|(key,_)|*key==Action::ShopSelect(s.catalog_index))
+            }else{None})
             .or_else(|| buttons.first()).map(|p| p.1)
     }) {
         focus.set(e, FocusCause::Navigated);
@@ -2457,8 +2529,41 @@ fn validate(
         }
     }
 }
+/// The original approved artwork is deliberately not stretched onto short
+/// category buttons. Bevy's nine-slice uses min(target/source) to scale caps:
+/// with width/height >= the source ratio that is precisely the height scale.
+fn plaque_fits(node:&Node)->bool{
+    matches!((node.width,node.height),(Val::Px(w),Val::Px(h)) if h>0.&&w>=h*(2152./526.))
+}
+fn plaque_mode()->NodeImageMode{
+    NodeImageMode::Sliced(TextureSlicer{
+        border:BorderRect::from([500.,400.,120.,120.]),
+        max_corner_scale:1.,..default()
+    })
+}
+fn branded_image(a:&Art,img:&mut ImageNode,tone:brand::Tone,state:brand::State,plaque:bool,tint:Color){
+    let chosen=if plaque{&a.imgs["alw-plaque"]}else{&a.brand_buttons[&(tone,state)]};
+    if img.image!=*chosen{
+        img.image=chosen.clone();
+        img.image_mode=if plaque{plaque_mode()}else{a.button(tone,state).image_mode};
+    }
+    if img.color!=tint{img.color=tint;}
+}
+/// A single dedicated shadow on the existing visual button; it adds no
+/// pointer target, layout transform, animation loop, material owner or input.
+/// Reuse its small list and write only when actual semantic state changes.
+fn style_glow(c:&mut Commands,entity:Entity,existing:Option<Mut<BoxShadow>>,visual:brand::VisualState){
+    let g=brand::interaction_glow(visual);
+    if let Some(mut shadow)=existing{
+        if !g.matches(&shadow){g.write(&mut shadow);}
+    }else if g.selected.is_some()||g.focus.is_some(){
+        c.entity(entity).insert(g.box_shadow());
+    }
+}
 fn style(
+    mut c:Commands,
     a: Res<Art>,
+    server:Res<AssetServer>,
     s: Res<FieldState>,
     language:Option<Res<ForestBookLanguage>>,
     focus: Res<InputFocus>,
@@ -2468,22 +2573,28 @@ fn style(
         &Hovered,
         Has<Pressed>,
         Has<InteractionDisabled>,
+        &Node,
         &mut ImageNode,
+        Option<&mut BoxShadow>,
     ), With<Action>>,
     mut ink:Query<(&mut TextColor,Option<&mut TextShadow>)>,
     mut rings:Query<(&Ring,&mut Visibility,Option<(&mut FocusVisual,&mut UiTransform)>)>,
     mut captions: Query<(&OptionLabel, &mut Text)>,
 ) {
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
-    let home_focus=focus.get().filter(|f|buttons.iter().any(|(entity,_,_,_,home,_,_,_,off,_)|entity==*f&&home&&!off))
-        .or_else(||buttons.iter().filter_map(|(e,_,_,_,home,_,hover,pressed,off,_)|
+    let home_focus=focus.get().filter(|f|buttons.iter().any(|(entity,_,_,_,home,_,_,_,off,_,_,_)|entity==*f&&home&&!off))
+        .or_else(||buttons.iter().filter_map(|(e,_,_,_,home,_,hover,pressed,off,_,_,_)|
             (home&&!off&&(hover.get()||pressed)).then_some(e)).min());
-    for (entity,primary,branded,selected,home,children,hover,press,off,mut img) in &mut buttons {
+    let plaque_ready=server.is_loaded_with_dependencies(a.imgs["alw-plaque"].id());
+    for (entity,primary,branded,selected,home,children,hover,press,off,node,mut img,shadow) in &mut buttons {
+        let focused=focus.get()==Some(entity);
         if home{
-            let (state,tint,label)=home_visual(home_focus==Some(entity),hover.get(),press,off);
-            let chosen=&a.brand_buttons[&(brand::Tone::Primary,state)];
-            if img.image!=*chosen{img.image=chosen.clone();}
-            if img.color!=tint{img.color=tint;}
+            let active=home_focus==Some(entity);
+            let (state,tint,mut label)=home_visual(active,hover.get(),press,off);
+            let plaque=plaque_ready&&active&&!off&&!press&&plaque_fits(node);
+            if plaque{label=brand::INK;}
+            branded_image(&a,&mut img,brand::Tone::Primary,state,plaque,tint);
+            style_glow(&mut c,entity,shadow,brand::VisualState{selected:active,focused,disabled:off,pressed:press,hovered:hover.get(),..default()});
             if let Some(children)=children{
                 for child in children.iter(){
                     if let Ok((mut color,shadow))=ink.get_mut(child){
@@ -2499,12 +2610,14 @@ fn style(
         }
         if branded{
             let tone=if primary{brand::Tone::Primary}else{brand::Tone::Secondary};
-            let visual=brand::VisualState{hovered:hover.get(),focused:focus.get()==Some(entity),pressed:press,selected,disabled:off,..default()};
+            let visual=brand::VisualState{hovered:hover.get(),focused,pressed:press,selected,disabled:off,..default()};
             let state=visual.state();let mat=brand::material(brand::SurfaceKind::Button,tone,state);
-            let chosen=&a.brand_buttons[&(tone,state)];
-            if img.image!=*chosen{img.image=chosen.clone();}
+            let plaque=plaque_ready&&primary&&!off&&!press&&plaque_fits(node);
+            branded_image(&a,&mut img,tone,state,plaque,Color::WHITE);
+            style_glow(&mut c,entity,shadow,visual);
+            let label=if plaque{brand::INK}else{mat.ink};
             if let Some(children)=children{
-                for child in children.iter(){if let Ok((mut color,_))=ink.get_mut(child){color.set_if_neq(TextColor(mat.ink));}}
+                for child in children.iter(){if let Ok((mut color,_))=ink.get_mut(child){color.set_if_neq(TextColor(label));}}
             }
             continue;
         }
@@ -2570,13 +2683,32 @@ fn style(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn wide_shop_canvas_centers_and_fits() {
-        for s in [Vec2::new(1280.,720.),Vec2::new(1920.,1080.),Vec2::new(3440.,1440.),Vec2::new(720.,1280.)] {
-            let (o,z)=wide_shop_layout(s);
-            let scaled=SHOP_EXTENT*z;
-            let left=o+(SHOP_EXTENT-scaled)*0.5;
-            assert!(left.cmpge(Vec2::ZERO).all()&&(left+scaled).cmple(s).all());
+    fn painted_plaque_preserves_caps_and_rejects_small_categories(){
+        assert!(super::plaque_fits(&super::pos(0.,0.,442.,76.)));
+        assert!(super::plaque_fits(&super::pos(0.,0.,294.,50.)));
+        assert!(!super::plaque_fits(&super::pos(0.,0.,143.,50.)));
+        assert!(!super::plaque_fits(&super::pos(0.,0.,158.,76.)));
+        let NodeImageMode::Sliced(s)=super::plaque_mode()else{panic!("expected a sliced plaque")};
+        assert_eq!(s.border.min_inset.x,500.);assert_eq!(s.border.max_inset.x,400.);
+        assert!((76./526.*500.-72.24335_f32).abs()<0.01);
+    }
+    #[test]
+    fn real_shop_canvas_selects_compact_and_centers_without_tiny_wide_fallback() {
+        for (s,expected) in [
+            (Vec2::new(640.,480.),ShopLayout::Compact),(Vec2::new(960.,540.),ShopLayout::Compact),
+            (Vec2::new(1099.,620.),ShopLayout::Compact),(Vec2::new(1100.,619.),ShopLayout::Compact),
+            (Vec2::new(1100.,620.),ShopLayout::Wide),(Vec2::new(1280.,720.),ShopLayout::Wide),
+            (Vec2::new(1920.,1080.),ShopLayout::Wide),(Vec2::new(3440.,1440.),ShopLayout::Wide),
+            (Vec2::new(720.,1280.),ShopLayout::Compact),
+        ]{
+            let layout=shop_layout(s);
+            assert_eq!(layout,expected);
+            let (o,z)=shop_canvas_layout(s,layout);
+            let extent=layout.extent();let scaled=extent*z;
+            let left=o+(extent-scaled)*0.5;
+            assert!(left.cmpge(Vec2::splat(-0.02)).all()&&(left+scaled).cmple(s+Vec2::splat(0.02)).all());
             assert!((left+scaled*0.5-s*0.5).length()<0.01);
+            if layout==ShopLayout::Compact{assert!(50.*z>=48.);}
         }
     }
     #[test]

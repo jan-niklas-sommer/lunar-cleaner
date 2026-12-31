@@ -30,7 +30,7 @@ pub struct CatalogLive{
 #[derive(Resource,Clone,Copy,Debug,PartialEq)]
 pub struct ForestBookShopWallet{pub balance:f64}
 #[derive(Component,Clone,Copy)]
-pub(super) enum ShopWalletText{Balance,After}
+pub(super) struct ShopWalletText;
 
 use super::brand::{self, CREAM, WARM};
 const ALBUM: &str="ui/alw/shop/equipment-stage.png";
@@ -296,8 +296,11 @@ fn shop_order_available(item:&CatalogItem)->bool{
 /// Future catalogue rows stay inspectable through explicit page endpoints.
 fn shop_members_on_page(members:&[usize],index:usize)->&[usize]{
     let at=members.iter().position(|&i|i==index).unwrap_or(0);
-    let start=at/SHOP_ROWS*SHOP_ROWS;
-    &members[start..members.len().min(start+SHOP_ROWS)]
+    // Current categories are 5/4/5/1. Only a future expanded one uses
+    // four-row pages, leaving a true full-height Prev/Next hit target.
+    let rows=if members.len()>SHOP_ROWS{SHOP_ROWS-1}else{SHOP_ROWS};
+    let start=at/rows*rows;
+    &members[start..members.len().min(start+rows)]
 }
 fn shop_price(item:&CatalogItem,lang:Language)->String{
     if let Some(live)=item.live{
@@ -322,25 +325,38 @@ fn shop_caption(item:&CatalogItem,lang:Language)->&'static str{
     }
     item.action_label.text(lang)
 }
-fn post_buy_balance(item:&CatalogItem,wallet:Option<f64>)->Option<f64>{
-    let wallet=wallet.filter(|v|v.is_finite()&&*v>=0.)?;
-    let live=item.live?;
-    if !shop_order_available(item)||live.owned||live.equipped||live.role==CatalogViewRole::Sandbox
-        ||item.action_label!=CatalogActionLabel::PurchaseRequest{return None;}
-    let price=live.price_euros.filter(|v|v.is_finite()&&*v>=0.&&*v<=wallet)?;
-    Some(wallet-price)
+/// Keep the same canonical display precision without visually repeating zero
+/// padding. These strings are outputs only; no buy logic parses them.
+fn number(lang:Language,value:f64,places:usize)->String{
+    let formatted=lang.plain_decimal(value,places);
+    if places==0{return formatted;}
+    formatted.trim_end_matches('0').trim_end_matches([',','.']).to_owned()
 }
-/// Direct and configured effects have different canonical units; never use
-/// a guessed DPS conversion or present theoretical maxima as actual receipts.
-fn heat_summary(heat:CatalogHeat,lang:Language)->(String,String){
+fn heat_value(heat:CatalogHeat,lang:Language)->String{
     match heat{
-        CatalogHeat::Direct{area_m2_s,reach_m}=> (
-            format!("{} m²/s",lang.plain_decimal(area_m2_s,3)),
-            format!("{} m",lang.plain_decimal(reach_m,2))),
-        CatalogHeat::Configured{area_m2_pulse,cadence_s,reach_m}=> (
-            format!("{} {} / {} s",lang.plain_decimal(area_m2_pulse,3),lang.text("m²/Impuls","m²/pulse"),lang.plain_decimal(cadence_s,2)),
-            format!("{} m",lang.plain_decimal(reach_m,2))),
+        CatalogHeat::Direct{area_m2_s,..}=>format!("{} m²/s",number(lang,area_m2_s,3)),
+        CatalogHeat::Configured{area_m2_pulse,..}=>format!("{} {}",number(lang,area_m2_pulse,3),lang.text("m²/Impuls","m²/pulse")),
     }
+}
+fn heat_detail(heat:CatalogHeat,lang:Language,compact:bool)->String{
+    let reach_label=if compact{lang.text("Rw.","Reach")}else{lang.text("Reichweite","Reach")};
+    match heat{
+        CatalogHeat::Direct{reach_m,..}=>format!("{reach_label} {} m",number(lang,reach_m,2)),
+        CatalogHeat::Configured{reach_m,cadence_s,..}=>if compact{
+            format!("{reach_label} {} m · {} {}",number(lang,reach_m,2),number(lang,cadence_s,2),lang.text("s/Imp.","s/pulse"))
+        }else{format!("{reach_label} {} m · {} {} s",number(lang,reach_m,2),lang.text("Takt","Cycle"),number(lang,cadence_s,2))},
+    }
+}
+/// Normalize only precisely like units. Area per accepted impulse is not a
+/// per-second production rate. For unlike units there is no shared bar or arrow.
+fn heat_bar_values(now:CatalogHeat,next:CatalogHeat)->Option<(f32,f32)>{
+    let (a,b)=match (now,next){
+        (CatalogHeat::Direct{area_m2_s:a,..},CatalogHeat::Direct{area_m2_s:b,..})=>(a,b),
+        (CatalogHeat::Configured{area_m2_pulse:a,..},CatalogHeat::Configured{area_m2_pulse:b,..})=>(a,b),
+        _=>return None,
+    };
+    if !a.is_finite()||!b.is_finite()||a<=0.||b<=0.{return None;}
+    let max=a.max(b);Some(((a/max) as f32,(b/max) as f32))
 }
 fn selected_comparison(data:&BookData,item:&CatalogItem)->Option<(usize,CatalogHeat,CatalogHeat)>{
     let candidate=item.live?.heat?;
@@ -353,81 +369,144 @@ fn selected_comparison(data:&BookData,item:&CatalogItem)->Option<(usize,CatalogH
 fn receipt_balance(wallet:Option<Res<ForestBookShopWallet>>)->Option<f64>{
     wallet.as_ref().map(|w|w.balance).filter(|v|v.is_finite()&&*v>=0.)
 }
-/// Repaint only two localized readouts as the actual wallet changes. No
-/// optimistic ownership, debit or resource change is made by this system.
+/// One wallet readout, updated in-place during ordinary confirmed income.
+/// No optimistic ownership, debit, projected balance or second wallet.
 pub(super) fn update_shop_wallet(wallet:Option<Res<ForestBookShopWallet>>,data:Res<BookData>,state:Res<FieldState>,
-    language:Option<Res<ForestBookLanguage>>,mut labels:Query<(&ShopWalletText,&mut Text)>)
+    language:Option<Res<ForestBookLanguage>>,mut labels:Query<&mut Text,With<ShopWalletText>>)
 {
     if state.hidden||state.page!=Page::Shop{return;}
     let changed=wallet.as_ref().is_none_or(|v|v.is_changed())||data.is_changed()||state.is_changed()
         ||language.as_ref().is_some_and(|v|v.is_changed());
     let balance=receipt_balance(wallet);
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
-    let current=data.catalog.get(state.catalog_index);
-    for (field,mut label) in &mut labels{
+    for mut label in &mut labels{
         if !changed&&!label.is_added(){continue;}
-        let value=match field{
-            ShopWalletText::Balance=>balance.map(|v|format!("{} €",lang.plain_decimal(v,2)))
-                .unwrap_or_else(||lang.text("Nicht bestätigt","Not confirmed").into()),
-            ShopWalletText::After=>current.and_then(|r|post_buy_balance(r,balance)).map(|v|format!("{} {} €",lang.text("Nach Kauf voraussichtlich:","Estimated after purchase:"),lang.plain_decimal(v,2)))
-                .unwrap_or_default(),
-        };
+        let value=balance.map(|v|format!("{} €",lang.plain_decimal(v,2)))
+            .unwrap_or_else(||lang.text("Nicht bestätigt","Not confirmed").into());
         if label.0!=value{label.0=value;}
     }
 }
-fn shop_heading(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,lang:Language){
-    image(c,p,a,"alw-logo",37.,20.,234.,105.);
-    text(c,p,a,lang.text("Werkbank","Workbench"),280.,32.,670.,45.,true,CREAM);
-    text(c,p,a,lang.text("Ausrüstung für den nächsten Schritt.","Gear for the next step."),284.,88.,700.,21.,false,brand::MUTED);
-    panel(c,p,server,1070.,28.,286.,95.);
-    text(c,p,a,lang.text("BESTÄTIGTE TEAMKASSE","CONFIRMED TEAM FUNDS"),1090.,39.,250.,15.,true,brand::ICE);
-    let e=text(c,p,a,lang.text("Nicht bestätigt","Not confirmed"),1090.,72.,250.,28.,true,WARM);
-    c.entity(e).insert(ShopWalletText::Balance);
-}
-fn shop_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool){
-    if native_access{
-        compact(c,p,a,Action::Industry,lang.text("Versorgung & Forschung >","Supply & research >"),[42.,680.,420.,57.],false,true,40,buttons);
-        compact(c,p,a,Action::Back,lang.text("< Zurück","< Back"),[475.,680.,225.,57.],false,true,41,buttons);
+fn shop_heading(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,lang:Language,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
+    let (logo,title,money,seal,size)=if narrow{
+        ([16.,9.,96.,48.],[118.,14.,300.,28.],[433.,16.,174.,23.],[400.,16.,29.,29.],23.)
     }else{
-        compact(c,p,a,Action::Back,lang.text("< Zurück","< Back"),[42.,680.,658.,57.],false,true,41,buttons);
+        ([42.,18.,210.,105.],[280.,32.,720.,48.],[1090.,42.,265.,30.],[1028.,38.,48.,48.],30.)
+    };
+    image(c,p,a,"alw-logo",logo[0],logo[1],logo[2],logo[3]);
+    heading_text(c,p,a,lang.text("Werkbank","Workbench"),title[0],title[1],title[2],title[3],CREAM);
+    art(c,p,server,brand::BRAND_SEAL,seal[0],seal[1],seal[2],seal[3]);
+    let e=text(c,p,a,lang.text("Nicht bestätigt","Not confirmed"),money[0],money[1],money[2],size,true,WARM);
+    c.entity(e).insert((ShopWalletText,Name::new(lang.text("Bestätigte Teamkasse","Confirmed team funds")),TextLayout::justify(Justify::Right)));
+}
+/// All current rows and actions stay at >=50 logical pixels in the compact
+/// sheet; wide actions use 76. No generic narrow-mode tiny-text scaling.
+fn shop_nav(c:&mut Commands,p:Entity,a:&Art,key:Action,label:&str,rect:[f32;4],selected:bool,enabled:bool,order:i32,small:bool,buttons:&mut Vec<(Action,Entity)>){
+    let [x,y,w,h]=rect;
+    let tone=if selected{brand::Tone::Primary}else{brand::Tone::Secondary};
+    let visual=if !enabled{brand::State::Disabled}else if selected{brand::State::Selected}else{brand::State::Normal};
+    let e=c.spawn((ChildOf(p),Name::new(label.to_owned()),Button,key,Hovered::default(),BrandedAction,
+        a.button(tone,visual),pos(x,y,w,h))).id();
+    if selected{c.entity(e).insert((Primary,BrandedSelected));}
+    if enabled{c.entity(e).insert(TabIndex(order));buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled);}
+    let multiline=label.contains('\n');
+    // Measured final Nunito: 17px is 24px line metrics; at 16px two
+    // lines are 46px. Never place 48+6 logical pixels in a 50px control.
+    let size=if small{if multiline{16.}else{17.}}else{23.};
+    let label_y=if multiline{2.}else{(h-size*1.4)*0.5};
+    let t=action_text(c,e,a,label,6.,label_y,w-12.,size,brand::material(brand::SurfaceKind::Button,tone,visual).ink);
+    c.entity(t).insert(TextLayout::justify(Justify::Center));
+    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+}
+fn shop_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
+    if native_access{
+        let (back,industry)=if narrow{([16.,410.,94.,50.],[116.,410.,186.,50.])}else{([42.,676.,258.,76.],[310.,676.,390.,76.])};
+        shop_nav(c,p,a,Action::Back,lang.text("< Zurück","< Back"),back,false,true,40,narrow,buttons);
+        let label=if narrow{lang.text("Versorgung &\nForschung","Supply &\nresearch")}else{lang.text("Versorgung & Forschung >","Supply & research >")};
+        shop_nav(c,p,a,Action::Industry,label,industry,false,true,41,narrow,buttons);
+    }else{
+        let back=if narrow{[16.,410.,286.,50.]}else{[42.,676.,658.,76.]};
+        shop_nav(c,p,a,Action::Back,lang.text("< Zurück","< Back"),back,false,true,40,narrow,buttons);
     }
 }
-fn shop_row(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,item:&CatalogItem,index:usize,selected:bool,y:f32,lang:Language,buttons:&mut Vec<(Action,Entity)>,order:i32){
-    // Secondary rows remain dark regardless of selected state; independent
-    // selected marker/focus ring from the shared brand, not a second UI owner.
+fn lock_mark(c:&mut Commands,p:Entity,x:f32,y:f32,size:f32){
+    let border=UiRect::all(px(if size<20.{1.5}else{2.}));
+    // Simple unmistakable padlock glyph built from the same semantic UI
+    // primitives, never dependent on a missing emoji or unapproved artwork.
+    for (dx,dy,w,h,r) in [(0.22,0.,0.56,0.65,0.3),(0.,0.38,1.,0.62,0.15)]{
+        c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(if dy>0.{brand::EDGE}else{Color::NONE}),BorderColor::all(brand::MUTED),
+            Node{border,border_radius:BorderRadius::all(px(size*r)),..pos(x+size*dx,y+size*dy,size*w,size*h)}));
+    }
+}
+fn shop_row(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,item:&CatalogItem,index:usize,selected:bool,y:f32,lang:Language,buttons:&mut Vec<(Action,Entity)>,order:i32,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
     let state=if selected{brand::State::Selected}else{brand::State::Normal};
     let key=Action::ShopSelect(index);
     let name=lang.equipment_name(&item.id,&item.name);
-    let e=c.spawn((ChildOf(p),Name::new(name.clone()),Button,key,Hovered::default(),BrandedAction,
-        TabIndex(order),a.button(brand::Tone::Secondary,state),pos(42.,y,658.,72.))).id();
+    let locked=!shop_order_available(item)&&!item.live.is_some_and(|r|r.equipped);
+    let (x,w,h)=if narrow{(16.,286.,50.)}else{(42.,658.,76.)};
+    let label=format!("{name} · {} · {}",shop_price(item,lang),item.availability_label);
+    let e=c.spawn((ChildOf(p),Name::new(label),Button,key,Hovered::default(),BrandedAction,
+        TabIndex(order),a.button(brand::Tone::Secondary,state),pos(x,y,w,h))).id();
+    // Shared fieldbook style owns the warm selected glow. Keyboard focus
+    // remains its separate ring; no shop-specific timer or duplicate glow.
     if selected{c.entity(e).insert(BrandedSelected);}
     buttons.push((key,e));
-    art(c,e,server,catalog_art(item,96),13.,7.,58.,58.);
-    // Separate non-interactive content preserves the semantic accent colors.
-    // Shared button style recolors its direct labels only; all row actions
-    // are always inspectable even when their actual purchase is unavailable.
-    let content=c.spawn((ChildOf(e),Pickable::IGNORE,pos(0.,0.,658.,72.))).id();
-    text(c,content,a,&name,84.,7.,364.,21.,true,CREAM);
-    let status=shop_price(item,lang);
-    let color=if item.live.is_some_and(|r|r.owned){brand::SUCCESS}else if shop_order_available(item){WARM}else{brand::MUTED};
-    text(c,content,a,&status,457.,11.,186.,19.,true,color);
-    text(c,content,a,&item.availability_label,85.,39.,555.,15.,false,if shop_order_available(item){brand::ICE}else{brand::MUTED});
-    let ring=image(c,e,a,"alw-focus",-2.,-2.,662.,76.);
-    c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    let (icon_x,icon_y,icon_size)=if narrow{(6.,7.,36.)}else{(13.,6.,64.)};
+    art(c,e,server,catalog_art(item,96),icon_x,icon_y,icon_size,icon_size);
+    // One row title and one state/value, no repeated availability paragraph.
+    // Existing semantic lock reason is carried by Name and shown on inspect.
+    let content=c.spawn((ChildOf(e),Pickable::IGNORE,pos(0.,0.,w,h))).id();
+    let (nx,ny,nw,ns,sx,sy,sw,ss)=if narrow{(46.,0.,133.,16.,190.,14.,89.,15.)}else{(91.,22.,375.,25.,467.,23.,175.,22.)};
+    if narrow{
+        // Static font measurement: every real DE/EN tool name fits in one
+        // or two Nunito-16 lines (max128px, line height23). Center the actual
+        // wrapped node, not an estimated string-length heuristic.
+        let title_area=c.spawn((ChildOf(content),Pickable::IGNORE,Node{align_items:AlignItems::Center,..pos(nx,0.,nw,h)})).id();
+        let label=action_text(c,title_area,a,&name,0.,0.,nw,ns,CREAM);
+        c.entity(label).insert(Node{width:px(nw),height:Val::Auto,flex_shrink:0.,..default()});
+    }else{action_text(c,content,a,&name,nx,ny,nw,ns,CREAM);}
+    let status=if narrow&&item.live.is_some_and(|r|r.role==CatalogViewRole::Sandbox&&r.heat.is_some()&&!r.owned){lang.text("Kostenlos","Free").to_owned()}
+        else{shop_price(item,lang)};
+    let color=if locked{brand::MUTED}else if item.live.is_some_and(|r|r.owned){brand::SUCCESS}else if shop_order_available(item){WARM}else{brand::MUTED};
+    let t=text(c,content,a,&status,sx,sy,sw,ss,true,color);c.entity(t).insert(TextLayout::justify(Justify::Right));
+    if locked{if narrow{lock_mark(c,content,180.,17.,12.);}else{lock_mark(c,content,464.,27.,20.);}}
+    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
 }
-fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,buttons:&mut Vec<(Action,Entity)>){
+fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,buttons:&mut Vec<(Action,Entity)>,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
     let enabled=shop_order_available(item);
     let visual=if enabled{brand::State::Normal}else{brand::State::Disabled};
     let caption=shop_caption(item,lang);
-    let e=c.spawn((ChildOf(p),Name::new(caption),Button,Action::Order,Hovered::default(),BrandedAction,Primary,
-        a.button(brand::Tone::Primary,visual),pos(725.,680.,630.,57.))).id();
+    let (x,y,w,h)=if narrow{(314.,410.,294.,50.)}else{(725.,676.,630.,76.)};
+    let price=item.live.and_then(|v|(!v.owned&&!v.equipped).then_some(v.price_euros).flatten());
+    let name=if price.is_some(){format!("{caption} · {}",shop_price(item,lang))}else{caption.to_owned()};
+    let e=c.spawn((ChildOf(p),Name::new(name),Button,Action::Order,Hovered::default(),BrandedAction,Primary,
+        a.button(brand::Tone::Primary,visual),pos(x,y,w,h))).id();
     if enabled{c.entity(e).insert((TabIndex(35),ShopOrderBinding{id:item.id.clone(),price:item.price_label.clone(),verb:item.action_label,live:item.live}));buttons.push((Action::Order,e));}
     else{c.entity(e).insert(InteractionDisabled);}
-    let label=if item.live.is_some_and(|v|v.owned||v.equipped){caption.into()}
-        else if item.live.and_then(|v|v.price_euros).is_some(){format!("{caption}  ·  {}",shop_price(item,lang))}
-        else{caption.into()};
-    text(c,e,a,&label,22.,13.,590.,24.,true,if enabled{INK}else{brand::MUTED});
-    let ring=image(c,e,a,"alw-focus",-2.,-2.,634.,61.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    let guest=item.live.is_some_and(|v|v.role==CatalogViewRole::Guest);
+    let size=if narrow{if guest{16.}else{20.}}else{31.};
+    let ink=if enabled{INK}else{brand::MUTED};
+    // The approved ivory plaque has substantial carved snow/ice caps at
+    // both ends. Keep the exact semantic label and amount in its safe middle
+    // also during hover, press, disabled and when the old fallback is used.
+    let (left,right,price_width)=if narrow{(46.,30.,110.)}else{(70.,45.,225.)};
+    let ty=(h-size*1.25)*0.5;
+    if price.is_some(){
+        let price_x=w-right-price_width;
+        let compact_guest=narrow&&guest&&item.action_label==CatalogActionLabel::PurchaseRequest;
+        let shown=if compact_guest{lang.text("Kauf\nanfragen","Request\npurchase")}else{caption};
+        action_text(c,e,a,shown,left,if compact_guest{2.}else{ty},price_x-left-8.,size,ink);
+        let price_size=if narrow{20.}else{size};
+        let t=text(c,e,a,&shop_price(item,lang),price_x,(h-price_size*1.25)*0.5,price_width,price_size,true,ink);
+        c.entity(t).insert(TextLayout::justify(Justify::Right));
+    }else{
+        let t=action_text(c,e,a,caption,left,ty,w-left-right,size,ink);
+        c.entity(t).insert(TextLayout::justify(Justify::Center));
+    }
+    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
 }
 /// Current already-authored GLB catalogue illustrations are retained as a
 /// detail-sized candidate only for exact known identity, never an unknown ID.
@@ -441,61 +520,95 @@ fn shop_hero_art(item:&CatalogItem)->(String,bool){
         _=>(item.illustration.clone(),true),
     }
 }
-pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,state:&mut FieldState,data:&BookData,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool){
-    shop_heading(c,p,a,server,lang);
+fn bar(c:&mut Commands,p:Entity,x:f32,y:f32,w:f32,h:f32,fraction:f32,color:Color){
+    c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(brand::EDGE),Node{border_radius:BorderRadius::all(px(h*0.5)),..pos(x,y,w,h)}));
+    let fill=w*fraction.clamp(0.,1.);
+    if fill>0.{c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(color),Node{border_radius:BorderRadius::all(px(h*0.5)),..pos(x,y,fill,h)}));}
+}
+fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookData,item:&CatalogItem,lang:Language,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
+    let (x,y,w)=if narrow{(314.,276.,294.)}else{(725.,476.,630.)};
+    if let Some((prior,now,next))=selected_comparison(data,item){
+        let baseline=&data.catalog[prior];let ratios=heat_bar_values(now,next);
+        let header=if ratios.is_some(){lang.text("Auftaufläche (max.)","Max. thawed area")}else{lang.text("Effektwerte (max.)","Max. effect values")};
+        text(c,p,a,header,x,y,w,if narrow{17.}else{22.},true,brand::ICE);
+        let (ix,iy,isize,tx,ty,tw,fs,bary,barw,barh,details_y,detail_size)=if narrow{
+            (0.,22.,25.,29.,23.,111.,16.,48.,104.,7.,58.,15.)
+        }else{(0.,36.,48.,59.,38.,246.,26.,76.,222.,11.,93.,18.)};
+        let right=x+if narrow{154.}else{345.};
+        for (row,heat,left,color,fraction) in [(baseline,now,x,brand::ICE,ratios.map(|v|v.0)),(item,next,right,WARM,ratios.map(|v|v.1))]{
+            let val=heat_value(heat,lang);
+            // Long configured numbers get their own line at compact size, so
+            // native units remain legible instead of converting to DPS.
+            let configured=matches!(heat,CatalogHeat::Configured{..});
+            let (vx,vw,size,icon_size)=if narrow&&configured{(left+21.,118.,16.,18.)}else{(left+tx,tw,fs,isize)};
+            art(c,p,server,catalog_art(row,96),left+ix,y+iy,icon_size,icon_size);
+            text(c,p,a,&val,vx,y+ty,vw,size,true,color);
+            if let Some(f)=fraction{bar(c,p,left+if narrow{15.}else{tx},y+bary,barw,barh,f,color);}
+            text(c,p,a,&heat_detail(heat,lang,narrow),left,y+details_y,if narrow{145.}else{310.},detail_size,false,brand::MUTED);
+        }
+        if ratios.is_some(){text(c,p,a,">",x+if narrow{140.}else{304.},y+if narrow{23.}else{37.},if narrow{12.}else{36.},if narrow{18.}else{28.},true,WARM);}
+    }else if let Some(heat)=item.live.and_then(|r|r.heat){
+        text(c,p,a,&heat_value(heat,lang),x,y+10.,w,if narrow{23.}else{32.},true,WARM);
+        text(c,p,a,&heat_detail(heat,lang,narrow),x,y+if narrow{43.}else{58.},w,if narrow{17.}else{21.},false,brand::MUTED);
+    }else{
+        // Actual equipment without a heat offer (e.g. jetpack) keeps the one
+        // real supplied caption. Unknown results never acquire a fake bar.
+        text(c,p,a,&item.caption,x,y+10.,w,if narrow{17.}else{24.},false,CREAM);
+    }
+}
+pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,state:&mut FieldState,data:&BookData,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool,layout:ShopLayout){
+    let narrow=layout==ShopLayout::Compact;
+    shop_heading(c,p,a,server,lang,layout);
     let Some(index)=data.catalog.get(state.catalog_index).map(|_|state.catalog_index).or_else(||recommended(data,None)) else {
-        text(c,p,a,lang.text("Noch kein bestätigter Katalog.","No confirmed catalogue yet."),46.,210.,1285.,29.,true,CREAM);
-        shop_footer(c,p,a,lang,buttons,native_access);return;
+        let (x,y,w,fs)=if narrow{(16.,140.,590.,22.)}else{(46.,210.,1285.,29.)};
+        text(c,p,a,lang.text("Noch kein bestätigter Katalog.","No confirmed catalogue yet."),x,y,w,fs,true,CREAM);
+        shop_footer(c,p,a,lang,buttons,native_access,layout);return;
     };
     state.catalog_index=index;let item=&data.catalog[index];let group=tool_category(&item.id);
     let mut available=[false;GROUPS];for row in &data.catalog{available[tool_category(&row.id)as usize]=true;}
     for g in 0..GROUPS as u8{
-        compact(c,p,a,Action::ShopCategory(g),tool_group_label(g,lang),[42.+165.*f32::from(g),142.,158.,55.],g==group,available[g as usize],10+i32::from(g),buttons);
+        let rect=if narrow{[16.+149.*f32::from(g),65.,143.,50.]}else{[42.+165.*f32::from(g),132.,158.,76.]};
+        shop_nav(c,p,a,Action::ShopCategory(g),tool_group_label(g,lang),rect,g==group,available[g as usize],10+i32::from(g),narrow,buttons);
     }
     let members=group_members(&data.catalog,group,|i|tool_category(&i.id));
     let page=shop_members_on_page(&members,index);
-    text(c,p,a,&format!("{}  ·  {} {}",tool_group_label(group,lang),members.len(),lang.text("Werkzeuge","tools")),46.,207.,420.,17.,true,brand::ICE);
-    text(c,p,a,lang.text("PREIS / BESITZ","PRICE / OWNERSHIP"),496.,207.,200.,15.,true,brand::ICE);
-    for (slot,&i) in page.iter().enumerate(){shop_row(c,p,a,server,&data.catalog[i],i,i==index,234.+80.*slot as f32,lang,buttons,20+slot as i32);}
+    for (slot,&i) in page.iter().enumerate(){
+        let y=if narrow{122.+54.*slot as f32}else{226.+82.*slot as f32};
+        shop_row(c,p,a,server,&data.catalog[i],i,i==index,y,lang,buttons,20+slot as i32,layout);
+    }
     if members.len()>SHOP_ROWS{
-        compact(c,p,a,Action::ShopPrev,"<",[42.,637.,54.,39.],false,previous_next(&members,index,false).is_some(),18,buttons);
-        compact(c,p,a,Action::Browse,">",[646.,637.,54.,39.],false,previous_next(&members,index,true).is_some(),29,buttons);
+        let (prev,next,caption)=if narrow{([16.,342.,50.,50.],[252.,342.,50.,50.],[77.,356.,168.,17.])}
+            else{([42.,568.,76.,76.],[624.,568.,76.,76.],[137.,590.,465.,22.])};
+        shop_nav(c,p,a,Action::ShopPrev,"<",prev,false,previous_next(&members,index,false).is_some(),18,narrow,buttons);
+        shop_nav(c,p,a,Action::Browse,">",next,false,previous_next(&members,index,true).is_some(),29,narrow,buttons);
         let at=members.iter().position(|&i|i==index).map_or(0,|i|i+1);
-        text(c,p,a,&format!("{} {at} / {}",lang.text("Eintrag","Item"),members.len()),111.,645.,520.,16.,false,brand::MUTED);
+        let t=text(c,p,a,&format!("{at} / {}",members.len()),caption[0],caption[1],caption[2],caption[3],false,brand::MUTED);
+        c.entity(t).insert(TextLayout::justify(Justify::Center));
     }
-    let title=lang.equipment_name(&item.id,&item.name);
-    text(c,p,a,&format!("{}   ·   {:02} / {:02}",lang.text("AUSGEWÄHLTES WERKZEUG","SELECTED TOOL"),index+1,data.catalog.len()),725.,142.,630.,15.,true,brand::ICE);
-    text(c,p,a,&title,725.,172.,630.,35.,true,CREAM);
+    // Large original item illustration; the highlighted left row already
+    // identifies it, so no duplicate title, price or 'catalog view' label.
     let (hero,square)=shop_hero_art(item);
-    panel(c,p,server,725.,230.,310.,230.);
-    if square{art(c,p,server,ALBUM,772.,238.,215.,215.);art(c,p,server,hero,788.,254.,183.,183.);}
-    else{art(c,p,server,hero,742.,247.,276.,200.);}
-    let price=shop_price(item,lang);
-    text(c,p,a,&price,1060.,231.,288.,30.,true,WARM);
-    if let Some(heat)=item.live.and_then(|r|r.heat){
-        let (performance,reach)=heat_summary(heat,lang);
-        text(c,p,a,lang.text("MAXIMALE AUFTAUFLÄCHE","MAX. THAWED AREA"),1060.,283.,288.,15.,true,brand::ICE);
-        text(c,p,a,&performance,1060.,307.,288.,28.,true,CREAM);
-        text(c,p,a,&format!("{} {reach}",lang.text("Reichweite:","Reach:")),1060.,384.,288.,21.,false,brand::MUTED);
-    }else{text(c,p,a,&item.caption,1060.,294.,288.,21.,false,CREAM);}
-    if let Some((prior,now,next))=selected_comparison(data,item){
-        let baseline=&data.catalog[prior];
-        let title=lang.equipment_name(&baseline.id,&baseline.name);
-        text(c,p,a,&format!("{} {title}",lang.text("VERGLEICH MIT","COMPARE WITH")),725.,474.,630.,17.,true,brand::ICE);
-        let (now_power,now_reach)=heat_summary(now,lang);let (next_power,next_reach)=heat_summary(next,lang);
-        text(c,p,a,lang.text("Aktuell","Current"),725.,505.,298.,16.,false,brand::MUTED);
-        text(c,p,a,lang.text("Auswahl","Selected"),1060.,505.,298.,16.,true,WARM);
-        text(c,p,a,&now_power,725.,529.,298.,22.,true,CREAM);text(c,p,a,&next_power,1060.,529.,298.,22.,true,WARM);
-        text(c,p,a,&format!("{} {now_reach}",lang.text("Reichweite:","Reach:")),725.,568.,298.,18.,false,brand::MUTED);
-        text(c,p,a,&format!("{} {next_reach}",lang.text("Reichweite:","Reach:")),1060.,568.,298.,18.,true,WARM);
+    if narrow{
+        panel(c,p,server,314.,122.,294.,150.);
+        if square{art(c,p,server,ALBUM,391.,126.,140.,140.);art(c,p,server,hero,401.,136.,120.,120.);}
+        else{art(c,p,server,hero,365.,129.,192.,139.);}
     }else{
-        text(c,p,a,lang.text("Kein bestätigtes anderes aktives Werkzeug zum Vergleich.","No other confirmed equipped tool to compare."),725.,505.,630.,19.,false,brand::MUTED);
+        panel(c,p,server,725.,132.,630.,328.);
+        if square{art(c,p,server,ALBUM,881.,142.,310.,310.);art(c,p,server,hero,900.,161.,272.,272.);}
+        else{art(c,p,server,hero,830.,145.,420.,304.);}
     }
-    text(c,p,a,&item.availability_label,725.,609.,630.,19.,true,if shop_order_available(item){brand::SUCCESS}else{brand::MUTED});
-    if !state.notice.is_empty(){text(c,p,a,&state.notice,725.,637.,630.,16.,false,brand::ICE);}
-    shop_primary(c,p,a,item,lang,buttons);
-    let balance=text(c,p,a,"",727.,745.,628.,16.,false,brand::MUTED);c.entity(balance).insert(ShopWalletText::After);
-    shop_footer(c,p,a,lang,buttons,native_access);
+    shop_compare(c,p,a,server,data,item,lang,layout);
+    // One real problem/notice at a time; available rows need no explanatory
+    // prose. Pending/error feedback always takes precedence over lock label.
+    let feedback=if !state.notice.is_empty(){Some(state.notice.as_str())}
+        else if !shop_order_available(item)&&!item.live.is_some_and(|v|v.equipped){Some(item.availability_label.as_str())}else{None};
+    if let Some(feedback)=feedback{
+        let (x,y,w,fs)=if narrow{(315.,368.,292.,15.)}else{(727.,620.,628.,20.)};
+        text(c,p,a,feedback,x,y,w,fs,true,brand::MUTED);
+    }
+    shop_primary(c,p,a,item,lang,buttons,layout);
+    shop_footer(c,p,a,lang,buttons,native_access,layout);
 }
 fn industry_caption(command:ForestIndustryCommand,lang:Language)->&'static str{
     use ForestIndustryCommand::*;
@@ -572,9 +685,9 @@ mod tests{
     }
     #[test]fn every_current_row_is_directly_selectable_and_future_pages_have_no_gaps(){
         let ids=[0,1,2,3,4];for i in ids{assert_eq!(shop_members_on_page(&ids,i),&ids);}
-        let future=[0,1,2,3,4,5,6];assert_eq!(shop_members_on_page(&future,4),&future[..5]);assert_eq!(shop_members_on_page(&future,5),&future[5..]);
+        let future=[0,1,2,3,4,5,6];assert_eq!(shop_members_on_page(&future,3),&future[..4]);assert_eq!(shop_members_on_page(&future,4),&future[4..]);
     }
-    #[test]fn typed_live_purchase_compare_and_after_balance_never_use_guessed_values(){
+    #[test]fn typed_live_purchase_compare_and_bars_never_use_guessed_units(){
         let mut baseline=item("feuerzeug",CatalogActionLabel::PurchaseRequest,"owned",true);
         baseline.live=Some(CatalogLive{owned:true,equipped:true,price_euros:None,
             heat:CatalogHeat::from_offer(0.18*0.05,0.05,0.8,false),role:CatalogViewRole::Local});
@@ -583,12 +696,14 @@ mod tests{
             heat:CatalogHeat::from_offer(0.45*0.05,0.05,1.2,false),role:CatalogViewRole::Local});
         let data=BookData{catalog:vec![baseline.clone(),chosen.clone()],..default()};
         assert_eq!(selected_comparison(&data,&chosen).unwrap().0,0);
-        assert!(!shop_order_available(&baseline));assert_eq!(post_buy_balance(&chosen,Some(10.)),Some(1.));
-        assert_eq!(post_buy_balance(&chosen,None),None);assert_eq!(post_buy_balance(&chosen,Some(8.99)),None);
-        assert_eq!(post_buy_balance(&baseline,Some(10.)),None);
-        chosen.available=false;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);chosen.available=true;
-        chosen.live.as_mut().unwrap().role=CatalogViewRole::Sandbox;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);
-        chosen.live=None;assert_eq!(post_buy_balance(&chosen,Some(10.)),None);
+        assert!(!shop_order_available(&baseline));assert!(shop_order_available(&chosen));
+        let (a,b)=heat_bar_values(baseline.live.unwrap().heat.unwrap(),chosen.live.unwrap().heat.unwrap()).unwrap();
+        assert!((a-0.4).abs()<0.00001);assert_eq!(b,1.);
+        let pulse=CatalogHeat::from_offer(1.,2.,3.,true).unwrap();
+        assert!(heat_bar_values(pulse,chosen.live.unwrap().heat.unwrap()).is_none());
+        let pulse_big=CatalogHeat::from_offer(4.,0.5,3.,true).unwrap();assert_eq!(heat_bar_values(pulse,pulse_big),Some((0.25,1.)));
+        chosen.available=false;assert!(!shop_order_available(&chosen));chosen.available=true;
+        chosen.live=None;assert!(selected_comparison(&data,&chosen).is_none());
         assert!(CatalogHeat::from_offer(1.,0.,0.8,false).is_none());
         assert_eq!(CatalogHeat::from_offer(1.,2.,3.,true),Some(CatalogHeat::Configured{area_m2_pulse:1.,cadence_s:2.,reach_m:3.}));
     }

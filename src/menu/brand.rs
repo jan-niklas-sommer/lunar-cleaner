@@ -1,6 +1,6 @@
 //! A Little Warmer (E345): the one presentation contract for native Lunex UI.
 //! No input, gameplay, settings, audio, or navigation owner is created here.
-use bevy::{prelude::*, sprite::{BorderRect, TextureSlicer}, ui::VisualBox};
+use bevy::{prelude::*, sprite::{BorderRect, TextureSlicer}, ui::{ShadowStyle, VisualBox}};
 
 pub const INK: Color = Color::srgb_u8(0x18,0x38,0x3f);
 pub const SURFACE: Color = Color::srgb_u8(0x19,0x48,0x52);
@@ -14,6 +14,10 @@ pub const COPPER: Color = Color::srgb_u8(0xcc,0x65,0x39);
 pub const SUCCESS: Color = Color::srgb_u8(0xb5,0xe5,0xb1);
 pub const ERROR: Color = Color::srgb_u8(0xff,0xb5,0xa1);
 
+/// Approved handcrafted headline and rounded action face. Use explicit roles
+/// rather than silently changing the existing small-text/metric font system.
+pub const FONT_DISPLAY: &str = "fonts/Fraunces-Bold.ttf";
+pub const FONT_ACTION: &str = "fonts/Nunito-Bold.ttf";
 pub const FONT_HEAD: &str = "fonts/FiraSans-Bold.ttf";
 pub const FONT_BODY: &str = "fonts/FiraSans-Regular.ttf";
 pub const FONT_METRIC: &str = "fonts/FiraMono-Medium.ttf";
@@ -160,6 +164,46 @@ impl VisualState{
     /// selected or error styling. The actual focus owner remains InputFocus.
     pub fn focus_ring(self)->bool{self.focused}
 }
+/// Paint-only halo settings. Independent warm selection and cool real focus
+/// never replace the semantic border, label, checkmark or actual focus ring.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct GlowSpec {
+    pub color:Color, pub alpha:f32, pub blur_px:f32, pub spread_px:f32,
+}
+impl GlowSpec {
+    pub fn shadow(self)->ShadowStyle{self.shadow_at(self.alpha)}
+    /// A finite bounded transient alpha for an optional visual-only tween.
+    pub fn shadow_at(self,alpha:f32)->ShadowStyle{
+        let alpha=if alpha.is_finite(){alpha.clamp(0.,self.alpha)}else{0.};
+        ShadowStyle{color:self.color.with_alpha(alpha),x_offset:Val::ZERO,y_offset:Val::ZERO,
+            spread_radius:Val::Px(self.spread_px),blur_radius:Val::Px(self.blur_px)}
+    }
+}
+/// A warm luminous rim (not a flash or world-space light). The focus halo
+/// is smaller and ice-colored, so selection and keyboard focus coexist.
+pub const SELECTED_GLOW:GlowSpec=GlowSpec{color:WARM,alpha:0.48,blur_px:11.,spread_px:2.5};
+pub const FOCUS_GLOW:GlowSpec=GlowSpec{color:ICE,alpha:0.26,blur_px:5.5,spread_px:1.};
+#[derive(Clone,Copy,Debug,Default,PartialEq)]
+pub struct InteractionGlow{pub selected:Option<GlowSpec>,pub focus:Option<GlowSpec>}
+pub fn interaction_glow(visual:VisualState)->InteractionGlow{
+    InteractionGlow{
+        selected:(visual.selected&&!visual.disabled&&!visual.invalid).then_some(SELECTED_GLOW),
+        focus:visual.focus_ring().then_some(FOCUS_GLOW),
+    }
+}
+impl InteractionGlow {
+    fn styles(self)->impl Iterator<Item=ShadowStyle>{
+        [self.selected,self.focus].into_iter().flatten().map(GlowSpec::shadow)
+    }
+    /// Initialize only the dedicated decorative shadow component. Never
+    /// replace an independent physical/drop shadow on a different node.
+    pub fn box_shadow(self)->BoxShadow{BoxShadow(self.styles().collect())}
+    /// Compare first; callers only borrow an ECS Mut<BoxShadow> mutably when
+    /// this returns false, avoiding idle change ticks/temporary Vecs.
+    pub fn matches(self,shadow:&BoxShadow)->bool{self.styles().eq(shadow.0.iter().copied())}
+    /// Reuse existing storage; only call on an actual visual-state change.
+    pub fn write(self,shadow:&mut BoxShadow){shadow.0.clear();shadow.0.extend(self.styles());}
+}
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -168,6 +212,34 @@ mod tests{
         assert_eq!(s.state(),State::Disabled);assert!(s.focus_ring());
         let s=VisualState{invalid:true,disabled:false,..s};
         assert_eq!(s.state(),State::Error);assert!(s.focus_ring());
+    }
+    #[test]fn selected_and_focused_glows_are_independent_and_reuse_shadow_storage(){
+        let selected=VisualState{selected:true,..default()};
+        let s=interaction_glow(selected);
+        assert_eq!(s.selected,Some(SELECTED_GLOW));assert_eq!(s.focus,None);
+        let mut shadow=s.box_shadow();assert!(s.matches(&shadow));
+        let both=interaction_glow(VisualState{focused:true,..selected});
+        assert_ne!(both.focus.unwrap().color,both.selected.unwrap().color);
+        assert!(!both.matches(&shadow));both.write(&mut shadow);assert!(both.matches(&shadow));
+        assert_eq!(shadow.0.len(),2);
+        let capacity=shadow.0.capacity();
+        // A disabled/error control cannot masquerade as an active purchase;
+        // the actual focus remains visible even if it is now unavailable.
+        for blocked in [VisualState{disabled:true,focused:true,..selected},VisualState{invalid:true,focused:true,..selected}]{
+            let g=interaction_glow(blocked);assert_eq!(g.selected,None);assert_eq!(g.focus,Some(FOCUS_GLOW));
+            assert!(blocked.focus_ring());g.write(&mut shadow);assert!(g.matches(&shadow));
+            assert_eq!(shadow.0.capacity(),capacity);
+        }
+        let hover=interaction_glow(VisualState{hovered:true,..default()});
+        assert_eq!(hover,InteractionGlow::default());
+        hover.write(&mut shadow);assert!(shadow.0.is_empty());assert_eq!(shadow.0.capacity(),capacity);
+    }
+    #[test]fn font_roles_are_optional_new_static_files_without_changing_metrics(){
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        assert_eq!(FONT_BODY,"fonts/FiraSans-Regular.ttf");assert_eq!(FONT_METRIC,"fonts/FiraMono-Medium.ttf");
+        for (font,bytes) in [(FONT_DISPLAY,72492),(FONT_ACTION,132148)]{
+            assert_eq!(std::fs::metadata(root.join(font)).unwrap().len(),bytes);
+        }
     }
     #[test]fn all_materials_are_dedicated_nonempty_local_assets(){
         use std::{collections::BTreeSet,path::Path};

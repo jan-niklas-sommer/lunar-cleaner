@@ -11,6 +11,7 @@ use global_pad_input::{NativePadFrame,NativePadInput};
 use control_settings::{ControlSettings,ControlAction as A,BindingDevice,KeyboardBinding};
 use native_split_input::NativeSplitInput;
 use std::{hash::{Hash,Hasher},time::{Duration,Instant}};
+#[path="forest_session_cursor.rs"] mod flame_cursor;
 
 // Native map intent, NOT open UI state or a second map owner. Real controller
 // opens only after actual GuestStoryView/BodyPose and canonical frost exist.
@@ -48,6 +49,7 @@ impl NativeMapFrame {
 struct MapSetupFailure(String);
 
 pub(super) fn install(app:&mut App) {
+    flame_cursor::install(app);
     app.add_plugins(FieldHudPlugin)
         .init_resource::<GlobalMapController>()
         .init_resource::<NativeMapFrame>()
