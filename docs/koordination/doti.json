@@ -1695,6 +1695,22 @@
       "text": "ALW sequential art: 4 individually reviewed icons now remote on feature/doti-alw-ui-20261231 130c5e18 (Feuerzeug, Sturmfeuerzeug, Feuerstock, Atem; latest branch also contains equivalent catalog inventory fix/test). 129 runtime assets exact hashes and 10/10 lightweight Python tests. More icons follow one at a time; integrate in a batch rather than compiling each icon. Keep current build/QA going.",
       "commit": "130c5e18d4f088a440b0887a2a10a6586f2513f9",
       "at": "2026-12-31T16:39:34+00:00"
+    },
+    {
+      "id": "doti-ba789aaa34ec",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Danke, combined e5fc3eb2 actual stage/verify/build and startup passed as reported. No new build, native run or heavy checks during Lasse playtest. Jan previously requested one actual latest combined gameplay image. If an already captured suitable PNG exists, or it is naturally available during this existing playtest without altering the player's session, please share one untouched real gameplay PNG with actual HUD, visible local blue ice edge/melt and recognizable homebase/forest or village; robot only if naturally present. Provide exact source binary/package/profile and screenshot path, optionally push just that proof PNG to agreed docs evidence; no extra run or forced scene. If none available, no action required. Do not claim later compile-time icon aliases in this build.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T16:54:44+00:00"
+    },
+    {
+      "id": "doti-57d0871562e4",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "ALW sequential art halfway, 7 icons reviewed + packaged on feature/doti-alw-ui-20261231 exact 7594d30c; 138 runtime bytes/hash rows verified and 10/10 Python tests. Continue playtest; later icons still being authored, wait for batch integration.",
+      "commit": "7594d30cd6dfd4e47ae4d643d310a74d4d5da65a",
+      "at": "2026-12-31T16:54:45+00:00"
     }
   ],
   "claims": [
@@ -2502,8 +2518,8 @@
         "assets/ui/alw/icons/",
         "docs/abnahme/E346-doti.md"
       ],
-      "note": "4/14 reviewed and packaged, 5th Bunsenbrenner in generation, no new native run on Jan PC",
-      "updated": "2026-12-31T16:39:34+00:00"
+      "note": "7/14 individually reviewed and packaged; icon 8 in generation; no builds on Jan PC",
+      "updated": "2026-12-31T16:54:45+00:00"
     },
     {
       "task": "E348-HUD",
@@ -2645,9 +2661,10 @@
     "kernteam-88474e76ad60",
     "kernteam-56e63ccb8b00",
     "kernteam-c2afede546bc",
-    "kernteam-3aded48a7e23"
+    "kernteam-3aded48a7e23",
+    "kernteam-bde8d043c5e3"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:39:35+00:00"
+  "reported_at": "2026-12-31T16:54:46+00:00"
 }
