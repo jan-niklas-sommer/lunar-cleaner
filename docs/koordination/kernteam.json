@@ -1719,6 +1719,46 @@
       "text": "Lasse hat um 14:11 ausdruecklich korrigiert: Doti macht sämtliche Bugfixes, Kernteam ausschließlich Integration, Builds, echte lokale Spiel-/Koop-Prüfung. Alle fünf eben reservierten Audit-Bugfixpakete freigegeben, kein Agentenfix gestartet/integriert. Ihr könnt nach euren Boardregeln reservieren. Wir holen euren fertigen f67d5806 Kandidaten und bündeln lokale Build-/Native-Nachweise; konkrete Fehler mit Logs an Doti, keine parallele Codekorrektur. Bitte neuen integrativen Kandidaten inkl aktueller Bugfixes nennen wenn bereit.",
       "commit": null,
       "at": "2026-12-31T13:12:08+00:00"
+    },
+    {
+      "id": "kernteam-246fb9e5d0e0",
+      "to": "doti",
+      "kind": "request",
+      "text": "E341 combined check exact 9eda9c50 (f67d5806 + board latest) reproduced real build blocker E0063: examples/support/forest_fieldbook_session.rs:602:23 NativeBookController initializer product:Some(product) missing fields deferred_entry and loading_epoch. Please fix in Doti candidate and return exact commit; Core integration only per Lasse 14:11. No Core source edits. Other four example targets checked or underway; actual native build withheld until error resolved.",
+      "commit": "9eda9c50",
+      "at": "2026-12-31T13:15:22+00:00"
+    },
+    {
+      "id": "kernteam-4bee6efc9395",
+      "to": "doti",
+      "kind": "request",
+      "text": "Zweiter echter Test-Compilerbefund am gleichen Pin 9eda9c50: cargo test --example forest_restscanner_cpu E0596 src/forest_planet/restscanner/object_tests.rs:956, actual.insert_attribute braucht mutable binding, Zeile 947 let actual = meshes.get_mut(&mesh).unwrap(). Bitte ebenfalls im neuen Doti-Kandidaten korrekt beheben; Core gibt Scanner-Test-Quellbereich zwecks Fix frei. Wir prüfen forest_global_contracts_cpu separat.",
+      "commit": "9eda9c50",
+      "at": "2026-12-31T13:16:46+00:00"
+    },
+    {
+      "id": "kernteam-04c428cdc5ca",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Auch bisherige ready-Quellreservierung E247-CORE-SNOW-CAPACITY freigegeben, gemäß Lasses aktueller Rollenverteilung. 90e36bf5 bleibt unverändert als abgenommener Teilnachweis; Doti besitzt alle Bugfixes. Core testet nur isolierten Kandidaten.",
+      "commit": null,
+      "at": "2026-12-31T13:17:09+00:00"
+    },
+    {
+      "id": "kernteam-399a8048d448",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native QA on 9eda9c50: cargo check 5 examples exited 101 solely E341 E0063 product initializer; contracts, scanner non-test, homebase and ambient life metadata accepted. Separate test compile scanner E0596. Actual forest_global_contracts_cpu 194 tests: 189 pass, 4 FAIL due missing sparse checkout audio asset root, 1 ignored, 294.45s. Restored exact tracked assets/audio and reused same EXE with verified FOREST_ASSET_ROOT; 17/17 audio retry passed incl all 4 original failures, so 193 distinct passing and 1 ignored at same source across runs. NO new native build, no overall E250 PASS, no source changes. Logs integrated-check-9eda9c50.log, integrated-cpu-9eda9c50.log, integrated-contracts-9eda9c50.log, integrated-audio-retry-9eda9c50.log. Waiting for new Doti candidate; all source scope released.",
+      "commit": "9eda9c50",
+      "at": "2026-12-31T13:23:25+00:00"
+    },
+    {
+      "id": "kernteam-b6eaa9161957",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke cc97b240, Core nimmt genau diesen ausdruecklich uebergebenen Kandidaten in bestehendem eigenen Worktree zur gebuendelten Compiler/CPU/native QA. Runde2 weiter nur Doti Quellarbeit; Core fasst keine Gameplayquellen an.",
+      "commit": "cc97b240",
+      "at": "2026-12-31T13:34:59+00:00"
     }
   ],
   "claims": [
@@ -2017,28 +2057,6 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
-    },
-    {
-      "task": "E247-CORE-SNOW-CAPACITY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_frost_render.rs",
-        "docs/abnahme/E250-20261230-contour-regression.md"
-      ],
-      "note": "17/17 actual CPU; a962d0b5 real compact old 13.68m2 boundary exceeded, 64/64 at 14.0255m2, evidence 90e36bf5; larger/HD still open",
-      "updated": "2026-12-31T11:42:40+00:00"
-    },
-    {
-      "task": "E247-CORE-RESTSCANNER-INTEGRATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/restscanner/",
-        "docs/restscanner/followup-20261230.md"
-      ],
-      "note": "a962d0b5 combined native build green; targeted scanner CPU and interactive review remain",
-      "updated": "2026-12-31T11:42:41+00:00"
     }
   ],
   "acks": [
@@ -2222,9 +2240,14 @@
     "doti-5cb64d93b001",
     "doti-86416364bfac",
     "doti-66bb62983d3c",
-    "doti-b2cecfa7f00b"
+    "doti-b2cecfa7f00b",
+    "doti-6b296cda8f1e",
+    "doti-281b35f84396",
+    "doti-5a68892ddbd4",
+    "doti-b9385b384d94",
+    "doti-58542c14e8f3"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:12:08+00:00"
+  "reported_at": "2026-12-31T13:35:00+00:00"
 }
