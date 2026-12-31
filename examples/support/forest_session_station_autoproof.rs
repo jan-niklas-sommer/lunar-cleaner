@@ -2,9 +2,11 @@
  //! mutation, synthetic readiness or desktop input. Fail closed on any gate.
 use super::*;
 use cozy_menu::{FieldIntent,FieldState,ForestBookAccess};
+use bevy::camera::{ClearColorConfig,visibility::RenderLayers};
 use std::time::{Duration,Instant};
 
 const FLAG:&str="FOREST_STATION_NATIVE_AUTOPROOF";
+const ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_ART_STAGE";
 const SLOT_NAME:&str="fleet-v2.forest-globe-paged-extended-solo-checkpoint";
 const READY_TIMEOUT:Duration=Duration::from_secs(120);
 const TOTAL_TIMEOUT:Duration=Duration::from_secs(420);
@@ -34,15 +36,52 @@ impl Driver{
         Decision::Wait
     }
 }
+// Read the actual E341 overlay camera after Paint, not just the pending
+// model: opacity starts revealing before blocks_input() becomes false.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum CoverView{Missing,Opaque,Revealing,Off}
+#[derive(Default)]
+struct CoverWitness{epoch:Option<u64>,opaque:bool,submitted:bool,revealed:bool}
+impl CoverWitness{
+    fn observe(&mut self,asked:bool,epoch:Option<u64>,blocked:bool,receipt:bool,play:bool,cover:CoverView,assets:bool,camera:bool)->Result<(),&'static str>{
+        if !asked{return Ok(());}
+        if blocked!=epoch.is_some(){return Err("actual loading cover epoch inconsistent");}
+        if let Some(id)=epoch{
+            if self.epoch.is_some_and(|old|old!=id){return Err("actual loading cover epoch changed during startup");}
+            self.epoch=Some(id);
+        }
+        if receipt&&epoch.is_none(){return Err("actual loading cover receipt has no current epoch");}
+        if blocked&&cover==CoverView::Opaque{self.opaque=true;}
+        self.submitted|=receipt;
+        if blocked&&matches!(cover,CoverView::Missing|CoverView::Off){return Err("actual loading cover camera missing while blocked");}
+        if !blocked&&cover!=CoverView::Off{return Err("actual loading cover camera inconsistent with dismissal");}
+        let exposing=cover==CoverView::Revealing||(!blocked&&(self.opaque||self.submitted||play));
+        if exposing{
+            if !self.opaque||!self.submitted{return Err("scene exposed without an actual submitted opaque cover");}
+            if !assets{return Err("scene exposed before actual local spawn assets ready");}
+            if !camera{return Err("scene exposed without current world camera");}
+            self.revealed=true;
+        }
+        Ok(())
+    }
+}
+fn actual_cover(world:&mut World)->CoverView{
+    let mut q=world.query::<(&Name,&Camera)>();
+    let mut cameras=q.iter(world).filter(|(name,camera)|name.as_str()=="E341 fieldbook overlay only"&&camera.order==10_000);
+    let Some((_,camera))=cameras.next()else{return CoverView::Missing;};
+    if cameras.next().is_some(){return CoverView::Missing;}
+    if !camera.is_active{return CoverView::Off;}
+    if matches!(camera.clear_color,ClearColorConfig::Custom(c) if c.to_srgba().alpha>=1.){CoverView::Opaque}else{CoverView::Revealing}
+}
 #[derive(Resource)]
 struct AutoProof{slot:PathBuf,size:&'static str,started:Instant,driver:Driver,finished:bool,
-    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>}
+    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>,cover:CoverWitness}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct GateSnapshot{
     phase:&'static str,epoch:bool,active_slot:bool,art_loaded:bool,home:bool,
     loading_blocked:bool,loading_pending:bool,cover_submitted:bool,
     busy:bool,play:bool,station_pending:bool,history:bool,snow:bool,objects:bool,
-    foot:bool,parked:bool,stream:bool,center:bool,ready_owner:bool,
+    foot:bool,parked:bool,stream:bool,center:bool,spawn_assets:bool,cover:CoverView,world_camera:bool,ready_owner:bool,
 }
 pub(crate) fn note_failure(world:&mut World,phase:&'static str,error:&str){
     if let Some(mut p)=world.get_resource_mut::<AutoProof>(){
@@ -75,16 +114,30 @@ pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Res
     // historical 821-row run. Never admit that incomplete stage for proof.
     // Launcher verifies all SHA256s; existing native banks/activation still
     // run the actual underlying source and physical admission gates.
-    stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
+    // The later native-only faa08e4e artwork extension is separately
+    // verified, never a release package or a fallback for either profile.
+    // It adds exactly the original self-contained loading Winterwald mesh.
+    let art_stage=match std::env::var(ART_STAGE_FLAG){
+        Ok(value) if value=="1"=>true,
+        Err(std::env::VarError::NotPresent)=>false,
+        _=>return Err("invalid explicit native Station artwork stage selection".into()),
+    };
+    if art_stage{
+        stage_file(root,"forest/asset-manifest.json",376419,0x566a34c8b03fcc6c)?;
+        stage_file(root,".fleet-500k-preflight.json",349,0x71a41e2dd9fde5c6)?;
+        stage_file(root,"ui/winterwald.glb",4977952,0xfa3f3d9c5a0215a1)?;
+    }else{
+        stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
+        stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
+    }
     stage_file(root,"balancing.toml",34510,0xd1b0388ad420e41d)?;
-    stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
     let economy=ForestEconomy::load_for_extended(root,true)?;
     if economy.sandbox()||economy.persistence_terms().0.to_bits()!=500_000f64.to_bits(){
         return Err("native startup proof requires actual non-Sandbox 500k frozen test economy".into());}
-    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None});
+    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None,cover:CoverWitness::default()});
     // The existing visible, real camera/body publication runs first. No
     // changing Window.focused, visibility, time strategy or render settings.
-    app.add_systems(PostUpdate,step.after(crate::native_book::NativeBookVisibilityReady));
+    app.add_systems(PostUpdate,step.after(crate::native_book::NativeBookVisibilityReady).after(cozy_menu::loading::Paint));
     Ok(())
 }
 fn step(world:&mut World){
@@ -96,7 +149,8 @@ fn step(world:&mut World){
     let loading=world.get_resource::<cozy_menu::loading::LoadingScreen>();
     let blocked=loading.is_some_and(|v|v.blocks_input());
     let pending=loading.is_some_and(|v|v.pending());
-    let covered=loading.is_some_and(|v|v.epoch().is_some_and(|id|v.cover_submitted(id)));
+    let cover_epoch=loading.and_then(|v|v.epoch());
+    let covered=loading.is_some_and(|v|cover_epoch.is_some_and(|id|v.cover_submitted(id)));
     let art_loaded=world.get_resource::<cozy_menu::Art>().zip(world.get_resource::<AssetServer>()).is_some_and(|(a,s)|a.loaded(s));
     let play=world.get_resource::<NativeSessionPlay>();
     let ready_to_start=play.is_none()&&home&&!blocked&&art_loaded&&access.is_some_and(|a|a.fresh_solo.ready()&&!a.busy&&!a.can_continue);
@@ -104,15 +158,19 @@ fn step(world:&mut World){
     let native_fault=play.is_some_and(|v|v.fatal_visual||v.bridge.fault().is_some())
         ||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|v|v.fault().is_some());
     let slot_present=!absent(&slot);
-    let ready_owner=!blocked&&world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden)
-        &&crate::native_book::autoproof_current(world,&slot,size);
-    let ready_owner=ready_owner&&{
-        let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();
-        cameras.single(world).is_ok_and(|c|c.is_active)
+    let spawn_read=play.map(|p|crate::native_loading::native_spawn_scene_assets(world,p));
+    let spawn_assets=spawn_read.as_ref().is_some_and(|r|matches!(r,Ok(true)));
+    let play_present=play.is_some();
+    let cover=actual_cover(world);
+    let world_camera={
+        let mut cameras=world.query_filtered::<(&Camera,Option<&RenderLayers>),With<GlobalCamera>>();
+        cameras.single(world).is_ok_and(|(c,l)|c.is_active&&l.is_none_or(|l|l.intersects(&RenderLayers::layer(0))))
     }&&{
         let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();
         windows.single(world).is_ok_and(|w|w.visible)
     };
+    let ready_owner=!blocked&&spawn_assets&&world_camera&&world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden)
+        &&crate::native_book::autoproof_current(world,&slot,size);
     let (phase,epoch,active_slot)=crate::native_book::autoproof_phase(world);
     let play=world.get_resource::<NativeSessionPlay>();
     let gates=GateSnapshot{phase,epoch,active_slot,art_loaded,home,loading_blocked:blocked,loading_pending:pending,cover_submitted:covered,
@@ -121,18 +179,23 @@ fn step(world:&mut World){
         snow:play.is_some_and(|v|v.snow_ready),objects:play.is_some_and(|v|v.object_stamp.is_some()),
         foot:play.is_some_and(|v|v.normal_foot_ready.is_some()),parked:play.is_some_and(|v|v.normal_station_parked.is_some()),
         stream:world.get_resource::<GlobalStreamRender>().is_some_and(|v|v.observers_ready()),
-        center:world.get_resource::<WorldView>().is_some_and(|v|v.center.is_some()),ready_owner};
+        center:world.get_resource::<WorldView>().is_some_and(|v|v.center.is_some()),spawn_assets,cover,world_camera,ready_owner};
     let decision={
         let mut p=world.resource_mut::<AutoProof>();
         let since=elapsed.saturating_sub(p.last_report);
-        let phase_changed=p.reported.is_none_or(|old|old.phase!=gates.phase||old.loading_pending!=gates.loading_pending||old.cover_submitted!=gates.cover_submitted);
+        let phase_changed=p.reported.is_none_or(|old|old.phase!=gates.phase||old.loading_pending!=gates.loading_pending||old.cover_submitted!=gates.cover_submitted||old.cover!=gates.cover);
         if phase_changed||(p.reported!=Some(gates)&&since>=Duration::from_secs(1))||since>=Duration::from_secs(15){
             println!("WORLD_STATION_AUTOPROOF PROGRESS size={size} elapsed_ms={} gates={gates:?}",elapsed.as_millis());
             p.reported=Some(gates);p.last_report=elapsed;
         }
         let failed=p.failure.is_some();
         let terminal=blocked&&!pending;
-        p.driver.observe(elapsed,ready_to_start,progress,ready_owner,native_fault||failed,slot_present,terminal)
+        let asked=p.driver.asked;
+        match p.cover.observe(asked,cover_epoch,blocked,covered,play_present,cover,spawn_assets,world_camera){
+            Err(reason)=>Decision::Fail(reason),
+            Ok(())=>{let verified_reveal=p.cover.revealed;
+                p.driver.observe(elapsed,ready_to_start,progress,ready_owner&&verified_reveal,native_fault||failed,slot_present,terminal)}
+        }
     };
     match decision{
         Decision::Wait=>{},
@@ -144,12 +207,13 @@ fn step(world:&mut World){
             let play=world.resource::<NativeSessionPlay>();
             let profile=play.bridge.profile();
             let id=play.bridge.station_solo_world().expect("verified actual native Solo owner");
-            println!("WORLD_STATION_AUTOPROOF PASS scope=fresh_start_only size={size} seed={} profile={:016x} elapsed_ms={} stable_frames=3 save_created=false paid_fleet_verified=false",
+            println!("WORLD_STATION_AUTOPROOF PASS scope=fresh_start_only size={size} seed={} profile={:016x} elapsed_ms={} stable_frames=3 actual_opaque_cover_submitted=true local_spawn_assets_current=true reveal_verified=true save_created=false paid_fleet_verified=false",
                 profile.identity().seed,id.profile,elapsed.as_millis());
             world.resource_mut::<AutoProof>().finished=true;
             world.write_message(AppExit::Success);
         }
         Decision::Fail(reason)=>{
+            if let Some(Err(error))=spawn_read{eprintln!("WORLD_STATION_AUTOPROOF SPAWN_ASSET_ERROR detail={error:?}");}
             eprintln!("WORLD_STATION_AUTOPROOF FAIL size={size} reason={reason} elapsed_ms={}",elapsed.as_millis());
             world.resource_mut::<AutoProof>().finished=true;
             world.write_message(AppExit::error());
@@ -161,6 +225,37 @@ fn step(world:&mut World){
 mod tests{
     use super::*;
     fn t(s:u64)->Duration{Duration::from_secs(s)}
+    #[test]fn cover_requires_actual_receipt_before_any_partial_reveal(){
+        let mut c=CoverWitness::default();
+        assert_eq!(c.observe(false,None,false,false,false,CoverView::Off,false,false),Ok(()));
+        assert_eq!(c.observe(true,Some(7),true,false,false,CoverView::Opaque,false,false),Ok(()));
+        assert_eq!(c.observe(true,Some(7),true,false,true,CoverView::Revealing,true,true),Err("scene exposed without an actual submitted opaque cover"));
+        assert!(!c.revealed);
+    }
+    #[test]fn partial_or_complete_exposure_with_late_scene_is_a_failure(){
+        for (blocked,view) in [(true,CoverView::Revealing),(false,CoverView::Off)]{
+            let mut c=CoverWitness::default();
+            assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Opaque,false,false),Ok(()));
+            assert_eq!(c.observe(true,blocked.then_some(7),blocked,blocked,true,view,false,true),Err("scene exposed before actual local spawn assets ready"));
+            assert!(!c.revealed);
+        }
+    }
+    #[test]fn successful_reveal_requires_camera_and_no_late_asset_regression(){
+        let mut c=CoverWitness::default();
+        assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Opaque,false,false),Ok(()));
+        assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Revealing,true,false),Err("scene exposed without current world camera"));
+        assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Revealing,true,true),Ok(()));
+        assert!(c.revealed);
+        assert_eq!(c.observe(true,None,false,false,true,CoverView::Off,true,true),Ok(()));
+        assert_eq!(c.observe(true,None,false,false,true,CoverView::Off,false,true),Err("scene exposed before actual local spawn assets ready"));
+    }
+    #[test]fn rejects_changed_epoch_missing_camera_and_old_receipt(){
+        let mut c=CoverWitness::default();
+        assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Opaque,false,false),Ok(()));
+        assert_eq!(c.observe(true,Some(8),true,true,true,CoverView::Opaque,true,true),Err("actual loading cover epoch changed during startup"));
+        assert_eq!(c.observe(true,Some(7),true,true,true,CoverView::Missing,true,true),Err("actual loading cover camera missing while blocked"));
+        assert_eq!(c.observe(true,None,false,true,true,CoverView::Off,true,true),Err("actual loading cover receipt has no current epoch"));
+    }
     #[test]fn exactly_one_start_and_three_current_frames(){
         let mut d=Driver::default();
         assert_eq!(d.observe(t(1),true,false,false,false,false,false),Decision::Start);

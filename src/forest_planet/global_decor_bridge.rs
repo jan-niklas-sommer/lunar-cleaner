@@ -7,13 +7,14 @@ use crate::{
     global_decor_runtime::{
         DecorPresentationKey, DecorPresentationPatch, DecorRuntimeTick, GlobalDecorRuntime,
     },
-    global_decor_stream::DecorSettings,
+    global_decor_stream::{DecorAnchor, DecorSettings},
     global_masonry,
     global_streaming_render::{GlobalStreamExclusiveClaim, GlobalStreamRender},
-    layout::ForestLayout,
+    layout::{ForestLayout, ForestLayoutSettings, VegetationId},
+    preview_global_layout::{PatchBasis, PatchBounds, PublishedPatchAnchors, project_published_patch},
     preview_streaming_mesh::LocalFrame,
     preview_world_support::WorldSupport,
-    terrain::ForestTerrain,
+    terrain::{ForestTerrain, ForestTerrainSettings, SelectedPlanetRecipe},
 };
 use bevy::{math::DVec3, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,11 +32,41 @@ pub struct DecorBridgeStatus {
     pub terrain_ready: bool,
     pub decor: Option<DecorRuntimeTick>,
 }
+// Exact same immutable typed identity as the runtime's private Profile.
+#[derive(Clone, Debug, PartialEq)]
+struct BridgeProfile {
+    seed: u64,
+    radius: u64,
+    layout: ForestLayoutSettings,
+    terrain: ForestTerrainSettings,
+    selected_recipe: Option<SelectedPlanetRecipe>,
+    // Published anchors depend on this one mutable layout input, too.
+    exclusions: BTreeSet<VegetationId>,
+}
+impl BridgeProfile {
+    fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
+        layout.matches_terrain(terrain).then(|| Self {
+            seed: layout.seed(), radius: layout.radius_m().to_bits(),
+            layout: layout.settings(), terrain: terrain.settings(),
+            selected_recipe: terrain.selected_planet_recipe(),
+            exclusions: layout.normal_homebase_exclusions().clone(),
+        })
+    }
+    fn matches(&self, layout: &ForestLayout, terrain: &ForestTerrain) -> bool {
+        layout.matches_terrain(terrain)
+            && self.seed == layout.seed() && self.radius == layout.radius_m().to_bits()
+            && self.layout == layout.settings() && self.terrain == terrain.settings()
+            && self.selected_recipe == terrain.selected_planet_recipe()
+            && &self.exclusions == layout.normal_homebase_exclusions()
+    }
+}
+
 /// Stable existing-world decoration/support only, no additional terrain stream.
 /// The native entry already owns GlobalStreamRender; this adapter only reads it.
 #[derive(Resource)]
 pub struct GlobalDecorBridge {
     decor: GlobalDecorRuntime,
+    profile: BridgeProfile,
     materials: DecorMaterials,
     status: DecorBridgeStatus,
     applied_patch: Option<DecorPresentationKey>,
@@ -75,9 +106,11 @@ impl GlobalDecorBridge {
         {
             return Err("old decor roots must be torn down first".into());
         }
+        let profile = BridgeProfile::new(layout, terrain).ok_or("decor bridge profile mismatch")?;
         let decor = GlobalDecorRuntime::new(layout, terrain, settings)?;
         world.insert_resource(Self {
             decor,
+            profile,
             materials,
             status: Default::default(),
             applied_patch: None,
@@ -150,6 +183,9 @@ impl GlobalDecorBridge {
             || world.contains_resource::<GlobalStreamExclusiveClaim>()
         {
             return Err("competing decor/presentation owner".into());
+        }
+        if !self.profile.matches(layout, terrain) {
+            return Err("foreign decor bridge profile".into());
         }
         let observer = observer
             .try_normalize()
@@ -233,7 +269,51 @@ impl GlobalDecorBridge {
         {
             return Ok(None);
         }
-        self.decor.project_presentation(layout, terrain)
+        self.project_current_single(layout, terrain)
+    }
+    /// Initial presentation and subsequent pending revisions use the same
+    /// exact single-chart path. Split still uses its existing complete bundle.
+    pub fn project_current_single(
+        &self, layout: &ForestLayout, terrain: &ForestTerrain,
+    ) -> Result<Option<DecorPresentationPatch>, String> {
+        if self.decor.peer_presentation_key().is_some() {
+            return Err("actual split decor requires the complete two-chart presenter".into());
+        }
+        if !self.profile.matches(layout, terrain) {
+            return Err("foreign decor runtime profile".into());
+        }
+        let Some(key) = self.decor.presentation_key() else { return Ok(None); };
+        let basis = PatchBasis::new(key.anchor, layout.radius_m()).ok_or("invalid decor presentation anchor")?;
+        let bounds = PatchBounds::symmetric(key.half_width_m).ok_or("invalid decor presentation bounds")?;
+        #[cfg(feature = "perf-chrome-trace")]
+        let projection_span = bevy::log::info_span!("forest_decor_project_published").entered();
+        #[cfg(feature = "perf-chrome-trace")]
+        let collection_span = bevy::log::info_span!("forest_decor_published_anchor_collection").entered();
+        let mut anchors = PublishedPatchAnchors {
+            vegetation: BTreeMap::new(), roads: BTreeMap::new(),
+            villages: self.decor.villages().collect(),
+        };
+        for resident in self.decor.residents() {
+            if let DecorAnchor::Vegetation(anchor) = &resident.anchor {
+                if anchors.vegetation.insert(anchor.id, *anchor).is_some() {
+                    return Err("duplicate published vegetation".into());
+                }
+            }
+        }
+        for &road in self.decor.roads() {
+            if anchors.roads.insert(road.id, road).is_some() {
+                return Err("duplicate published road".into());
+            }
+        }
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(collection_span);
+        let local = project_published_patch(layout, terrain, basis, bounds, &anchors)?;
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(projection_span);
+        if !local.matches_layout(layout) { return Err("foreign decor presentation layout".into()); }
+        let body = terrain.ground_position(key.anchor).ok_or("decor presentation ground")?;
+        let frame = LocalFrame::from_radial(body, key.anchor).map_err(str::to_owned)?;
+        Ok(Some(DecorPresentationPatch { key, layout: local, frame }))
     }
     /// Acknowledge only after caller successfully installed BOTH exact external
     /// revisions. Never acknowledge solely for generating the patch or road.

@@ -130,3 +130,35 @@ Actual Medium run `autostart-v2-medium-caf14a85-20261231-211711729` emitted one 
 **Only the new exact independently verified full caf14a85 984-row stage is admitted by unattended proof.** Agent's actual canonical manifest + independent original verifier + isolated budget verification resolved all 51/51 real missing paths. Exact original source `caf14a85750a1d6624d8ff4d0289ad19a6968577` with 930 actual current tree rows and 54 original immutable Git alias rows. Manifest SHA256 `cc0aaa18f0e9db254f141a4080443dc7fa5002b2ecffae121a724bc14fddf7bc`; budget SHA `bc0f7ba5dbede28623b1e12b481e2ad3c6cb5a34f1cc1b4a9b12c6edbda512c9`; marker SHA `019c508d7c94f04535bea76a15945f1b88b20899700b0c12c45a89986e799b51`. Actual independent launcher read-only full-stage verification also passed: all 930 reviewed Git tree rows, 54 actual original alias Git rows, every staged file SHA, exact 986-file manifest+marker inventory, and exact 500k balance. Historical stage explicitly rejected for unattended proof. The older ordinary launcher remains unchanged for its original baseline.
 
 For the next native build, use **`--station-full-stage --station-autoproof --station-qa --generation-v2 --budget500k --wait`**, new measured compiled rev/SHA and `E:\lunar-cleaner-playtests\E339-core-takeover-20261230\assets-hd-caf14a85-fleet-500k`; no stage mutation by the launcher. Each size requires a fresh independent private run directory. The old 821-row manifest is historical failed proof only, not compatible with this new explicit full-stage path.
+
+
+### Explicit native-only Winterwald artwork stage (not a release package)
+
+The later loading-screen asset in `faa08e4ebec1e8f72ac514c46f0a8de91ffae564` is the actual revised original self-contained `assets/ui/winterwald.glb` (4,977,952 B; Git blob `b5304e4cbd055ae51a692171eff5e49163b06a84`, SHA256 `e1ab9ff7affd13980a50860f1992be548d7cd258df79ffa78721f55dc8855c57`). Its earlier 1.8-MB version and old 984-row stage are not this artwork. Do not copy it into/mutate the historical canonical stage or claim the existing release verifier approved the extra row. The separately constructed native-only extension has a verified original 984-row base manifest at the same `faa08e4e` source (`1cbff060144c71e3000fc0b2c388432e7ae859de6714e585cf9c4b521f115874`) plus **one** original GLB row; its exact `native_qa_extension` profile is `local-native-winterwald-qa-only/1`, `canonical_base_rows:984`, `canonical_release_approved:false`, `added_original_source:assets/ui/winterwald.glb`. The original canonical packager is unchanged and intentionally does not certify the QA-only extension.
+
+| Exact verified native-only stage input | Bytes | SHA256 | Native FNV64 |
+|---|---:|---|---|
+| `forest/asset-manifest.json` | 376419 | `5f508dbaa7b67406a9edfcc25f50f3ce0a15930e51d7437d174b902cd2bcad41` | `566a34c8b03fcc6c` |
+| `balancing.toml` (isolated exact 500k) | 34510 | `bc0f7ba5dbede28623b1e12b481e2ad3c6cb5a34f1cc1b4a9b12c6edbda512c9` | `d1b0388ad420e41d` |
+| `.fleet-500k-preflight.json` | 349 | `40fc0f2b504fa157016c646239e28ecd7b9a8a060023b32e215f55e27a7f270a` | `71a41e2dd9fde5c6` |
+| `ui/winterwald.glb` | 4977952 | `e1ab9ff7affd13980a50860f1992be548d7cd258df79ffa78721f55dc8855c57` | `fa3f3d9c5a0215a1` |
+
+Actual read-only verification against the exact stage and Git tree passed 985/985 original rows (931 current, 54 actual immutable source aliases), every payload SHA, 987 exact staged files including manifest and budget marker, exact single starting-balance substitution and no extra source/runtime bytes. Evidence: agent5 `fleet-art-qa-proof-faa08e4e`; independent launcher functions rechecked actual stage in 2.347 seconds. The same stage was rejected under the historical `--station-full-stage` selector. 22/22 launcher unit tests passed (including 4 focused new QA-art tests: wrong modes, inherited flags, drift/missing/extra files, exact provenance and immutable Git row). These are asset/launcher checks, not a native render result.
+
+Use **`--station-art-stage` instead of `--station-full-stage`**, mandatory explicit `--station-autoproof --station-qa --generation-v2 --budget500k --wait`, no `--prepare-budget` or `--detach`. Launcher requires actual reviewed source descendant of `faa08e4e` and the real newly compiled EXE SHA as before, verifies exact source driver flag and measured FNV markers, sends only explicit `FOREST_STATION_NATIVE_ART_STAGE=1`, rechecks closed payload and actual executable immediately before spawn, records stage provenance `station_art_stage:true, canonical_release_approved:false`. Native startup independently binds the exact measured separate manifest, balance, marker and original artwork bytes. Missing, altered, extra or incorrectly selected files are failures; no implicit selection of this new stage. V1 and historical 984 canonical QA route keep their old pins.
+
+```powershell
+$repo = 'C:\dev\lunar-cleaner'
+$base = 'E:\lunar-cleaner-playtests\E339-core-takeover-20261230'
+$assets = Join-Path $base 'assets-hd-faa08e4e-art-qa-fleet-500k'
+$launch = 'E:\lc-world-fleet-product-20261231\tools\world_design\fleet\launch.py'
+# Root supplies actual integrated reviewed new build and measured SHA256:
+$exe = '<new actual EXE>'
+$rev = '<exact reviewed integrated commit>'
+$hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+$run = Join-Path (Join-Path $env:USERPROFILE '.eisplanet-waldleben') ('fleet-art-qa-medium-' + (Get-Date -Format yyyyMMdd-HHmmssfff))
+python -B $launch --repo $repo --exe $exe --assets $assets --run-dir $run --size medium --budget500k --generation-v2 --station-qa --station-autoproof --station-art-stage --v2-build-rev $rev --v2-exe-sha256 $hash --wait
+# After actual preflight passes only, use same command with --launch.
+```
+
+This stage admits only the native QA fresh-Solo autoproof; normal product package, paid/save/Fleet proof, actual visible artwork, true GPU spawn-scene readiness and performance remain separate gates. The actual new loading proof observes the E341 painted cover camera, exact epoch/current renderer-submitted cover receipt, first *partial* reveal and full dismissal, then 3 current owner/scene frames. Missing render-ready local assets, changed epoch, missing world camera or any late ready regression fail immediately. A source/test pass does not certify visible pixels or true native play; use actual native logs/screenshots on the measured integrated build.
