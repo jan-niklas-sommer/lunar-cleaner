@@ -2510,8 +2510,8 @@
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "E353 opt-in Chrome Trace CPU analysis and reproducible tooling preparation only; no build/GPU while user/World agents active",
-      "updated": "2026-12-31T18:57:13+00:00"
+      "note": "95a220d2 Trace analyser 20/20 tools; implement opt-in real frame/pulse correlation marker API for E353, no trace build yet",
+      "updated": "2026-12-31T19:05:11+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2622,15 +2622,15 @@
     },
     {
       "task": "WORLD-LARGE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/world_design/planet_large.toml",
         "docs/world-design/large.md",
         "tools/world_design/large/"
       ],
-      "note": "Rerun all 150 actual V2 sites after candidate gate fix 773eb547, compare full 750 routes, report actual remaining gaps",
-      "updated": "2026-12-31T18:59:03+00:00"
+      "note": "c92fea24 actual full same sphere retest f5c9e4b0: 750/750 dense physical routes vs736, 14 fixed, all IDs same, 150 villages, 3/3 atlas, native gates open",
+      "updated": "2026-12-31T19:05:09+00:00"
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
@@ -2725,14 +2725,37 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Correct verified launcher private user-home slot check, persistent run and actual Small Homebase crash documentation; actual V2/physical plan diagnostic active separately",
-      "updated": "2026-12-31T19:00:37+00:00"
+      "note": "Actual private path launcher corrected, 9/9 Python, native Exit101 actual physical Homebase; preparing world bootstrap compatibility on separate scope",
+      "updated": "2026-12-31T19:05:12+00:00"
+    },
+    {
+      "task": "WORLD-V2-INVITE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_size_invite.rs",
+        "docs/world-design/v2-invite.md"
+      ],
+      "note": "Exact explicit V2 profile hint decode and matching frozen V1 preservation, actual private token not exposed, no V2 network activation yet",
+      "updated": "2026-12-31T19:05:14+00:00"
+    },
+    {
+      "task": "WORLD-V2-BOOTSTRAP-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/world-design/v2-bootstrap.md"
+      ],
+      "note": "Explicit new V2 standalone actual Homebase/yard and selected/fresh slot bootstrap, no default enable/old save migration; coordinate root central entry and exact physical proof",
+      "updated": "2026-12-31T19:05:16+00:00"
     }
   ],
   "acks": [
@@ -2954,5 +2977,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:00:40+00:00"
+  "reported_at": "2026-12-31T19:05:17+00:00"
 }
