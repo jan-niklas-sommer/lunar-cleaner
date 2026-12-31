@@ -185,3 +185,16 @@ python -B $launch --repo $repo --exe $exe --assets $assets --run-dir $run --size
 In this final-art QA-only native proof, optionally capture at most two actual Bevy primary-window GPU screenshots while the genuinely submitted E341 cover is still opaque and the actual original Winterwald mesh/miniature camera is loaded and active. Two consecutive opaque art-ready observations precede first capture; second only while still opaque with confirmed local spawn-assets readiness. Screenshots are `loading-final-01.png`, `loading-final-02.png` only within the new private run directory, no overwrite, no capture delay or altered release gate. `ART_CAPTURE_REQUEST` is not a screenshot result; only actual PNG and `ART_CAPTURE_COMPLETE` bytes/dimensions support the subsequent human visual review. Missing/late captures remain optional diagnostics and do not manufacture a pass or prolong native reveal. No capture is requested in historical art/canonical/V1 launch. Native startup validation still checks actual receipt, cover fade and current rendered local scene; paid/save/gameplay not claimed.
 
 25/25 Launcher and 8/8 exact isolated Rust decision regressions passed; no native GPU launch in this stage preparation.
+
+
+#### Interactive final artwork preview (not the unattended proof)
+
+For the requested actual playable preview of the same reviewed final build/asset stage, choose `--station-final-art-preview --generation-v2 --station-qa --budget500k --detach`, new private run directory, and `--launch` only after successful preflight. It is mutually exclusive with all other stage selectors and `--station-autoproof`. The same exact final stage, all 985 original payload bytes, source Git pins, closed inventory, private V2 slot and measured executable SHA are checked, including the build's actual final native proof-driver pins, but the child receives the standard local V2 QA flags **without** `FOREST_STATION_NATIVE_AUTOPROOF` or artwork proof-stage flags. Thus no automated StartSolo, screenshot request, AppExit or save: the real normal Fieldbook opens for Lasse, who can select the fresh Solo world and play normally. This is a private 500k test profile, not a release build acceptance.
+
+```powershell
+# Same $repo, $assets, $launch, $exe, $rev, $hash as the final stage above.
+$run = Join-Path (Join-Path $env:USERPROFILE '.eisplanet-waldleben') ('final-art-preview-medium-' + (Get-Date -Format yyyyMMdd-HHmmssfff))
+python -B $launch --repo $repo --exe $exe --assets $assets --run-dir $run --size medium --budget500k --generation-v2 --station-qa --station-final-art-preview --v2-build-rev $rev --v2-exe-sha256 $hash --detach --launch
+```
+
+Real receipt declares `station_final_art_preview:true`, `station_autoproof:false`, `canonical_release_approved:false`, `native_gameplay_proof:false`, `window_ready_verified:false`, PID/logs but no invented exit or ready claim. The actual user may save into only this newly isolated private slot. Never reuse proof runs or existing saved rounds. 28/28 launcher tests passed, including three new preview regressions for no auto-exit flags, wrong-mode/role/flags, drift, false release claim and detached no-exit receipt. This Python-only selector can accompany the same already reviewed native EXE; no native source changes or rebuild needed.
