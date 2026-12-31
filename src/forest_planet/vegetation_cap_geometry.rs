@@ -6,7 +6,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, HashMap}};
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
 use object_frost_marks::coat_radius;
@@ -131,9 +131,10 @@ pub(crate) fn choose_faces(
     at: &GlobalTransform,
     style: SnowStyle,
 ) -> Vec<Face> {
-    let mut exposed: Vec<(f32, Face)> = shared
+    let mut exposed: Vec<(f32, usize, Face)> = shared
         .iter()
-        .filter_map(|(f, below)| {
+        .enumerate()
+        .filter_map(|(index, (f, below))| {
             let d = drift(at.transform_point(f.centre()));
             if d < -0.48 {
                 return None;
@@ -144,12 +145,19 @@ pub(crate) fn choose_faces(
             // an arbitrary min-size threshold.
             let score =
                 d * 0.52 + f.normal.y * 0.48 + (f.area.sqrt().min(0.5)) * 0.16 - below * 0.42;
-            Some((score, f))
+            Some((score, index, f))
         })
         .collect();
-    exposed.sort_by(|a, b| b.0.total_cmp(&a.0));
-    exposed.truncate(style.cap);
-    exposed.into_iter().map(|(_, f)| f).collect()
+    // Same deterministic stable score ordering (source index breaks ties), but
+    // only sort the selected top K instead of every exposed source face.
+    let order = |a: &(f32, usize, Face), b: &(f32, usize, Face)|
+        b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+    if exposed.len() > style.cap {
+        exposed.select_nth_unstable_by(style.cap, order);
+        exposed.truncate(style.cap);
+    }
+    exposed.sort_unstable_by(order);
+    exposed.into_iter().map(|(_, _, f)| f).collect()
 }
 
 pub(crate) fn extract(mesh: &Mesh, transform: &Affine3A, style: SnowStyle, result: &mut Vec<Face>) {
@@ -214,6 +222,7 @@ pub(crate) struct Anchor {
     pub(crate) target: f32,
 }
 impl Anchor {
+    pub(crate) fn covering(self) -> bool { self.shown > 0.0001 }
     pub(crate) fn position(self) -> [f32; 3] {
         (self.base + self.direction * (self.depth * self.shown)).to_array()
     }
@@ -222,7 +231,7 @@ impl Anchor {
             self.color[0],
             self.color[1],
             self.color[2],
-            if self.shown > 0.0001 { 1. } else { 0. },
+            if self.covering() { 1. } else { 0. },
         ]
     }
 }
@@ -429,7 +438,57 @@ fn midpoint(l: Anchor, r: Anchor) -> Anchor {
     }
 }
 
+// Only the visual transition needs smaller triangles. If a single confirmed
+// mark contains all three support vertices in its zero-coverage core, convexity
+// proves every interpolated base sample is also zero. The same test applies to
+// the full-depth surface. Keep a conservative floating-point margin at 0.65.
+// This is an optimization of presentation geometry, not a coverage mutation.
+fn refinement_edge(anchors: &[Anchor], ids: [u32; 3], marks: &[(Vec3, f32)]) -> Option<usize> {
+    let vertices = ids.map(|i| anchors[i as usize]);
+    let [a, b, c] = vertices.map(|v| v.base);
+    let lo = a.min(b).min(c);
+    let hi = a.max(b).max(c);
+    let edge = [a.distance_squared(b), b.distance_squared(c), c.distance_squared(a)];
+    let k = if edge[0] >= edge[1] && edge[0] >= edge[2] { 0 }
+        else if edge[1] >= edge[2] { 1 } else { 2 };
+    let mut needed = false;
+    for &(p, r) in marks {
+        let radius = coat_radius(r);
+        if radius.min_element() <= 0. || !radius.is_finite() || !p.is_finite() { continue; }
+        let core = 0.6499f32 * 0.6499f32;
+        let contains = |q: Vec3| ((q - p) / radius).length_squared() <= core;
+        if vertices.iter().all(|v| contains(v.base))
+            || vertices.iter().all(|v| contains(v.base + v.direction * v.depth)) {
+            return None;
+        }
+        let step = (r * 0.46).min(0.20);
+        needed |= edge[k] > step * step
+            && ((p - p.clamp(lo, hi)) / (radius + Vec3::splat(0.075))).length_squared() < 1.;
+    }
+    needed.then_some(k)
+}
+
 impl Surface {
+    pub(crate) fn visible_indices(&self) -> Cow<'_, [u32]> {
+        // Every vertex uses binary alpha and the material/picker use the same
+        // positive mask threshold. A completely masked triangle contributes
+        // no pixel or contact. Keep all mixed triangles and their exact chart.
+        // CPU surface topology/anchors remain intact for confirmed restore.
+        let covering = |tri: &[u32]| tri.iter().any(|&i| self.anchors[i as usize].covering());
+        let Some(first_hidden) = self.indices.chunks_exact(3).position(|tri| !covering(tri)) else {
+            return Cow::Borrowed(&self.indices);
+        };
+        let before = first_hidden * 3;
+        let mut visible = self.indices[..before].to_vec();
+        for tri in self.indices[before + 3..].chunks_exact(3) {
+            if covering(tri) { visible.extend_from_slice(tri); }
+        }
+        // A completely clear object is already hidden at entity level. Keep
+        // a valid non-empty GPU mesh buffer for a later same-entity refresh.
+        if visible.is_empty() { return Cow::Borrowed(&self.indices); }
+        Cow::Owned(visible)
+    }
+
     // Refine only where a real hit crosses a coarse cap. The centre of a
     // large triangle can thaw even if none of its original corners did.
     // Midpoints retain the same leaf support and interpolated extrusion.
@@ -443,6 +502,13 @@ impl Surface {
         let start = self.anchors.len();
         if marks.is_empty() || allowance == 0 {
             return (0, !marks.is_empty());
+        }
+        // A settled mark, or one entirely inside the already-dry core, does
+        // not need a new topology table or a full index-buffer rewrite.
+        if !self.indices.chunks_exact(3).any(|t| {
+            refinement_edge(&self.anchors, [t[0], t[1], t[2]], marks).is_some()
+        }) {
+            return (0, false);
         }
         // Each split is a topology transaction: its entire edge fan (including
         // duplicated rim vertices) is replaced together, or not at all. The
@@ -462,18 +528,7 @@ impl Surface {
             let active = triangles[cursor];
             cursor += 1;
             let Some(ids) = active else { continue };
-            let [a, b, c] = ids.map(|i| self.anchors[i as usize].base);
-            let lo = a.min(b).min(c);
-            let hi = a.max(b).max(c);
-            let edge = [a.distance_squared(b), b.distance_squared(c), c.distance_squared(a)];
-            let k = if edge[0] >= edge[1] && edge[0] >= edge[2] { 0 }
-                else if edge[1] >= edge[2] { 1 } else { 2 };
-            let needed = marks.iter().any(|&(p, r)| {
-                let step = (r * 0.46).min(0.20);
-                edge[k] > step * step
-                    && ((p - p.clamp(lo, hi)) / (coat_radius(r) + Vec3::splat(0.075))).length_squared() < 1.
-            });
-            if !needed { continue; }
+            let Some(k) = refinement_edge(&self.anchors, ids, marks) else { continue };
             let remaining = allowance - (self.anchors.len() - start);
             if remaining == 0 { pending = true; break; }
             let key = shared_edge(ids, k, &logical);
@@ -561,6 +616,25 @@ pub(crate) fn mesh_from_anchors(anchors: &[Anchor], indices: &[u32]) -> Mesh {
     .with_inserted_indices(Indices::U32(indices.to_vec()))
 }
 
+/// Replace only the two animated streams. The immutable UV, tangent, normal
+/// and triangle buffers are not reallocated unless actual topology changes.
+/// Mesh asset extraction may still upload its buffer; this is a CPU allocation
+/// reduction, not a claim of partial GPU upload. Validate both layouts before
+/// touching either stream, allowing a full rebuild on malformed/missing mesh.
+pub(crate) fn update_animated_mesh(mesh: &mut Mesh, anchors: &[Anchor]) -> bool {
+    if !matches!(mesh.attribute(Mesh::ATTRIBUTE_POSITION), Some(VertexAttributeValues::Float32x3(v)) if v.len() == anchors.len())
+        || !matches!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(VertexAttributeValues::Float32x4(v)) if v.len() == anchors.len()) {
+        return false;
+    }
+    if let Some(VertexAttributeValues::Float32x3(v)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for (p, a) in v.iter_mut().zip(anchors) { *p = a.position(); }
+    }
+    if let Some(VertexAttributeValues::Float32x4(v)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        for (p, a) in v.iter_mut().zip(anchors) { *p = a.rgba(); }
+    }
+    true
+}
+
 #[cfg(test)]
 mod refinement_tests {
     use super::*;
@@ -625,6 +699,90 @@ mod refinement_tests {
         let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {panic!("cap color");};
         assert_eq!(actual_uv, &uv);assert_eq!(actual_tangents, &tangents);
         assert!(colors.iter().all(|c| c[3] == 0.));
+    }
+
+    #[test]
+    fn partial_face_ranking_keeps_the_exact_original_sorted_prefix() {
+        let source: Vec<_> = (0..64).map(|i| {
+            let p = Vec3::new(i as f32 * 0.13, 0.4, 0.15);
+            let f = Face::new([p, p + Vec3::Z * 0.2, p + Vec3::X * 0.2]).unwrap();
+            (f, (i % 5) as f32 * 0.01)
+        }).collect();
+        let at = GlobalTransform::from(Transform::from_scale(Vec3::splat(1.05)));
+        let mut st = style("pine_a", true, 0);
+        let mut original: Vec<_> = source.iter().filter_map(|(f, below)| {
+            let d = drift(at.transform_point(f.centre()));
+            if d < -0.48 { return None; }
+            let f = Face::new(f.p.map(|p| at.transform_point(p)))?;
+            let score = d * 0.52 + f.normal.y * 0.48 + f.area.sqrt().min(0.5) * 0.16 - below * 0.42;
+            Some((score, f))
+        }).collect();
+        original.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for count in [0, 1, 7, 35, 100] {
+            st.cap = count;
+            let expected: Vec<_> = original.iter().take(count).map(|(_, f)| f.p).collect();
+            let actual: Vec<_> = choose_faces(&source, &at, st).iter().map(|f| f.p).collect();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn completely_dry_interior_does_not_create_transition_geometry() {
+        let face = Face::new([Vec3::ZERO, Vec3::Z * 0.4, Vec3::X * 0.4]).unwrap();
+        let mut cap = surface(&[face], 0.06, |_, _| 1.);
+        // This would meet the previous longest-edge criterion (0.32 > 0.04)
+        // despite every original base vertex lying in the confirmed dry core.
+        let marks = [(Vec3::new(0.15, 0., 0.15), 0.7)];
+        let before = cap.indices.clone();
+        let count = cap.anchors.len();
+        assert_eq!(cap.refine_progress(&marks, 4096), (0, false));
+        assert_eq!(cap.anchors.len(), count);
+        assert_eq!(cap.indices, before);
+        // A distinct mark whose transition crosses the cap still needs detail.
+        let mut boundary = surface(&[face], 0.06, |_, _| 1.);
+        assert!(boundary.refine_progress(&[(Vec3::new(0.15, 0., 0.15), 0.10)], 4096).0 > 0);
+    }
+
+    #[test]
+    fn mask_culling_omits_only_fully_clear_faces_and_is_reversible() {
+        let face = Face::new([Vec3::ZERO, Vec3::Z, Vec3::X]).unwrap();
+        let mut cap = surface(&[face], 0.06, |_, _| 1.);
+        assert_eq!(cap.visible_indices().as_ref(), cap.indices.as_slice());
+        // Clear all except an anchor: any face with the still-frosty point
+        // contributes visible masked fragments, so keep its original indices.
+        for a in &mut cap.anchors { a.shown = 0.; }
+        cap.anchors[0].shown = 0.5;
+        let visible = cap.visible_indices();
+        assert!(!visible.is_empty());
+        assert!(visible.len() < cap.indices.len());
+        assert_eq!(visible.len(), cap.indices.chunks_exact(3).filter(|t| t.contains(&0)).count() * 3);
+        assert!(visible.chunks_exact(3).all(|t| t.contains(&0)));
+        drop(visible);
+        for a in &mut cap.anchors { a.shown = 1.; }
+        assert_eq!(cap.visible_indices().as_ref(), cap.indices.as_slice());
+    }
+
+    #[test]
+    fn updating_animated_streams_matches_full_rebuild_without_reallocation() {
+        let face = Face::new([Vec3::ZERO, Vec3::Z, Vec3::X]).unwrap();
+        let mut cap = surface(&[face], 0.06, |_, _| 1.);
+        let mut mesh = mesh_from_anchors(&cap.anchors, &cap.indices);
+        let position_ptr = match mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap() {
+            VertexAttributeValues::Float32x3(v) => v.as_ptr(), _ => unreachable!(),
+        };
+        for (i, a) in cap.anchors.iter_mut().enumerate() {
+            a.shown = if i % 2 == 0 { 0. } else { 0.5 };
+        }
+        assert!(update_animated_mesh(&mut mesh, &cap.anchors));
+        let rebuilt = mesh_from_anchors(&cap.anchors, &cap.indices);
+        for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL, Mesh::ATTRIBUTE_UV_0,
+            Mesh::ATTRIBUTE_TANGENT, Mesh::ATTRIBUTE_COLOR] {
+            assert_eq!(mesh.attribute(attribute), rebuilt.attribute(attribute));
+        }
+        assert_eq!(mesh.indices(), rebuilt.indices());
+        let VertexAttributeValues::Float32x3(positions) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap() else { unreachable!() };
+        assert_eq!(positions.as_ptr(), position_ptr);
+        assert!(!update_animated_mesh(&mut mesh, &[]));
     }
 
     #[test]
