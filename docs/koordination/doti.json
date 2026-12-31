@@ -2399,20 +2399,6 @@
       "updated": "2026-12-31T15:01:37+00:00"
     },
     {
-      "task": "E349-SHOP-UX",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/shop_pages.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "assets/ui/alw/shop/",
-        "docs/abnahme/E349-doti.md",
-        "tickets/E349.md"
-      ],
-      "note": "Shop UX and cards, shared mod.rs edits coordinated by menu owner. No economy fork.",
-      "updated": "2026-12-31T15:01:39+00:00"
-    },
-    {
       "task": "E350-MAP-SETTINGS",
       "slot": 6,
       "state": "working",
@@ -2444,6 +2430,21 @@
       ],
       "note": "Shared pure brand state and root-owned exact new runtime asset/notice staging closure, no changes to historical source pins.",
       "updated": "2026-12-31T15:03:33+00:00"
+    },
+    {
+      "task": "E349-SHOP-UX",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/shop_pages.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "assets/ui/alw/shop/",
+        "docs/abnahme/E349-doti.md",
+        "tickets/E349.md",
+        "examples/support/forest_session_industry_runtime.rs"
+      ],
+      "note": "Shop UX and explicit current offer binding; existing industry read projection formatting only, no ledger or authority change.",
+      "updated": "2026-12-31T15:05:11+00:00"
     }
   ],
   "acks": [
@@ -2522,5 +2523,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:03:34+00:00"
+  "reported_at": "2026-12-31T15:05:11+00:00"
 }
