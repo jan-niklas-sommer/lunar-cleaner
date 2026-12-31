@@ -6,6 +6,7 @@ use bevy::camera::{ClearColorConfig,visibility::RenderLayers};
 use std::time::{Duration,Instant};
 
 const FLAG:&str="FOREST_STATION_NATIVE_AUTOPROOF";
+const ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_ART_STAGE";
 const SLOT_NAME:&str="fleet-v2.forest-globe-paged-extended-solo-checkpoint";
 const READY_TIMEOUT:Duration=Duration::from_secs(120);
 const TOTAL_TIMEOUT:Duration=Duration::from_secs(420);
@@ -113,9 +114,23 @@ pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Res
     // historical 821-row run. Never admit that incomplete stage for proof.
     // Launcher verifies all SHA256s; existing native banks/activation still
     // run the actual underlying source and physical admission gates.
-    stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
+    // The later native-only faa08e4e artwork extension is separately
+    // verified, never a release package or a fallback for either profile.
+    // It adds exactly the original self-contained loading Winterwald mesh.
+    let art_stage=match std::env::var(ART_STAGE_FLAG){
+        Ok(value) if value=="1"=>true,
+        Err(std::env::VarError::NotPresent)=>false,
+        _=>return Err("invalid explicit native Station artwork stage selection".into()),
+    };
+    if art_stage{
+        stage_file(root,"forest/asset-manifest.json",376419,0x566a34c8b03fcc6c)?;
+        stage_file(root,".fleet-500k-preflight.json",349,0x71a41e2dd9fde5c6)?;
+        stage_file(root,"ui/winterwald.glb",4977952,0xfa3f3d9c5a0215a1)?;
+    }else{
+        stage_file(root,"forest/asset-manifest.json",375949,0x94c85a5734d60a6b)?;
+        stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
+    }
     stage_file(root,"balancing.toml",34510,0xd1b0388ad420e41d)?;
-    stage_file(root,".fleet-500k-preflight.json",349,0xb4a47bb34f60805c)?;
     let economy=ForestEconomy::load_for_extended(root,true)?;
     if economy.sandbox()||economy.persistence_terms().0.to_bits()!=500_000f64.to_bits(){
         return Err("native startup proof requires actual non-Sandbox 500k frozen test economy".into());}
