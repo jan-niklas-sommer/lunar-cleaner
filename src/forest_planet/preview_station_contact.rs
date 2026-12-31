@@ -6,6 +6,10 @@ use super::{BuildingFrame,NormalHomebasePlan,OriginalShelterCandidate,OriginalSh
 use super::vehicle_contact::wedge_box;
 use bevy::math::DVec3;
 use std::collections::{BTreeMap,BTreeSet};
+#[path="world_design/station_foundations.rs"]
+mod station_foundations;
+pub(crate) use station_foundations::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp};
+
 
 const FLOOR_TOL:f64=0.055;
 const SOLID_TOL:f64=0.015;
@@ -42,7 +46,7 @@ impl StationContactSolid{
         }
         Ok(Self{name:name.to_string(),min,max,bottom,top})
     }
-    fn on_floor(&self)->bool{matches!(self.name.as_str(),"COL_Deck"|"COL_Ramp")}
+    fn on_floor(&self)->bool{matches!(self.name.as_str(),"COL_Deck"|"COL_Ramp"|"COL_Foundation_Deck")||self.name.starts_with("COL_Foundation_Ramp_")}
     fn at(&self,z:f64,ends:[f64;2])->f64{
         let t=((z-self.min.z)/(self.max.z-self.min.z)).clamp(0.,1.);
         ends[0]+(ends[1]-ends[0])*t
@@ -151,6 +155,7 @@ impl StationNeutralPart{
 pub(crate) struct StationPhysicalGeometry{
     wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>,
     neutral:Vec<StationNeutralPart>,neutral_contacts:Vec<StationContactSolid>,
+    foundation:Option<StationFoundationPlan>,
 }
 impl StationPhysicalGeometry{
     pub(crate) fn from_verified_original(wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>,
@@ -180,8 +185,22 @@ impl StationPhysicalGeometry{
         neutral.sort_by(|a,b|a.joint.cmp(&b.joint).then_with(||a.min.x.total_cmp(&b.min.x)).then_with(||a.min.y.total_cmp(&b.min.y))
             .then_with(||a.min.z.total_cmp(&b.min.z)).then_with(||a.max.x.total_cmp(&b.max.x)).then_with(||a.max.y.total_cmp(&b.max.y)).then_with(||a.max.z.total_cmp(&b.max.z)));
         let neutral_contacts=neutral.iter().map(StationNeutralPart::contact).collect();
-        Ok(Self{wing,path,fnv64,solids,neutral,neutral_contacts})
+        Ok(Self{wing,path,fnv64,solids,neutral,neutral_contacts,foundation:None})
     }
+    /// Compute from the exact selected V2 terrain plus original verified
+    /// reference. No active support or source modification yet.
+    pub(crate) fn prepare_adaptive_foundation(&self,terrain:&crate::terrain::ForestTerrain,plan:&NormalHomebasePlan,r:&FoundationReference)->Result<StationFoundationPlan,String>{
+        station_foundations::prepare(terrain,plan,self,r)
+    }
+    /// Called only after actual native renderer binds matching original root,
+    /// generated visual solids, adjusted markers and canonical profile proof.
+    pub(crate) fn with_adaptive_foundation(mut self,plan:&NormalHomebasePlan,foundation:StationFoundationPlan)->Result<Self,String>{
+        if self.foundation.is_some()||!foundation.matches(plan,&self){return Err("foreign adaptive station foundation".into());}
+        self.foundation=Some(foundation);Ok(self)
+    }
+    pub(crate) fn adaptive_foundation(&self)->Option<&StationFoundationPlan>{self.foundation.as_ref()}
+    fn effective_solids(&self)->&[StationContactSolid]{self.foundation.as_ref().map_or(&self.solids,|p|&p.physical_solids)}
+    fn effective_neutral(&self)->&[StationContactSolid]{self.foundation.as_ref().map_or(&self.neutral_contacts,|p|&p.neutral_contacts)}
     pub(crate) fn wing(&self)->NormalStationWing{self.wing}
     pub(crate) fn source(&self)->(&'static str,u64){(self.path,self.fnv64)}
     pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.path==self.wing.original_path(plan)}
@@ -194,7 +213,7 @@ impl StationPhysicalGeometry{
     pub(crate) fn floor_below(&self,frame:BuildingFrame,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
         if !dir.is_normalized()||!foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
         let cap=foot_radius+max_step_m.min(MAX_STATION_STEP_M);
-        self.solids.iter().filter_map(|s|s.floor_below(frame,dir,cap)).max_by(f64::total_cmp)
+        self.effective_solids().iter().filter_map(|s|s.floor_below(frame,dir,cap)).max_by(f64::total_cmp)
     }
     pub(crate) fn blocks_sweep(&self,frame:BuildingFrame,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{
         if !from.is_finite()||!to.is_finite()||!radius.is_finite()||radius<0.||!height.is_finite()||height<=0.
@@ -214,7 +233,7 @@ impl StationPhysicalGeometry{
         if (a.x.min(b.x)>MAX_MODEL_M+radius||a.x.max(b.x)< -MAX_MODEL_M-radius)
             ||(a.z.min(b.z)>MAX_MODEL_M+radius||a.z.max(b.z)< -MAX_MODEL_M-radius)
             ||a.y.min(b.y)>MAX_MODEL_M||a.y.max(b.y)+height< -MAX_MODEL_M{return false;}
-        self.solids.iter().chain(&self.neutral_contacts).any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
+        self.effective_solids().iter().chain(self.effective_neutral()).any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
     }
     /// Exact convex OBB read against only the verified original static COLs
     /// and neutral actual per-primitive contacts. Keep all existing foot and
@@ -224,7 +243,7 @@ impl StationPhysicalGeometry{
         use VehicleContactStatus as S;
         let Some(local)=query.model(frame)else{return VehicleContactRead::new(S::Invalid);};
         let mut out=VehicleContactRead::new(S::Clear);
-        for solid in self.solids.iter().chain(&self.neutral_contacts){
+        for solid in self.effective_solids().iter().chain(self.effective_neutral()){
             out.add(wedge_box(local,solid.min,solid.max,solid.bottom,solid.top,remaining.saturating_sub(out.interval_tests)));
             if out.status!=S::Clear{break;}
         }
@@ -235,7 +254,7 @@ impl StationPhysicalGeometry{
     /// authored neutral state; a covered point can be partial protection only.
     fn original_weather_roof_band(&self,frame:BuildingFrame,eye:DVec3)->Option<(f64,f64)>{
         let p=frame.to_local(eye);if !p.is_finite(){return None;}
-        let roof=self.solids.iter().find(|s|s.name=="COL_Roof")?;
+        let roof=self.effective_solids().iter().find(|s|s.name=="COL_Roof")?;
         // Conservative inner roof core excludes side overhangs/open edges.
         const INSET:f64=0.65;
         if p.x<=roof.min.x+INSET||p.x>=roof.max.x-INSET
@@ -244,7 +263,7 @@ impl StationPhysicalGeometry{
         if !bottom.is_finite()||!top.is_finite()||bottom>=top||p.y>=bottom-0.25{return None;}
         match self.wing{
             NormalStationWing::Workshop=>{
-                let deck=self.solids.iter().find(|s|s.name=="COL_Deck")?;
+                let deck=self.effective_solids().iter().find(|s|s.name=="COL_Deck")?;
                 // The actual deck is the only admitted workshop floor here;
                 // ramp, underneath the deck and elevated outside are excluded.
                 if p.x<=deck.min.x+INSET||p.x>=deck.max.x-INSET
@@ -257,7 +276,7 @@ impl StationPhysicalGeometry{
                 // actual measured post bases as a conservative lower locality
                 // bound. Native later requires real ground/driver pose; this
                 // never installs a floor or claims a sealed hangar.
-                let base=self.solids.iter().filter(|s|s.name.starts_with("COL_Post_")).flat_map(|s|s.bottom)
+                let base=self.effective_solids().iter().filter(|s|s.name.starts_with("COL_Post_")).flat_map(|s|s.bottom)
                     .reduce(f64::max)?;
                 if !base.is_finite()||p.y<=base+0.15{return None;}
             }
@@ -265,21 +284,23 @@ impl StationPhysicalGeometry{
         Some((bottom-0.15,top+0.65))
     }
     pub(crate) fn near_roof(&self,frame:BuildingFrame,eye:DVec3)->bool{
-        let p=frame.to_local(eye);self.solids.iter().filter(|s|s.name=="COL_Roof").any(|s|
+        let p=frame.to_local(eye);self.effective_solids().iter().filter(|s|s.name=="COL_Roof").any(|s|
             p.x>=s.min.x&&p.x<=s.max.x&&p.z>=s.min.z&&p.z<=s.max.z&&p.y>=-1.&&p.y<=s.max.y+0.1)
     }
 }
 /// Installed geometry retains exact immutable selected placement; unlike
 /// a stage/price, this is a physical scene contact read only.
 #[derive(Clone,Debug,PartialEq)]
-pub(crate) struct BoundStationPhysicalSupport{plan:Vec<u8>,frame:BuildingFrame,geometry:StationPhysicalGeometry}
+pub(crate) struct BoundStationPhysicalSupport{plan:Vec<u8>,frame:BuildingFrame,geometry:StationPhysicalGeometry,foundation_witness:Option<Vec<u8>>}
 impl BoundStationPhysicalSupport{
     pub(crate) fn new(plan:&NormalHomebasePlan,geometry:StationPhysicalGeometry)->Result<Self,String>{
         if !geometry.matches_plan(plan){return Err("foreign original station side".into());}
-        Ok(Self{plan:plan.frozen_selection_bytes(),frame:plan.base().frame,geometry})
+        let foundation_witness=geometry.adaptive_foundation().map(StationFoundationPlan::witness_bytes);
+        Ok(Self{plan:plan.frozen_selection_bytes(),frame:plan.base().frame,geometry,foundation_witness})
     }
     pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.plan==plan.frozen_selection_bytes()&&self.frame==plan.base().frame&&self.geometry.matches_plan(plan)}
     pub(crate) fn matches_source(&self,path:&str,fnv64:u64)->bool{self.geometry.source()==(path,fnv64)}
+    pub(crate) fn matches_foundation_witness(&self,witness:Option<&[u8]>)->bool{self.foundation_witness.as_deref()==witness}
     pub(crate) fn floor_below(&self,dir:DVec3,foot:f64,step:f64)->Option<f64>{self.geometry.floor_below(self.frame,dir,foot,step)}
     pub(crate) fn blocks_sweep(&self,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{self.geometry.blocks_sweep(self.frame,from,to,radius,height,step)}
     pub(super) fn vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{self.geometry.vehicle_box(self.frame,query,remaining)}
