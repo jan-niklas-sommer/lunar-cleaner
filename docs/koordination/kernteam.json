@@ -2031,6 +2031,22 @@
       "text": "WORLD-FLEET-PRODUCT: real normal Compact Solo vehicle access is hidden because simple Compact excludes Fleet; real Extended Compact route exists. Fleet HUD hides garage guide on normal Unified walking. Please release specifically src/forest_planet/fleet/hud.rs or deliver narrow discoverability fix and handoff. No edits to Doti scopes until release.",
       "commit": null,
       "at": "2026-12-31T18:31:51+00:00"
+    },
+    {
+      "id": "kernteam-ab2c5ef31a79",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native performance build 7613b688 exact same runtime tree on main c96924df. Opt2 build Exit0 468.47s SHA44AA75B221D7; 105s each A/B same binary: snow stage max 189.255→14.462ms, p95 151.118→2.388ms, app FPS 67.12→69.28 p95 18.897→17.076ms, 8→2 intervals >50ms. All 318 async results current (312 ready,6 deferred), 2 actual screenshots byte-identical. Both still have pending Chunk353 refinement and 1 habitat thawed, no false full E250. User now playing actual 500k isolated runtime. Three whole spherical world catalogues integrated. V2 layouts/decor/compat/atlas on feature branches; actual native gates remain.",
+      "commit": "c96924df",
+      "at": "2026-12-31T18:42:31+00:00"
+    },
+    {
+      "id": "kernteam-fe551afd944b",
+      "to": "doti",
+      "kind": "request",
+      "text": "WORLD-V2 needs existing renderer/single authority for new village details. Please hand back/narrow ROUND4-STREAM src/forest_planet/global_decor_runtime.rs and global_streaming_render.rs; E342-DOT-OBJECT-AREA global_object_frost.rs only after your complete handoff; E350-MAP-SETTINGS global_map_ui.rs for actual curated name display; E349-SHOP-UX fleet/hud.rs as already requested. No concurrent changes; we can work support/recipe meanwhile.",
+      "commit": null,
+      "at": "2026-12-31T18:42:34+00:00"
     }
   ],
   "claims": [
@@ -2566,33 +2582,33 @@
     },
     {
       "task": "WORLD-LARGE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/world_design/planet_large.toml",
         "docs/world-design/large.md",
         "tools/world_design/large/"
       ],
-      "note": "Curated actual large 6.25km-radius 120-village whole-globe recipe, wilder connected regions, bounded actual evidence",
-      "updated": "2026-12-31T18:26:57+00:00"
+      "note": "bfb65124 integrated Main c96924df, 120/120 true villages, 41/41 verified landmarks, 395.871km connected roads, native V2 open",
+      "updated": "2026-12-31T18:42:17+00:00"
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_placements.rs",
         "src/forest_planet/preview_building_data.rs",
         "src/forest_planet/world_design/village_layout.rs",
         "docs/world-design/village-layout.md"
       ],
-      "note": "Versioned generic organic physical village layouts; existing buildings, actual slope/entry/collision and stable identities preserved",
-      "updated": "2026-12-31T18:26:59+00:00"
+      "note": "95991fd9 pushed, 4/4 direct tests, 23 actual sites 4 homes+service+plaza, 161 verified anchors, V2 marker integration pending",
+      "updated": "2026-12-31T18:42:19+00:00"
     },
     {
       "task": "WORLD-VILLAGE-DECOR-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_cosmetics.rs",
         "src/forest_planet/preview_village_finish.rs",
@@ -2600,13 +2616,13 @@
         "src/forest_planet/world_design/village_decor.rs",
         "docs/world-design/village-decor.md"
       ],
-      "note": "Reusable organic village decor: existing well, square, fences, lamps, signs, woodpile, frost, actual stable scene roots; no fake placement",
-      "updated": "2026-12-31T18:27:01+00:00"
+      "note": "0a01e510 pushed, 78 authored GLBs audited, source parse, actual support/streaming/frost integration required",
+      "updated": "2026-12-31T18:42:22+00:00"
     },
     {
       "task": "WORLD-FLEET-PRODUCT-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_fleet.rs",
         "examples/support/forest_session_remote_fleet.rs",
@@ -2616,33 +2632,33 @@
         "src/forest_planet/fleet/authority.rs",
         "docs/world-design/fleet-integration.md"
       ],
-      "note": "Real productive normal Solo/Compact/Host fleet shop/garage/deploy/board/control, all 5 original vehicles; preserve economy, authority, saves/coop",
-      "updated": "2026-12-31T18:27:04+00:00"
+      "note": "647ce746 Main c96924df, 15/15 exact assets, 11/11 CPU tests, real full HD Robot-Power Generator Solo required; garage HUD Doti handback pending",
+      "updated": "2026-12-31T18:42:24+00:00"
     },
     {
       "task": "WORLD-ATLAS-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/world_design.rs",
         "src/forest_planet/global_map_adapter.rs",
         "docs/world-design/atlas-integration.md"
       ],
-      "note": "Versioned curated atlas load and actual verified selected-world metadata adapter; existing world authority unchanged, no map UI edits until handoff",
-      "updated": "2026-12-31T18:33:23+00:00"
+      "note": "5ea9e72e pushed, 8/8 actual CPU including existing map frame/frost unchanged; all named atlas attach+UI integration pending",
+      "updated": "2026-12-31T18:42:26+00:00"
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "Prepare explicit frozen V2 village provenance with exact legacy and selected V1 digest compatibility, no activation until full owner/stream support checks; deterministic fixture tests",
-      "updated": "2026-12-31T18:34:27+00:00"
+      "note": "aa20a642 pushed, explicit V2 and exact current V1 recipe, 12288 identical terrain samples, 2/2 focused checks; actual dispatch/restore gates open",
+      "updated": "2026-12-31T18:42:29+00:00"
     }
   ],
   "acks": [
@@ -2864,5 +2880,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:34:28+00:00"
+  "reported_at": "2026-12-31T18:42:35+00:00"
 }
