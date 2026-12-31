@@ -744,7 +744,7 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
                 return Err("unexpected mutable Fleet during combined Guest teardown".into());}
             world.remove_resource::<Fleet>();
         }else{
-            let (home,heading)=f.home_pose();
+            let (home,heading)=f.dormant_home_pose();
             let empty=Fleet::new_unified(f.profiles().clone(),home,heading,false)?;
             world.insert_resource(empty);
         }

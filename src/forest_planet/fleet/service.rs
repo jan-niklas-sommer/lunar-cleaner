@@ -68,6 +68,49 @@ const ENVELOPES:[Envelope;5]=[
     Envelope{half_x:2.64,front:3.94,rear:4.05,bottom:-0.39,top:4.41},
     Envelope{half_x:5.21,front:5.21,rear:5.21,bottom:0.,top:3.75},
 ];
+/// An exact access endpoint from a real selected V2 NormalHomebasePlan.
+/// No arbitrary service-position override and no new Station ownership.
+#[derive(Clone,Copy)]
+pub(super) struct SelectedStationAccess{
+    pub(super) historical:(DVec3,DVec3),pub(super) home:DVec3,pub(super) heading:DVec3,
+    road:crate::layout::RoadSegment,recipe:crate::terrain::SelectedPlanetRecipe,seed:u64,radius_bits:u64,
+}
+impl SelectedStationAccess{
+    pub(super) fn verified(terrain:&crate::terrain::ForestTerrain,layout:&crate::layout::ForestLayout,
+        plan:&crate::preview_world_support::NormalHomebasePlan,historical_home:DVec3,historical_heading:DVec3)->Result<Self,String>{
+        let recipe=terrain.selected_planet_recipe().filter(|r|r.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION)
+            .ok_or("relocated station access requires an actual curated V2 terrain recipe")?;
+        if !plan.matches_spawn(terrain,layout,historical_home)||layout.selected_planet_recipe()!=Some(recipe)
+            ||!historical_heading.is_normalized()||historical_home.dot(historical_heading).abs()>1e-6{
+            return Err("foreign curated station plan or frozen original spawn".into());
+        }
+        let point=*plan.access_ground().last().ok_or("verified curated station road access endpoint missing")?;
+        let home=point.try_normalize().ok_or("invalid curated station road access endpoint")?;
+        let road=*layout.road_by_id(plan.access_road()).ok_or("actual curated station access road missing")?;
+        let sample=terrain.sample(home).ok_or("actual curated access terrain missing")?;
+        if sample.water!=terrain::WaterKind::Dry||terrain.ground_position(home).is_none_or(|ground|ground.distance(point)>0.06)
+            ||layout.road_proximity(road.id,home).is_none_or(|p|p.centerline_distance_m>p.half_width_m){
+            return Err("curated station access endpoint is not actual dry connected road terrain".into());
+        }
+        // Use the canonical road's actual tangent, rather than the possibly
+        // transverse access path toward the cabin, for bounded board-pad
+        // trials along that very same road. No pad/clearance assumed here.
+        let heading=selected_road_heading(road.start,road.end,home).ok_or("invalid actual curated access road heading")?;
+        Ok(Self{historical:(historical_home,historical_heading),home,heading,road,recipe,seed:terrain.seed(),radius_bits:terrain.radius_m().to_bits()})
+    }
+    fn current_road(&self,world:&WorldView)->Option<RoadId>{
+        if world.terrain.selected_planet_recipe()!=Some(self.recipe)||world.layout.selected_planet_recipe()!=Some(self.recipe)
+            ||world.terrain.seed()!=self.seed||world.terrain.radius_m().to_bits()!=self.radius_bits
+            ||!world.layout.matches_terrain(&world.terrain)||world.layout.road_by_id(self.road.id)!=Some(&self.road)
+            ||world.layout.road_proximity(self.road.id,self.home).is_none_or(|p|p.centerline_distance_m>p.half_width_m){return None;}
+        Some(self.road.id)
+    }
+}
+fn selected_road_heading(start:DVec3,end:DVec3,home:DVec3)->Option<DVec3>{
+    if !start.is_normalized()||!end.is_normalized()||!home.is_normalized(){return None;}
+    let heading=start.cross(end).cross(home).try_normalize()?;
+    (heading.is_normalized()&&home.dot(heading).abs()<=1e-6).then_some(heading)
+}
 const EDGE:f64=0.55; // existing foot/tree clearance, not extra vehicle physics
 const STOP_EPS:f64=0.01;
 /// Native decor owner must certify this actual local radius while Fleet is
@@ -545,6 +588,10 @@ impl Fleet {
     }
     fn home_road(&self,world:&WorldView)->Result<RoadId,FieldService> {
         if !world.layout.matches_terrain(&world.terrain) {return Err(FieldService::NoHomeRoad);}
+        if let Some(access)=self.station_v2_access.as_ref(){
+            if self.home!=access.home||self.home_heading!=access.heading{return Err(FieldService::NoHomeRoad);}
+            return access.current_road(world).ok_or(FieldService::NoHomeRoad);
+        }
         let home=world.layout.villages().iter().find(|v|v.is_homebase).ok_or(FieldService::NoHomeRoad)?;
         // Match the exact saved road direction of the seeded start, not an
         // arbitrary nearby route or newly invented station origin.
@@ -701,6 +748,16 @@ impl Fleet {
 #[cfg(test)]
 mod hd_hull_source_tests {
     use super::*;
+    #[test]
+    fn selected_road_heading_is_tangent_and_canonical(){
+        let home=(DVec3::X+DVec3::Z).normalize();
+        let heading=selected_road_heading(DVec3::X,DVec3::Z,home).unwrap();
+        assert!(heading.dot((DVec3::Z-DVec3::X).normalize())>0.999999);
+        assert!(home.dot(heading).abs()<1e-12);
+        assert_eq!(selected_road_heading(DVec3::Z,DVec3::X,home),Some(-heading));
+        assert!(selected_road_heading(DVec3::X,DVec3::X,home).is_none());
+        assert!(selected_road_heading(DVec3::X,DVec3::Z,DVec3::ZERO).is_none());
+    }
     #[test]
     fn swept_original_box_encloses_mid_turn_corner_and_real_translation(){
         let a=drive::MechanicalPose{origin:DVec3::Y*2000.,right:DVec3::X,up:DVec3::Y,forward:-DVec3::Z};
