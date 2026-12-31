@@ -216,6 +216,9 @@ pub struct GlobalHeatLighting {
     high_frame:Option<LocalFrame>,
     states:BTreeMap<HeatOwner,WarmState>,
     pub visible_lights:usize,
+    // At most two lamps per observed owner. Keep its capacity across frames;
+    // the completely idle scene never needs to allocate this list at all.
+    candidates:Vec<Candidate>,
 }
 impl GlobalHeatLighting {
     pub(crate) fn exposed_source(&self,owner:HeatOwner,epoch:u64,frame:LocalFrame)->Option<HeatSourceRead>{
@@ -268,7 +271,7 @@ fn setup(mut commands:Commands){
 }
 #[derive(Clone,Copy)]
 struct Candidate {
-    owner:HeatOwner,kind:u8,point:DVec3,color:Color,lm:f32,range:f32,distance2:f64,
+    owner:HeatOwner,kind:u8,local:Vec3,color:Color,lm:f32,range:f32,distance2:f64,
 }
 fn present(
     mut submission:ResMut<HeatLightFrame>,
@@ -285,7 +288,8 @@ fn present(
     }
     state.epoch=Some(submission.epoch);
     state.high_frame=frame.filter(|_|dt.is_finite()&&submission.quality==HeatQuality::High);
-    let mut candidates=Vec::with_capacity(MAX_OWNERS*2);
+    let mut candidates=std::mem::take(&mut state.candidates);
+    candidates.clear();
     if let Some(frame)=frame.filter(|_|dt.is_finite() && submission.quality!=HeatQuality::Off) {
         state.states.retain(|owner,_|submission.observations.iter().any(|o|o.owner==*owner));
         for o in &submission.observations {
@@ -330,9 +334,10 @@ fn present(
             } else {1.};
             let mut add=|kind,point:DVec3,lm:f32,range:f32,color:Color|{
                 let d=point.distance_squared(submission.observer);
-                if lm>0.5 && d<MAX_VIEW_DISTANCE*MAX_VIEW_DISTANCE && d.is_finite()
-                    && frame.body_to_local(point).as_vec3().is_finite()
-                { candidates.push(Candidate{owner:o.owner,kind,point,color,lm,range,distance2:d}); }
+                if lm>0.5 && d<MAX_VIEW_DISTANCE*MAX_VIEW_DISTANCE && d.is_finite() {
+                    let local=frame.body_to_local(point).as_vec3();
+                    if local.is_finite(){candidates.push(Candidate{owner:o.owner,kind,local,color,lm,range,distance2:d});}
+                }
             };
             if s.source_open {
                 if let Some(outlet)=s.outlet {
@@ -354,25 +359,79 @@ fn present(
         });
         candidates.truncate(submission.quality.lights());
         if submission.reduce_flashes { candidates.truncate(1); }
-        for (slot,mut light,mut transform,mut global,mut visibility,mut inherited) in &mut lamps {
-            if let Some(candidate)=candidates.get(slot.0) {
-                transform.translation=frame.body_to_local(candidate.point).as_vec3();
-                // Root lamp: publish the same actual current transform even
-                // in the native PostUpdate path after transform propagation.
-                *global=GlobalTransform::from(*transform);
-                light.color=candidate.color;
-                light.intensity=candidate.lm;
-                light.range=candidate.range;
-                *visibility=Visibility::Visible;*inherited=InheritedVisibility::VISIBLE;
-            }else{
-                light.intensity=0.;*visibility=Visibility::Hidden;*inherited=InheritedVisibility::HIDDEN;
-            }
-        }
-    } else {
-        for (_,mut light,_,_,mut visibility,mut inherited) in &mut lamps {
-            light.intensity=0.;*visibility=Visibility::Hidden;*inherited=InheritedVisibility::HIDDEN;
-        }
+    }
+    for (slot,light,transform,global,visibility,inherited) in &mut lamps {
+        publish_lamp(candidates.get(slot.0),light,transform,global,visibility,inherited);
     }
     state.visible_lights=candidates.len();
+    // Do not keep old observations as proof; only storage is reusable.
+    candidates.clear();
+    state.candidates=candidates;
     submission.observations.clear();
+}
+
+/// Avoid falsely marking idle lamps as Changed on every native frame. In
+/// particular, the four permanently allocated pool entities are still queried
+/// when the player is idle. Change detection must only propagate actual new
+/// intensity/color/range, transform or visibility, not identical hidden state.
+fn publish_lamp(candidate:Option<&Candidate>,mut light:Mut<'_,PointLight>,mut transform:Mut<'_,Transform>,
+    mut global:Mut<'_,GlobalTransform>,mut visibility:Mut<'_,Visibility>,mut inherited:Mut<'_,InheritedVisibility>){
+    if let Some(c)=candidate {
+        if transform.translation!=c.local {transform.translation=c.local;}
+        // Root lamp: publish the same actual current transform even in native
+        // PostUpdate after propagation. Fix either change independently.
+        global.set_if_neq(GlobalTransform::from(*transform));
+        if light.color!=c.color {light.color=c.color;}
+        if light.intensity!=c.lm {light.intensity=c.lm;}
+        if light.range!=c.range {light.range=c.range;}
+        visibility.set_if_neq(Visibility::Visible);
+        inherited.set_if_neq(InheritedVisibility::VISIBLE);
+    }else{
+        if light.intensity!=0. {light.intensity=0.;}
+        visibility.set_if_neq(Visibility::Hidden);
+        inherited.set_if_neq(InheritedVisibility::HIDDEN);
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+    fn publish(world:&mut World,entity:Entity,candidate:Option<&Candidate>){
+        let mut query=world.query::<(&mut PointLight,&mut Transform,&mut GlobalTransform,&mut Visibility,&mut InheritedVisibility)>();
+        let (light,transform,global,visible,inherited)=query.get_mut(world,entity).unwrap();
+        publish_lamp(candidate,light,transform,global,visible,inherited);
+    }
+    fn dirty(world:&World,e:Entity)->[bool;5]{
+        let e=world.entity(e);
+        [e.get_ref::<PointLight>().unwrap().is_changed(),e.get_ref::<Transform>().unwrap().is_changed(),
+         e.get_ref::<GlobalTransform>().unwrap().is_changed(),e.get_ref::<Visibility>().unwrap().is_changed(),
+         e.get_ref::<InheritedVisibility>().unwrap().is_changed()]
+    }
+    #[test]
+    fn stable_and_hidden_heat_lamps_do_not_dirty_the_render_world(){
+        let mut world=World::new();
+        let entity=world.spawn((PointLight{intensity:0.,range:0.1,radius:0.04,shadow_maps_enabled:false,..default()},
+            Transform::default(),GlobalTransform::default(),Visibility::Hidden,InheritedVisibility::HIDDEN)).id();
+        world.clear_trackers();
+        for _ in 0..60 {publish(&mut world,entity,None);}
+        assert_eq!(dirty(&world,entity),[false;5]);
+        let c=Candidate{owner:HeatOwner{actor:1,mount:1},kind:0,local:Vec3::new(1.,2.,3.),
+            color:Color::srgb(1.,0.4,0.2),lm:75.,range:0.7,distance2:9.};
+        publish(&mut world,entity,Some(&c));
+        assert_eq!(dirty(&world,entity),[true;5]);
+        assert_eq!(world.get::<PointLight>(entity).unwrap().intensity,75.);
+        assert_eq!(world.get::<PointLight>(entity).unwrap().range,0.7);
+        assert_eq!(world.get::<Visibility>(entity),Some(&Visibility::Visible));
+        assert_eq!(world.get::<GlobalTransform>(entity).unwrap().translation(),c.local);
+        world.clear_trackers();
+        for _ in 0..60 {publish(&mut world,entity,Some(&c));}
+        assert_eq!(dirty(&world,entity),[false;5]);
+        publish(&mut world,entity,None);
+        assert_eq!(dirty(&world,entity),[true,false,false,true,true]);
+        assert_eq!(world.get::<PointLight>(entity).unwrap().intensity,0.);
+        assert_eq!(world.get::<Visibility>(entity),Some(&Visibility::Hidden));
+        world.clear_trackers();
+        publish(&mut world,entity,None);
+        assert_eq!(dirty(&world,entity),[false;5]);
+    }
 }
