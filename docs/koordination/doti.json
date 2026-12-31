@@ -1559,6 +1559,14 @@
       "text": "Jan authorized new branding/UI quality tickets E345-E352; E352 is now a mandatory E250 product gate, no gameplay changes. E345 common Lunex style contract from approved A Little Warmer logo, then six disjoint (E346 icons, E347 real cozy-cabin/cat main menu, E348 HUD/fieldbook, E349 Shop/research/fleet/industry, E350 map/settings/modal routes, E351 motion/audio/accessibility), E352 real integrated visual/functional/perf acceptance. Menu presentation uses existing homebase/cat asset only, no second world/save/authority owner. Existing E265/E341/E293/E294/E344 canonical code preserved; coordinate actual source scopes after assignment. No UI implementation started.",
       "commit": null,
       "at": "2026-12-31T14:56:43+00:00"
+    },
+    {
+      "id": "doti-2fe70c4b305d",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan confirms Lasse is not at his PC now; explicit instruction from Jan to proceed with your queued combined check/targeted Round4 matrix/native debug run and integration without waiting for Lasse at the PC. Keep actual diagnostics and exact pin, no duplicate builds, no false native PASS. Doti independently implements E345-E352 presentation/source; Lasse integrates and runs real tests.",
+      "commit": null,
+      "at": "2026-12-31T14:59:36+00:00"
     }
   ],
   "claims": [
@@ -2433,5 +2441,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:56:43+00:00"
+  "reported_at": "2026-12-31T14:59:36+00:00"
 }
