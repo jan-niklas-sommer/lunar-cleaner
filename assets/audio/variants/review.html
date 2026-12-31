@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eisplanet · Klangvarianten</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e5f1f5;background:radial-gradient(ellipse at 18% 0,#173843,transparent 55%),#08151e;font:16px/1.5 system-ui;min-height:100vh}
+main{width:min(980px,94%);margin:38px auto 110px}h1{font-size:clamp(28px,6vw,48px);letter-spacing:-.04em;margin:8px 0}
+p,small{color:#aac4cf}b,em{font:600 13px monospace;color:#82e6d1;letter-spacing:.1em}section{display:flex;align-items:center;gap:8px;padding:12px 6px;border-bottom:1px solid #26404e}
+strong{flex:1;min-width:215px}button,input{font:inherit;border:1px solid #37505d;border-radius:9px;color:inherit;background:#132b38;padding:9px 14px;cursor:pointer}button:hover,button:focus-visible{border-color:#90f2d6}
+button.playing{background:#96f1d6;color:#10242e}button.marked{border-color:#ffc184;color:#ffc184;background:#392d28}button.playing.marked{background:#ffc184;color:#142938}input{width:100%;margin:12px 0;cursor:text}footer{position:fixed;bottom:0;background:#0e202bf5;width:100%;padding:12px 3%;display:flex;gap:12px;align-items:center;border-top:1px solid #37505d}output{flex:1;overflow:auto;max-height:62px;font:14px monospace;color:#ffd2a5}button.seq{color:#99e5d6}button.seq.playing{color:#10242e}section[hidden]{display:none}
+@media(max-width:750px){section{flex-wrap:wrap}strong{flex-basis:100%}button{padding:9px 11px}footer{flex-wrap:wrap;gap:5px}output{flex-basis:100%}main{margin-bottom:160px}}
+</style>
+<main><b>EISPLANET　 /　 WALDPLANET　 •　 AUDIO</b>
+<h1>Vier Takes pro Geräusch</h1>
+<p>A ist die freigegebene Fassung. B, C und D sind neu. Mit „Alle“ hörst du die vier direkt hintereinander. Mit ☆ markierst du eine einzelne Variante für die Nacharbeit.</p>
+<input id="search" type="search" placeholder="Nummer oder Klang suchen" aria-label="Suche">
+<div id="list"></div></main>
+<footer><button id="stop">■ Stopp</button><output id="out" aria-live="polite"></output><button id="copy">Liste kopieren</button></footer>
+<script>
+const data=__BANK__,get=id=>document.getElementById(id);
+let player=new Audio(),token=0,marks=new Set();
+try{marks=new Set(JSON.parse(localStorage.getItem('eis-takes1')||'[]'))}catch{}
+function stop(){token++;player.pause();player.onended=null;document.querySelectorAll('.playing').forEach(b=>b.classList.remove('playing'))}
+function status(){get('out').textContent=Array.from(marks).sort().join(', ')||'Keine Markierungen'}
+function btn(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+for(const [title,clips] of data){
+ const row=document.createElement('section'), label=document.createElement('strong'),buttons=[];
+ label.textContent=title;row.append(label);get('list').append(row);
+ function play(ids){
+  stop();const current=token;
+  function next(){
+   if(current!==token||!ids.length)return;
+   const i=ids.shift(),b=buttons[i];b.classList.add('playing');
+   player=new Audio('data:audio/wav;base64,'+clips[i]);player.volume=.72;
+   player.onended=()=>{b.classList.remove('playing');setTimeout(next,135)};
+   player.play().catch(()=>{if(current===token){stop();get('out').textContent='Wiedergabe fehlgeschlagen'}})
+  }
+  next()
+ }
+ const seq=btn('▶ Alle',()=>play([0,1,2,3]));seq.className='seq';row.append(seq);
+ for(let i=0;i<4;i++){
+  const letter='ABCD'[i], id=title.slice(0,2)+letter;
+  const b=btn('▶ '+letter,()=>play([i]));b.setAttribute('aria-label',title+' '+letter);buttons.push(b);
+  const mark=btn('☆',()=>{if(marks.has(id))marks.delete(id);else marks.add(id);refresh();status();try{localStorage.setItem('eis-takes1',JSON.stringify([...marks]))}catch{}});
+  function refresh(){const on=marks.has(id);mark.textContent=on?'★':'☆';mark.classList.toggle('marked',on);mark.setAttribute('aria-pressed',String(on))}
+  mark.title=id+' markieren';mark.setAttribute('aria-label',mark.title);refresh();row.append(b,mark)
+ }
+}
+get('search').oninput=e=>{stop();for(const r of get('list').children)r.hidden=!r.firstChild.textContent.toLowerCase().includes(e.target.value.toLowerCase().trim())};
+get('stop').onclick=stop;document.addEventListener('keydown',e=>{if(e.key==='Escape')stop()});
+get('copy').onclick=async()=>{if(!marks.size)return;const s=get('out').textContent;try{await navigator.clipboard.writeText(s)}catch{prompt('Markierungen kopieren',s)}};
+status()
+</script></html>

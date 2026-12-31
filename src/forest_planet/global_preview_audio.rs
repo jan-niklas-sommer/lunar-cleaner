@@ -61,7 +61,7 @@ impl GlobalAudioCues {
     pub fn load_originals(root: &Path, clips: &mut Assets<PcmClip>) -> Result<Self, String> {
         let read = |path: &str| {
             let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
-            PcmClip::from_wav(&bytes).map_err(|e| format!("{path}: {e}"))
+            PcmClip::from_wav(&bytes).and_then(|clip| clip.with_variants(path)).map_err(|e| format!("{path}: {e}"))
         };
         let wind = read(ORIGINAL_WIND)?;
         let snow = read(ORIGINAL_SNOW_STEP)?;

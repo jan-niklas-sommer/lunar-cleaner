@@ -50,7 +50,7 @@ pub(super) fn original_remote_cue(world:&World,index:usize,impact:bool)->Option<
 fn load_cues(mut commands:Commands,root:Res<ConfiguredRoot>,mut clips:ResMut<Assets<pcm::PcmClip>>){
     let decoded=CUES.iter().map(|p|{
         let bytes=std::fs::read(root.0.join(p)).map_err(|e|format!("{p}: {e}"))?;
-        pcm::PcmClip::from_wav(&bytes).map_err(|e|format!("{p}: {e}"))
+        pcm::PcmClip::from_wav(&bytes).and_then(|clip| clip.with_variants(p)).map_err(|e|format!("{p}: {e}"))
     }).collect::<Result<Vec<_>,_>>();
     match decoded {
         Ok(bank)=>{
