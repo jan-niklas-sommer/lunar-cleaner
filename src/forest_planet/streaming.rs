@@ -315,6 +315,8 @@ pub struct StreamDelta {
     pub load: Vec<ResidentChunk>,
     pub change_lod: Vec<LodChange>,
     pub target_chunks: usize,
+    /// Number of candidate cells actually inspected in this update. An
+    /// exact settled-query reuse performs no additional candidate visits.
     pub inspected_chunks: usize,
     pub query_limit_hit: bool,
     /// The local geometric cap could require more chunks than allowed.
@@ -335,6 +337,33 @@ pub struct BoundaryStitch {
     pub common_segments: u16,
 }
 
+/// Only a full, mutation-free logical selection may seed this cache.
+/// Resident IDs/LODs affect hysteresis and tie-breaking, so even the final
+/// newly admitted batch must run through the normal selection once more.
+struct SettledObserverQuery {
+    directions: [DVec3; 4],
+    len: usize,
+    target_chunks: usize,
+    query_limit_hit: bool,
+    coverage_limited: bool,
+}
+impl SettledObserverQuery {
+    fn matches(&self, dirs: &[DVec3]) -> bool {
+        self.len == dirs.len() && self.directions[..self.len].iter().zip(dirs)
+            .all(|(a,b)| a.to_array().map(f64::to_bits)==b.to_array().map(f64::to_bits))
+    }
+    fn reuse(&self) -> StreamDelta {
+        StreamDelta {
+            target_chunks: self.target_chunks,
+            query_limit_hit: self.query_limit_hit,
+            coverage_limited: self.coverage_limited,
+            // No cells were inspected in this update. Do not copy the
+            // original scan's count into the runtime workload statistic.
+            ..Default::default()
+        }
+    }
+}
+
 pub struct StreamingState {
     radius_m: f64,
     settings: StreamingSettings,
@@ -342,6 +371,7 @@ pub struct StreamingState {
     grid: ChunkGrid,
     residents: BTreeMap<ChunkId, ResidentChunk>,
     next_generation: u64,
+    settled_query: Option<SettledObserverQuery>,
 }
 impl StreamingState {
     /// Standalone preview instance. A native adapter that replaces a world
@@ -362,6 +392,7 @@ impl StreamingState {
             grid: ChunkGrid::new(settings.graph_face_side)?,
             residents: BTreeMap::new(),
             next_generation: 1,
+            settled_query: None,
         })
     }
     pub fn grid(&self) -> ChunkGrid {
@@ -430,9 +461,12 @@ impl StreamingState {
         if observer_directions.len() > self.settings.max_observers as usize {
             return Err("too many stream observers");
         }
-        let mut observers = Vec::with_capacity(observer_directions.len());
-        for &d in observer_directions {
-            observers.push(unit(d).ok_or("invalid observer direction")?);
+        // max_observers is validated in 1..=4. Keep even the common
+        // repeated-view normalization/dedup path on the stack.
+        let mut storage=[DVec3::ZERO;4];
+        let observers=&mut storage[..observer_directions.len()];
+        for (slot,&d) in observers.iter_mut().zip(observer_directions) {
+            *slot=unit(d).ok_or("invalid observer direction")?;
         }
         observers.sort_by(|a, b| {
             self.grid
@@ -442,7 +476,15 @@ impl StreamingState {
                 .then_with(|| a.y.total_cmp(&b.y))
                 .then_with(|| a.z.total_cmp(&b.z))
         });
-        observers.dedup();
+        let mut unique=0;
+        for i in 0..observers.len(){
+            let direction=observers[i];
+            if unique==0||observers[unique-1]!=direction{
+                observers[unique]=direction;
+                unique+=1;
+            }
+        }
+        let observers=&observers[..unique];
         let budget = self
             .settings
             .max_loads_per_update
@@ -452,7 +494,14 @@ impl StreamingState {
             return Err("stream generation exhausted");
         }
 
-        let (mut wanted, inspected, query_limit_hit, pinned) = self.candidates(&observers);
+        // Preserve invalid-input atomicity and generation validation above.
+        // Observer movement (including tiny changes), different view count,
+        // or any unsettled reservation frontier always recomputes.
+        if let Some(settled)=self.settled_query.as_ref().filter(|s|s.matches(observers)){
+            return Ok(settled.reuse());
+        }
+        self.settled_query=None;
+        let (mut wanted, inspected, query_limit_hit, pinned) = self.candidates(observers);
         // Keep both origins immediately admitted, then all desired active cap
         // chunks by exact priority; voluntarily retained hysteresis shells last.
         wanted.sort_by(|a, b| {
@@ -549,6 +598,18 @@ impl StreamingState {
             }
         }
         assert!(self.resident_count() <= self.settings.max_resident_chunks);
+        if delta.load.is_empty()&&delta.unload.is_empty()&&delta.change_lod.is_empty()
+            &&delta.pending_loads==0&&delta.pending_lod_changes==0{
+            // The input state did not change; rerunning the same deterministic
+            // query would return the same reservations, target and limitation
+            // flags. Actual render queues and scene/snow proof run independently.
+            let mut directions=[DVec3::ZERO;4];
+            directions[..observers.len()].copy_from_slice(observers);
+            self.settled_query=Some(SettledObserverQuery{
+                directions,len:observers.len(),target_chunks:delta.target_chunks,
+                query_limit_hit:delta.query_limit_hit,coverage_limited:delta.coverage_limited,
+            });
+        }
         Ok(delta)
     }
 
@@ -700,6 +761,44 @@ mod tests {
             }
         }
         panic!("residency did not settle within budget");
+    }
+    #[test]
+    fn exact_settled_observers_skip_query_but_keep_coverage_and_generations(){
+        let mut state=StreamingState::new(2000.,StreamingSettings::default()).unwrap();
+        let dirs=[DVec3::X,DVec3::Y];
+        let mut baseline=None;
+        for _ in 0..128{
+            let d=state.update(&dirs).unwrap();
+            assert!(d.inspected_chunks>0);
+            if state.settled_query.is_some(){baseline=Some(d);break;}
+        }
+        let baseline=baseline.expect("settled logical frontier");
+        assert!(baseline.load.is_empty()&&baseline.unload.is_empty()&&baseline.change_lod.is_empty());
+        let generation=state.next_generation;
+        let residents=state.residents().collect::<Vec<_>>();
+        let reuse=state.update(&[dirs[1],dirs[0]]).unwrap();
+        assert_eq!(reuse.inspected_chunks,0);
+        assert_eq!(reuse,StreamDelta{inspected_chunks:0,..baseline});
+        assert_eq!(state.next_generation,generation);
+        assert_eq!(state.residents().collect::<Vec<_>>(),residents);
+        assert!(state.update(&[DVec3::ZERO]).is_err());
+        assert_eq!(state.update(&dirs).unwrap().inspected_chunks,0);
+        // Even a minute real change must never reuse the previous cap.
+        let moved=[DVec3::new(1.,1e-8,0.),dirs[1]];
+        assert!(state.update(&moved).unwrap().inspected_chunks>0);
+        assert!(state.update(&[-DVec3::X]).unwrap().inspected_chunks>0);
+        assert!(state.settled_query.is_none()); // retire/admit/LOD changes
+        while state.resident_count()!=0{let _=state.update(&[]).unwrap();}
+        assert!(state.update(&[]).unwrap().unload.is_empty());
+        assert_eq!(state.update(&[]).unwrap().target_chunks,0);
+    }
+    #[test]
+    fn stable_cache_does_not_bypass_checked_ticket_budget(){
+        let mut state=StreamingState::new(2000.,StreamingSettings::default()).unwrap();
+        state.update(&[]).unwrap();
+        assert!(state.settled_query.is_some());
+        state.next_generation=u64::MAX;
+        assert!(state.update(&[]).is_err());
     }
     #[test]
     fn exact_face_cell_keys_match_layout_contract() {
