@@ -5,7 +5,7 @@ use bevy::window::{PrimaryWindow, Window};
 use std::{
     fs::OpenOptions,
     io::{BufWriter, Write},
-    time::Instant,
+    time::{Duration,Instant},
     sync::atomic::{AtomicBool,AtomicU64,Ordering},
 };
 
@@ -100,6 +100,7 @@ struct FrameTrace {
     previous: Option<Instant>,
     frame: u64,
     failed: bool,
+    last_play_frame:Option<u64>,
 }
 
 /// Install after all other native application plugins, before `app.run()`.
@@ -108,6 +109,7 @@ pub(super) fn install(app: &mut App) {
     install_render(app);
     install_occlusion(app);
     let requested_markers=matches!(std::env::var("FOREST_PERF_TRACE_MARKERS").as_deref(),Ok("1")|Ok("true"));
+    let bounded=BoundedTrace::requested(requested_markers).expect("invalid explicit bounded performance capture; refusing unattended run");
     let Some(path) = std::env::var_os("FOREST_PERF_FRAMES") else {
         if requested_markers{eprintln!("FOREST_PERF trace markers require explicit FOREST_PERF_FRAMES");}
         return;
@@ -115,6 +117,7 @@ pub(super) fn install(app: &mut App) {
     let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(file) => file,
         Err(err) => {
+            assert!(bounded.is_none(),"bounded performance capture could not create new frame CSV: {err}");
             eprintln!("FOREST_PERF frames unavailable: {err}");
             return;
         }
@@ -124,6 +127,7 @@ pub(super) fn install(app: &mut App) {
         out,
         "frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode"
     ) {
+        assert!(bounded.is_none(),"bounded performance capture could not write frame header: {err}");
         eprintln!("FOREST_PERF header unavailable: {err}");
         return;
     }
@@ -133,6 +137,7 @@ pub(super) fn install(app: &mut App) {
         previous: None,
         frame: 0,
         failed: false,
+        last_play_frame:None,
     })
     .add_systems(Last, frame);
     if requested_markers{
@@ -141,6 +146,9 @@ pub(super) fn install(app: &mut App) {
         NEXT_JOB.store(0,Ordering::Relaxed);
         MARKERS.store(true,Ordering::Relaxed);
         app.add_systems(First,begin_trace_frame);
+    }
+    if let Some(bounded)=bounded{
+        app.insert_resource(bounded).add_systems(Last,bounded_trace_stop.after(frame));
     }
 }
 
@@ -194,6 +202,124 @@ fn frame(
         trace.failed = true;
         MARKERS.store(false,Ordering::Relaxed);
         eprintln!("FOREST_PERF frames stopped: {err}");
+    }else if phase=="play"{
+        trace.last_play_frame=Some(index);
+    }
+}
+
+// Deliberate diagnostic-only soft cutoff. The trace writer is still owned by
+// Bevy LogPlugin: normal AppExit gives its FlushGuard the opportunity to finish
+// the JSON. This is not a file quota, gameplay/E339 success or display proof.
+const BOUNDED_TRACE_HIGH_WATER:u64=96*1024*1024;
+const BOUNDED_TRACE_OVERALL:Duration=Duration::from_secs(60);
+const BOUNDED_TRACE_MIN_PLAY_FRAMES:u64=30;
+fn cutoff_reason(overall:Duration,play:Option<Duration>,goal:Duration,play_frames:u64,
+    trace_bytes:Option<u64>,csv_failed:bool)->Option<&'static str>{
+    if csv_failed{return Some("frame_csv_failed");}
+    if trace_bytes.is_none(){return Some("trace_stat_unavailable");}
+    if trace_bytes.is_some_and(|n|n>=BOUNDED_TRACE_HIGH_WATER){return Some("trace_high_water");}
+    if overall>=BOUNDED_TRACE_OVERALL{return Some("overall_60s");}
+    if play_frames>=BOUNDED_TRACE_MIN_PLAY_FRAMES&&play.is_some_and(|d|d>=goal){return Some("play_budget");}
+    None
+}
+#[derive(Resource)]
+struct BoundedTrace{
+    path:std::path::PathBuf,
+    goal:Duration,
+    started:Instant,
+    first_play:Option<Instant>,
+    play_frames:u64,
+    last_stat:Instant,
+    bytes:Option<u64>,
+    stopped:bool,
+}
+impl BoundedTrace{
+    fn requested(markers:bool)->Result<Option<Self>,String>{
+        use std::{env,path::{Path,PathBuf}};
+        let Some(raw)=env::var_os("FOREST_PERF_BOUNDED_SECONDS")else{return Ok(None);};
+        if !cfg!(feature="perf-chrome-trace")||!markers{
+            return Err("bounded capture requires opt-in perf-chrome-trace build and actual marker flag".into());
+        }
+        let seconds=raw.to_str().and_then(|s|s.parse::<u64>().ok()).filter(|n|(8..=12).contains(n))
+            .ok_or("bounded seconds must be 8..12")?;
+        if env::var("FOREST_FIELDBOOK").as_deref()!=Ok("1")
+            ||env::var("FOREST_FIELDBOOK_COMPACT_SOLO").as_deref()!=Ok("1")
+            ||env::var("FOREST_LIFE_PROOF_HOME").as_deref()!=Ok("1")
+            ||env::var_os("FOREST_LIFE_PROOF_WARM").is_some(){
+            return Err("bounded capture requires the explicit cold-home Compact Solo proof".into());
+        }
+        let trace=PathBuf::from(env::var_os("TRACE_CHROME").ok_or("explicit trace path required")?);
+        let frames=PathBuf::from(env::var_os("FOREST_PERF_FRAMES").ok_or("explicit frame path required")?);
+        let proof=PathBuf::from(env::var_os("FOREST_LIFE_PROOF").ok_or("explicit life proof path required")?);
+        let slot=PathBuf::from(env::var_os("FOREST_BOOK_COMPACT_SOLO_SLOT").ok_or("explicit private slot required")?);
+        let expected=|path:&Path,name:&str|path.is_absolute()&&path.file_name().and_then(|n|n.to_str())==Some(name);
+        if !expected(&trace,"chrome-cpu.json")||!expected(&frames,"frames.csv")
+            ||!expected(&proof,"life-proof")||!expected(&slot,"e353.forest-globe-compact-checkpoint"){
+            return Err("bounded capture paths must use the dedicated wrapper filenames".into());
+        }
+        let canonical_parent=|path:&Path|path.parent().ok_or("invalid capture parent")?.canonicalize()
+            .map_err(|_|"capture parent does not exist");
+        let parent=canonical_parent(&trace)?;
+        if canonical_parent(&frames)?!=parent||canonical_parent(&proof)?!=parent||frames.exists(){
+            return Err("bounded capture requires fresh sibling proof and frames paths".into());
+        }
+        // The earlier LifeProof registration already creates this directory;
+        // it must still be empty and not an alias before the first app tick.
+        let proof_meta=std::fs::symlink_metadata(&proof).map_err(|_|"cold-home proof was not installed")?;
+        if !proof_meta.file_type().is_dir()||proof_meta.file_type().is_symlink()
+            ||std::fs::read_dir(&proof).map_err(|_|"proof directory unavailable")?.next().is_some(){
+            return Err("bounded capture proof directory must be empty and real".into());
+        }
+        let private=crate::private_join_path(&slot)?;
+        if private.exists(){return Err("bounded capture cannot reuse a private slot".into());}
+        let meta=std::fs::symlink_metadata(&trace).map_err(|_|"Chrome writer did not create its trace file")?;
+        if !meta.file_type().is_file()||meta.file_type().is_symlink(){
+            return Err("Chrome trace is not a regular file".into());
+        }
+        let now=Instant::now();
+        Ok(Some(Self{path:trace,goal:Duration::from_secs(seconds),started:now,first_play:None,
+            play_frames:0,last_stat:now,bytes:Some(meta.len()),stopped:false}))
+    }
+}
+fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTrace>,
+    mut exit:MessageWriter<AppExit>){
+    if bounded.stopped{return;}
+    let now=Instant::now();
+    if frames.last_play_frame==Some(frames.frame)&&!frames.failed{
+        if bounded.first_play.is_none(){bounded.first_play=Some(now);}
+        bounded.play_frames=bounded.play_frames.saturating_add(1);
+    }
+    if now.duration_since(bounded.last_stat)>=Duration::from_millis(100){
+        bounded.last_stat=now;
+        bounded.bytes=std::fs::metadata(&bounded.path).ok().filter(|m|m.is_file()).map(|m|m.len());
+    }
+    let elapsed=now.duration_since(bounded.started);
+    let play=bounded.first_play.map(|start|now.duration_since(start));
+    if let Some(reason)=cutoff_reason(elapsed,play,bounded.goal,bounded.play_frames,bounded.bytes,frames.failed){
+        bounded.stopped=true;
+        if let Err(err)=frames.out.flush(){eprintln!("FOREST_PERF bounded CSV flush failed: {err}");}
+        println!("FOREST_PERF_BOUNDED_CUTOFF reason={} play_frames={} elapsed_ms={} trace_bytes={}",
+            reason,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
+        // Explicit performance stop. Success exit code only requests normal
+        // App teardown, never marks a gameplay proof succeeded.
+        exit.write(AppExit::Success);
+    }
+}
+#[cfg(test)]
+mod bounded_trace_tests{
+    use super::*;
+    #[test]
+    fn actual_play_and_safety_budgets_are_distinct(){
+        let sec=Duration::from_secs;
+        let check=|overall:u64,play:Option<u64>,frames:u64,bytes:Option<u64>,failed:bool|cutoff_reason(sec(overall),play.map(sec),sec(10),frames,bytes,failed);
+        assert_eq!(check(15,Some(10),30,Some(1),false),Some("play_budget"));
+        assert_eq!(check(15,Some(10),29,Some(1),false),None);
+        assert_eq!(check(15,Some(9),100,Some(1),false),None);
+        assert_eq!(check(59,None,0,Some(1),false),None);
+        assert_eq!(check(60,None,0,Some(1),false),Some("overall_60s"));
+        assert_eq!(check(1,None,0,Some(BOUNDED_TRACE_HIGH_WATER),false),Some("trace_high_water"));
+        assert_eq!(check(1,None,0,None,false),Some("trace_stat_unavailable"));
+        assert_eq!(check(1,None,0,Some(1),true),Some("frame_csv_failed"));
     }
 }
 

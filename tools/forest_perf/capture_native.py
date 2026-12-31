@@ -54,7 +54,7 @@ def verify_stage(root, expected, source):
     return manifest, len(seen)
 
 
-def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False):
+def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False, bounded_seconds=None):
     env = {k:v for k,v in prior.items() if not k.upper().startswith(("FOREST_", "RESTSCANNER_", "WGPU_"))
            and k.upper() not in ("TRACE_CHROME", "RUST_LOG")}
     env.update(FOREST_ASSET_ROOT=str(assets), FOREST_FIELDBOOK="1",
@@ -65,6 +65,9 @@ def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=
         env.update(FOREST_LIFE_PROOF=str(run / "life-proof"),FOREST_LIFE_PROOF_HOME="1")
     if overflow:
         env.update(FOREST_SNOW_PAGES="overflow-probe")
+    if bounded_seconds is not None:
+        require(diagnostic and scripted and 8<=bounded_seconds<=12,"bounded capture requires scripted diagnostic and 8..12 seconds")
+        env.update(FOREST_PERF_BOUNDED_SECONDS=str(bounded_seconds))
     if diagnostic:
         env.update(TRACE_CHROME=str(run / "chrome-cpu.json"), FOREST_PERF_TRACE_MARKERS="1")
     return env
@@ -130,6 +133,18 @@ def validate_trace(trace, frames, max_mib, require_manual_chain=True):
                 manual_stage_pairs_required=require_manual_chain)
 
 
+def bounded_exit_witness(log):
+    pattern=re.compile(r"FOREST_PERF_BOUNDED_CUTOFF reason=(play_budget|overall_60s|trace_high_water|trace_stat_unavailable|frame_csv_failed) play_frames=(\d+) elapsed_ms=(\d+) trace_bytes=(\d+)")
+    found=[]
+    with log.open(encoding="utf-8-sig",errors="replace") as f:
+        for line in f:
+            m=pattern.fullmatch(line.strip())
+            if m:
+                found.append(dict(reason=m[1],play_frames=int(m[2]),elapsed_ms=int(m[3]),trace_bytes=int(m[4])))
+    require(len(found)<=1,"multiple bounded cutoff witnesses")
+    return found[0] if found else None
+
+
 def scripted_exit_witness(log, exit_code):
     """Distinguish a known terminal proof report from an arbitrary crash.
     Explicit proof failure is preserved for trace diagnostics, never success."""
@@ -173,9 +188,24 @@ def main():
     p.add_argument("--telemetry",action="store_true",help="optional adapter/process sampling, matching setting in both runs")
     p.add_argument("--scripted-cold-home",action="store_true",help="existing E339 cold-home proof; no manual input or forced exit")
     p.add_argument("--overflow-probe",action="store_true",help="explicit FOREST_SNOW_PAGES=overflow-probe; only on reviewed compatible build")
+    p.add_argument("--bounded-seconds",type=int,choices=range(8,13),help="reviewed bounded native cutoff build; scripted diagnostic only")
     p.add_argument("--preflight",action="store_true",help="do not launch or create run; still verify hashes")
     a=p.parse_args()
     require(os.name=="nt","Windows capture only")
+    require(a.bounded_seconds is None or a.scripted_cold_home and a.mode=="diagnostic",
+            "bounded seconds require scripted diagnostic")
+    if a.bounded_seconds is not None:
+        # Explicit reviewed native executable, not an old build that silently
+        # ignores the environment flag. Verify marker literal in pinned bytes
+        # without reading the whole executable into RAM.
+        needle=b"FOREST_PERF_BOUNDED_SECONDS"
+        found=False;carry=b""
+        with a.exe.open("rb") as f:
+            while chunk:=f.read(1024*1024):
+                if needle in carry+chunk:
+                    found=True;break
+                carry=chunk[-len(needle):]
+        require(found,"pinned EXE lacks bounded capture implementation marker")
     require(COMMIT.fullmatch(a.commit) and 1<=a.max_mib<=512,"invalid build commit or trace size cap")
     exe=a.exe.resolve(strict=True)
     assets=a.assets.resolve(strict=True)
@@ -188,6 +218,7 @@ def main():
               asset_manifest_sha256=a.asset_sha256,asset_source=a.asset_source,verified_asset_paths=file_count,
               scenario=a.scenario,settings=a.settings,profile="dev-eisplanet-opt2"+("+perf-chrome-trace" if a.mode=="diagnostic" else ""),
               telemetry=a.telemetry,scripted_cold_home=a.scripted_cold_home,overflow_probe=a.overflow_probe,
+              bounded_seconds=a.bounded_seconds,
               scope=("fresh legacy direct Compact Solo; existing scripted cold-home proof; AppExit" if a.scripted_cold_home
                      else "fresh legacy direct Compact Solo; manual real input; app close normally"))
     if a.preflight:
@@ -196,7 +227,7 @@ def main():
     require(run.resolve(strict=True)==run,"output redirected")
     private=Path(tempfile.mkdtemp(prefix=".e353-native-",dir=Path.home().resolve(strict=True)))
     require(private.parent==Path.home().resolve(strict=True),"private slot not under owner home")
-    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe)
+    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe,a.bounded_seconds)
     write_json(run/"capture.json",meta)
     print("New private test only. Start Solo, compare chosen settings, real heat input for 5–10 seconds, close using normal game/window exit.",flush=True)
     with (run/"game-out.log").open("xb") as out,(run/"game-err.log").open("xb") as err:
@@ -223,6 +254,13 @@ def main():
         if not a.scripted_cold_home:
             require(proc.returncode==0,"game did not exit cleanly")
     exit_witness=scripted_exit_witness(run/"game-out.log",proc.returncode) if a.scripted_cold_home else "manual_clean_exit"
+    cutoff=bounded_exit_witness(run/"game-out.log") if a.bounded_seconds is not None else None
+    if a.bounded_seconds is not None and cutoff is None:
+        require(exit_witness in ("proof_reports_done","explicit_proof_error_not_acceptance"),
+                "bounded capture ended without actual native cutoff or explicit proof terminal witness")
+    if cutoff is not None:
+        require(proc.returncode==0,"bounded native cutoff did not exit cleanly")
+        exit_witness="bounded_diagnostic_cutoff_not_acceptance"
     # Hash consistency and real observations; explicit script failure remains failure.
     require(digest(exe)==a.exe_sha256 and digest(manifest)==a.asset_sha256,"artifact changed during capture")
     raw=raw_frames(run/"frames.csv")
@@ -243,12 +281,15 @@ def main():
                         "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(run/"game-out.log"),
                         "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
                         "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")],check=True)
-    status="captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance"
+    bounded_failed=cutoff is not None and cutoff["reason"] in ("trace_stat_unavailable","frame_csv_failed")
+    status=("captured_bounded_diagnostic_safety_failure_not_acceptance" if bounded_failed else
+            "captured_bounded_diagnostic_cutoff_not_acceptance" if cutoff is not None else
+            "captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance")
     write_json(run/"capture-result.json",dict(status=status,game_exit=proc.returncode,exit_witness=exit_witness,
-                native_metrics_exit=normal_exit,raw_rows=raw["rows"],
+                native_metrics_exit=normal_exit,raw_rows=raw["rows"],bounded_cutoff=cutoff,
                 manual_stage_pairs_observed=trace_witness["manual_stage_pairs_observed"] if trace_witness else None,
                 full_e339_acceptance=False,manual_causality_acceptance=False))
-    return 0 if proc.returncode==0 else 2
+    return 0 if proc.returncode==0 and not bounded_failed else 2
 
 
 if __name__=="__main__":
