@@ -18,6 +18,9 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 #[path = "preview_building_data.rs"]
 mod building_data;
+// V2-only plan adapter. Never called by this historical presentation sync.
+#[path = "world_design/village_decor.rs"]
+pub(crate) mod village_decor;
 
 /// Attached only to a currently visible, verified E244 stable building root.
 /// UI may display this same canonical status; it cannot grant rewards.

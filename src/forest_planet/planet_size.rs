@@ -9,6 +9,8 @@ use serde::Deserialize;
 use std::{fs, path::Path};
 
 pub const PLANET_SIZE_PROFILE_VERSION: u32 = 1;
+/// Explicit curated-world recipe. The TOML selector remains exactly V1.
+pub const CURATED_PLANET_SIZE_PROFILE_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PlanetSize {
@@ -75,6 +77,11 @@ impl PlanetSizeProfile {
             biome_version: BIOME_RECIPE_VERSION,
         }
     }
+    /// Opt-in only for an explicitly new curated world. Preserve the frozen
+    /// physical size terms; never infer or upgrade a saved world by radius.
+    pub fn with_curated_layout(self) -> Self {
+        Self { version: CURATED_PLANET_SIZE_PROFILE_VERSION, ..self }
+    }
     pub fn terrain(self, seed: u64) -> Result<ForestTerrain, String> {
         self.terrain_with_settings(seed, ForestTerrainSettings::default())
     }
@@ -86,7 +93,7 @@ impl PlanetSizeProfile {
     pub(crate) fn from_terrain(terrain: &ForestTerrain) -> Result<Option<Self>, String> {
         let Some(recipe) = terrain.selected_planet_recipe() else { return Ok(None); };
         let size = *PlanetSize::ALL.get(recipe.size_id as usize).ok_or("invalid frozen size identifier")?;
-        if recipe.version != PLANET_SIZE_PROFILE_VERSION || recipe.biome_version != BIOME_RECIPE_VERSION {
+        if !matches!(recipe.version, PLANET_SIZE_PROFILE_VERSION | CURATED_PLANET_SIZE_PROFILE_VERSION) || recipe.biome_version != BIOME_RECIPE_VERSION {
             return Err("unsupported frozen planet/biome recipe".into());
         }
         let p = SizeTerms {
@@ -189,6 +196,29 @@ impl PlanetSizeProfiles {
 mod tests {
     use super::*;
     const SOURCE: &str = include_str!("../../assets/balancing.toml");
+
+    #[test]
+    fn curated_recipe_is_explicit_and_never_implicit_frozen_geometry_upgrade() {
+        let table=PlanetSizeProfiles::from_toml(SOURCE).unwrap();
+        for original in table.iter(){
+            let curated=original.with_curated_layout();
+            assert_ne!(curated,original);
+            assert_eq!(curated.version(),CURATED_PLANET_SIZE_PROFILE_VERSION);
+            assert_eq!(curated.with_curated_layout(),curated);
+            assert_eq!(curated.radius_m(),original.radius_m());
+            assert_eq!(curated.layout_settings(),original.layout_settings());
+            assert_eq!(curated.face_resolution(),original.face_resolution());
+            let a=original.terrain(42).unwrap();
+            let b=curated.terrain(42).unwrap();
+            assert_eq!(PlanetSizeProfile::from_terrain(&a).unwrap(),Some(original));
+            assert_eq!(PlanetSizeProfile::from_terrain(&b).unwrap(),Some(curated));
+            assert_eq!(table.from_frozen_geometry(b.radius_m(),curated.face_resolution()).unwrap(),original);
+            for d in [bevy::math::DVec3::X,bevy::math::DVec3::Y,bevy::math::DVec3::NEG_Z]{
+                assert_eq!(a.sample(d).unwrap().ground_position(),b.sample(d).unwrap().ground_position());
+            }
+        }
+        assert!(PlanetSizeProfiles::from_toml(&SOURCE.replace("\r\n","\n").replacen("[waldplanet_sizes]\nversion = 1", "[waldplanet_sizes]\nversion = 2", 1)).is_err());
+    }
 
     #[test]
     fn typed_presets_are_ordered_and_have_centimetre_resolution() {

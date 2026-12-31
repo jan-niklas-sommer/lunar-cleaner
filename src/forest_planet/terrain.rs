@@ -222,7 +222,7 @@ impl ForestTerrain {
     /// a second terrain/snow geometry.
     pub(crate) fn with_selected_recipe(seed: u64, radius_m: f64, settings: ForestTerrainSettings,
         recipe: SelectedPlanetRecipe) -> Result<Self, &'static str> {
-        if recipe.version != 1 || recipe.biome_version != biome::BIOME_RECIPE_VERSION
+        if !matches!(recipe.version, 1 | 2) || recipe.biome_version != biome::BIOME_RECIPE_VERSION
             || recipe.size_id > 2 || !recipe.face_resolution.is_power_of_two()
             || !(131_072..=1_048_576).contains(&recipe.face_resolution) {
             return Err("invalid selected terrain planet recipe");
