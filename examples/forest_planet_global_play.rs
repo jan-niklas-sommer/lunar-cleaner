@@ -3022,10 +3022,13 @@ fn install_native_road_patch(
         state.get_mut(world).map_err(|e|format!("shared pigment unavailable: {e:?}"))?.partner_habitat(None)?;
         state.apply(world);
     }
-    let patch=if world.resource::<NativeDecorRoad>().applied.is_none(){
-        world.resource::<GlobalDecorBridge>().decor().project_presentation(&view.layout,&view.terrain)?
-    }else{
-        world.resource::<GlobalDecorBridge>().pending_presentation(&view.layout,&view.terrain)?
+    let patch={
+        game_cpu_span!("game_road_projection");
+        if world.resource::<NativeDecorRoad>().applied.is_none(){
+            world.resource::<GlobalDecorBridge>().project_current_single(&view.layout,&view.terrain)?
+        }else{
+            world.resource::<GlobalDecorBridge>().pending_presentation(&view.layout,&view.terrain)?
+        }
     };
     world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
         let Some(patch) = patch else { return Ok(()) };
@@ -3037,6 +3040,7 @@ fn install_native_road_patch(
             .is_none_or(|old| old.habitat_revision != patch.key.habitat_revision);
         // Preflight real joined geometry before changing any published material.
         let mut new_road = if road_changed {
+            game_cpu_span!("game_road_mesh_cpu");
             let mesh = preview_global_roads::road_mesh(
                 &view.terrain,
                 &view.layout,
@@ -3057,6 +3061,7 @@ fn install_native_road_patch(
                 .get_mut(world)
                 .map_err(|e| format!("native road/habitat painter unavailable: {e:?}"))?;
             if habitat_changed {
+                game_cpu_span!("game_habitat_stamp");
                 painter.habitat(&patch.layout, &view.terrain);
             }
             new_road
