@@ -2564,14 +2564,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "510e3c14 41/41 matched explicit async A/B tools; Main124f4cae, actual diag rerun after live user preview exits",
-      "updated": "2026-12-31T21:39:10+00:00"
+      "note": "Actual valid same EXE/stage/settings E353 road async A/B comparator Exit0: max185.60→38.53ms, >100ms3→0, sync4 CPU vs async4 worker, actual Wave2 967 stage. Document exact real raw/overlap and rejected prior incompatible stage attempts, no source changes or GPU/Cargo.",
+      "updated": "2026-12-31T21:59:32+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -3162,5 +3162,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:53:01+00:00"
+  "reported_at": "2026-12-31T21:59:34+00:00"
 }
