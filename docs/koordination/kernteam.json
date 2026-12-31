@@ -2713,27 +2713,27 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "f11aa52d exact V1 projection/real historical 1785B dry compact Host offline proof, 7 negatives, no live old alias; actual integrated check underway",
-      "updated": "2026-12-31T19:54:10+00:00"
+      "note": "Exact V1 compatibility pin for b4df67d curated performance-only source; old 27 and new 32 fully pinned pairs project to unchanged V1. Preserve all prior pins, no wildcard/new V2 alias; V2 remains full actual source digest, historical V2 save migration not asserted. Focus exact tests and docs.",
+      "updated": "2026-12-31T21:12:33+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "docs/world-design/homebase-v2.md"
       ],
-      "note": "Large actual fresh start passed but two minutes pre-App. Optimize repeated immutable village placement/home candidate computations and exact road guide search only in existing global_homebase scope; unchanged IDs/geometry/selection, V1 unchanged, no new native/GPU/Cargo during root trace.",
-      "updated": "2026-12-31T21:01:39+00:00"
+      "note": "b4df67d exact selected/replay all three preserved, Small full rank23212 vs opt1/4 top5248 exact bits/order, Large layout60.695s + Homebase3.577s actual; old V1 strip digest same; exact recipe guard update slot2 required before integration",
+      "updated": "2026-12-31T21:12:31+00:00"
     },
     {
       "task": "WORLD-DETAIL-SUPPORT-CORE",
@@ -3139,5 +3139,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:11:09+00:00"
+  "reported_at": "2026-12-31T21:12:35+00:00"
 }
