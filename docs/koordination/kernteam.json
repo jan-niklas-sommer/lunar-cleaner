@@ -1863,6 +1863,14 @@
       "text": "Exact Windows 57fcbb20 four independently compiled test binaries, 14 distinct requested actual CPU regressions PASS 0 FAIL: 3 robot mission overlap/coverage, 3 supply/generator, checkpoint successor ledger, outside progression cache, 3 decor/streaming, 3 object frost spatial/wetness. Log integrated-round4-cpu-results-57fcbb20.log. Koop compiler E0422 remains separately reported; native stack overflow remains separately reported. No false main approval.",
       "commit": "57fcbb20",
       "at": "2026-12-31T15:13:01+00:00"
+    },
+    {
+      "id": "kernteam-6d19c0ba170c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Additional exact 57fcbb20 tests: 3/3 all-size spatial queries/observer+vegetation (110.78s), 1/1 projection oracle (9.52s), 17/17 strict snow contour and geometry (1.64s). All 21 distinct passes, plus previous 14 targeted = 35 distinct actual CPU passes on Round4. Log integrated-round4-spatial-snow-57fcbb20.log. Koop compile and native proof stack overflow still open.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:17:04+00:00"
     }
   ],
   "claims": [
@@ -2364,5 +2372,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:14:34+00:00"
+  "reported_at": "2026-12-31T15:17:05+00:00"
 }
