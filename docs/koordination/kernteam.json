@@ -2221,18 +2221,6 @@
       "updated": "2026-12-28T21:02:30+00:00"
     },
     {
-      "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_bridge.rs",
-        "examples/forest_global_decor_bridge_cpu.rs",
-        "docs/abnahme/E244-global-decor-bridge.md"
-      ],
-      "note": "1/1 actual CPU/ECS 16 real GLB roots, 7 steps, 77 chunks, joined road/habitat and exact rebase; global entry binding next",
-      "updated": "2026-12-28T21:08:55+00:00"
-    },
-    {
       "task": "E265-GLOBAL-MAP-CONTROLLER",
       "slot": null,
       "state": "ready",
@@ -2926,6 +2914,19 @@
       ],
       "note": "User explicitly assigned technical loading gate; loading.rs has no competing reservation, add narrow real spawn asset gate without changing Doti interface. Preserve shared art and prior central proofs.",
       "updated": "2026-12-31T21:02:55+00:00"
+    },
+    {
+      "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_bridge.rs",
+        "examples/forest_global_decor_bridge_cpu.rs",
+        "docs/abnahme/E244-global-decor-bridge.md",
+        "src/forest_planet/preview_global_layout.rs"
+      ],
+      "note": "Measured E353 road patch 194-198ms main Update; implement exact bounded published-anchor single-chart projection without duplicate regeneration, preserve provenance, roads clips, source cells, exact old output, split unchanged. If full runtime identity cannot be verified without Doti scope, retain original fallback/request handoff. No source changes Doti runtime/layout.",
+      "updated": "2026-12-31T21:09:23+00:00"
     }
   ],
   "acks": [
@@ -3147,5 +3148,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:08:06+00:00"
+  "reported_at": "2026-12-31T21:09:25+00:00"
 }
