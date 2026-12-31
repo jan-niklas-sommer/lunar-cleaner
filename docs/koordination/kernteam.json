@@ -2004,6 +2004,17 @@
       ],
       "note": "Lasse 31.12. 12:22 setzt Kernteam wieder in Arbeit; strict snow capacity fix, native validation on his PC",
       "updated": "2026-12-31T11:23:16+00:00"
+    },
+    {
+      "task": "E247-CORE-RESTSCANNER-INTEGRATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/restscanner/",
+        "docs/restscanner/followup-20261230.md"
+      ],
+      "note": "User explicitly approves resuming integration of three handed-off branches; existing authored scanner followup, combined validation only",
+      "updated": "2026-12-31T11:28:31+00:00"
     }
   ],
   "acks": [
@@ -2186,5 +2197,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T11:23:17+00:00"
+  "reported_at": "2026-12-31T11:28:31+00:00"
 }
