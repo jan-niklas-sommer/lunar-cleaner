@@ -59,3 +59,63 @@ Die ausgewählten V2-Heimat-/18m-Road-Mesh-Mediane sind damit im selben Durchgan
 Gezielter zusätzlicher produktiver Builder-Regressionsfall: Ein isoliertes Dreieck wird an echter Seed42-Terrain-Niederung mit drei tatsächlich trockenen Eckpunkten und genau bestimmtem Mittelpunkt konstruiert (kein neuer Layout-/Road-Clearance-Nachweis). Der ursprüngliche und beide Kandidaten-Builder verwerfen bei realem Lake-Mittelpunkt und Wetland-Mittelpunkt das Dreieck, während die trockene Kontrollkonfiguration dasselbe Dreieck behält. **9/9 echte Guard-Fälle** im direkten CPU-Prozess bestanden; kein angenäherter Wetland- oder Slope-Grenzwert. Der zurückgehaltene normale Cargo-Unit-Test bleibt zusätzlich Teil der integrierten Prüfung.
 
 Tatsächlicher Beleg `lc-road-subphase-probe-20261231/water_comparison.txt`, SHA256 `df4a09c97f3ef0b5db095c188feb18aa2941a46181048c29e22fd138679b83ce`, Exit 0; Prüfquelle `water_probe.rs` SHA256 `dccfa304dc38278cbc24d2c13ddf06b90d657d99fe2cfa799eef420c88330fff`, exakte drei Road-Quellkopien und tatsächliche Terrain-API-Quellkopie aus Commit f617 daneben. Die zentrale asynchrone Road-Berechnung bleibt zusätzlich nötig, da selbst diese echte Reduktion bei 205–215 ms noch keine flüssige synchrone Main-Thread-Tessellation erlaubt. Integrierte Native-/FPS-/Split-/Koop-Prüfung bleibt offen.
+
+## 01.01.2027 — exakte 14-Schritt-Kontur-Vorauswahl
+
+Quellbasis 062182d9, neuer Algorithmus e8a1cdf7. Der bestehende synchron
+exakte Road-Pfad kann weiter eine CPU-Spitze erzeugen. Die eng begrenzte
+Änderung lässt das 0,5m Gitter, alle 14 Bisections, die zertifizierte
+Innenseite, den ursprünglichen exakten Gewinner/UV/Index und die
+Wasserberechnung unverändert. Nur für maximal 64 tatsächliche, endliche
+kurze Minor-Arcs, nahezu orthonormale Chart-Achsen und validierten
+Radius wird pro Route ein konservativer Sehnen-Cap vorbereitet:
+2*sin(length/4) deckt den Arc um seinen Mittelpunkt, Breite/R
+überschätzt den entsprechenden Chord, 2e-6 dimensionslose Slack deckt
+Rundung. Je kanonischem Rasteredge dieselbe Vorauswahl aller 14
+Midpoints: inverse gnomonische Winkelableitung <=1/R, doppelte
+maximale Koordinatendistanz zum Edge-Mittelpunkt/R plus Slack
+überdeckt die ganze Kante. Das endliche exakte Minimumzeichen <=0
+ist identisch zu ANY unveränderter exakter Stationsabfragen <=0;
+damit entfällt die wiederholte Vollabfrage der nur zum Vorzeichen
+nötigen Distanzen. Endgültige Corner-/UV-Gewinner bleiben unverändert
+nach total_cmp sortiert. Unzulässiger Bereich, zu viele Routen,
+nicht-unit/degenerate/zu lange Arc-Eingaben oder ungültiger Chart
+behalten vollständig die historische Abfrage. Keine Änderung der
+gespeicherten Straße, Terrainhöhe, Kollision oder Frostautorität.
+
+### Tatsächliche isolierte Messung
+
+Aktuelle Original-Produktionsquellen und unveränderte vorherige
+Road-Tessellation bei Seed42/Compact Medium R=2000, tatsächlicher
+Legacy- und ausgewählter V2-Weltprofil, echter DecorStream mit
+Original-Resident-IDs. Cached rustc opt-level=2, originale Bevy Mesh-
+Typen. Eine separat aktivierbare reine edge_station-Aufrufzählung
+in den temporären Quellen, deaktiviert während der Zeitmessungen.
+Exakte produktive Ausdrücke unverändert, drei Alt-/Neu-Paarmessungen
+je Chart, Median; keine Cargo-/GPU-/native Spielausführung.
+
+| Chart | Alt edge_station | Neu edge_station | Alt ms | Neu ms | Raster / Vertices / Dreiecke |
+|---|---:|---:|---:|---:|---|
+| Legacy Heimat | 1.503.125 | 525.568 | 185.904 | 97.547 | 24414 / 16018 / 26054 |
+| Legacy +18m | 1.503.723 | 525.933 | 211.671 | 127.608 | 24429 / 16025 / 26069 |
+| V2 Heimat | 1.412.775 | 483.267 | 215.759 | 123.654 | 22945 / 15430 / 25240 |
+| V2 +18m | 1.413.321 | 484.246 | 208.242 | 132.133 | 23013 / 15445 / 25275 |
+
+**8/8 echte Charts bitgenau gleich** (vier weitere Pol-/Nahtcharts ohne
+Straßen, null Aufrufe): alle f64 Körperpositionen, Normalen und Directions
+über to_bits, alle f32 UVs über to_bits, exakt gleiche Reihenfolge/
+Indizes/Rasterzellen/Vertex- und Dreieckzahlen, Wet-Reject-Zähler
+(hier jeweils null), tatsächliche Bevy-Mesh-Positions-/Normalen-/
+UV-/Indexarrays ebenfalls gleich. Unveränderte Materialien/Painter und
+physischer Straßenvertrag. Tatsächliche edge_station-Aufrufe ca. 65–66%
+weniger; isolierte Mesh-Mediane ca. 37–48% kürzer. Keine Behauptung,
+dass die synchrone Restzeit für 60 FPS reicht oder das native Flackern
+behoben ist. Der neue produktive Unit-Test vergleicht zusätzlich
+vollständige Alt-Sign-Abfragen an echten Rasteredge-Proben und
+außergewöhnliche Fallbacks; zentraler Cargo-Test bleibt offen.
+
+Beleg: private tools/world_design/large/.historical-fixture/
+road_contour_compare.rs.txt SHA256 f77f81a4f0655ed1b4bfc6d5c19ba77c1ba197633e4981f640e3dbba0c90bd1d; Prüferquelle
+road_contour_compare.rs SHA256 1446a110a11b9372953cdac23a65b307cbe64074a90e4ef4216d9be782279a13. Temporäre Quellen/EXE nicht
+eingecheckt. Tatsächlicher integrierter Native-Frame-/Slow-Walk-
+und Sichtnachweis bleibt offen, keine neue Performancefreigabe.
