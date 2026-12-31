@@ -36,26 +36,23 @@ fn draw(state: u32) -> (usize, u32) {
 }
 
 impl Takes {
-    pub(super) fn select(&self, original: &Arc<[f32]>) -> Arc<[f32]> {
+    pub(super) fn select_index(&self) -> usize {
         // A clip may be shared between local and remote playback. Only the
         // draw needs atomicity. Sample arrays never change after loading.
         let mut old = self.state.load(Ordering::Relaxed);
         loop {
             let (index, new) = draw(old);
-            match self
-                .state
-                .compare_exchange_weak(old, new, Ordering::Relaxed, Ordering::Relaxed)
-            {
-                Ok(_) => {
-                    return if index == 0 {
-                        original.clone()
-                    } else {
-                        self.other[index - 1].clone()
-                    };
-                }
+            match self.state.compare_exchange_weak(old, new, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return index,
                 Err(seen) => old = seen,
             }
         }
+    }
+    pub(super) fn samples(&self,index:usize)->Option<&Arc<[f32]>> {
+        index.checked_sub(1).and_then(|i|self.other.get(i))
+    }
+    pub(super) fn select(&self, original: &Arc<[f32]>) -> Arc<[f32]> {
+        self.samples(self.select_index()).unwrap_or(original).clone()
     }
 }
 
