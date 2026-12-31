@@ -1,0 +1,133 @@
+{
+  "normalized_witness_sha256": "3ad6746cb99069d5c3729d2ce730278f2c9ee9cc47622d0520100323e9201692",
+  "report": {
+    "small": {
+      "recipe": 2,
+      "radius": 1000.0,
+      "frost_resolution": 131072,
+      "sites": 6,
+      "roads": 182,
+      "generation_s": 1.715,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Funkeltau",
+          "6",
+          "7"
+        ]
+      },
+      "homes": 24,
+      "home_distribution": {
+        "4": 6
+      },
+      "planned_buildings": 30,
+      "loaded_buildings": 30,
+      "services": 6,
+      "plazas": 6,
+      "planner_pads": 41,
+      "detail_placements": 41,
+      "model_omissions": 0,
+      "detail_omission_reasons": {},
+      "archetypes": {
+        "ForkMarket": 1,
+        "LaneHamlet": 4,
+        "Courtyard": 1
+      },
+      "exact_repeats": 3,
+      "entry_pass": 30,
+      "entry_failed": 0,
+      "entry_failures": [],
+      "max_sampled_step": 0.20715,
+      "max_placement_ms": 15.068,
+      "raw_summary": "sites=6 homes=24 buildings=30 services=6 plazas=6 anchors=41 detail_placements=41 detail_parts=41 support_fail=0 entry_fail=0 detail_fail=0 repeat_exact=3 max_step=0.207150 max_build_ms=15.068 elapsed_s=1.880 homes_distribution={4: 6} omitted={\"planner_missing_slot_2\": 1, \"planner_missing_slot_4\": 2, \"planner_missing_slot_6\": 4, \"planner_missing_slot_8\": 6}"
+    },
+    "medium": {
+      "recipe": 2,
+      "radius": 2000.0,
+      "frost_resolution": 262144,
+      "sites": 24,
+      "roads": 939,
+      "generation_s": 7.4,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Taukranz",
+          "24",
+          "10"
+        ]
+      },
+      "homes": 96,
+      "home_distribution": {
+        "4": 24
+      },
+      "planned_buildings": 120,
+      "loaded_buildings": 120,
+      "services": 24,
+      "plazas": 24,
+      "planner_pads": 163,
+      "detail_placements": 156,
+      "model_omissions": 7,
+      "detail_omission_reasons": {
+        "slot_2_TerrainSupport": 4,
+        "slot_1_TerrainSupport": 3
+      },
+      "archetypes": {
+        "ForkMarket": 6,
+        "LaneHamlet": 8,
+        "Courtyard": 10
+      },
+      "exact_repeats": 3,
+      "entry_pass": 120,
+      "entry_failed": 0,
+      "entry_failures": [],
+      "max_sampled_step": 0.239539,
+      "max_placement_ms": 30.889,
+      "raw_summary": "sites=24 homes=96 buildings=120 services=24 plazas=24 anchors=163 detail_placements=156 detail_parts=162 support_fail=0 entry_fail=0 detail_fail=0 repeat_exact=3 max_step=0.239539 max_build_ms=30.889 elapsed_s=7.905 homes_distribution={4: 24} omitted={\"model_1_TerrainSupport\": 3, \"model_2_TerrainSupport\": 4, \"planner_missing_slot_2\": 2, \"planner_missing_slot_3\": 1, \"planner_missing_slot_4\": 5, \"planner_missing_slot_5\": 7, \"planner_missing_slot_6\": 20, \"planner_missing_slot_8\": 18}"
+    },
+    "large": {
+      "recipe": 2,
+      "radius": 6250.0,
+      "frost_resolution": 1048576,
+      "sites": 120,
+      "roads": 4857,
+      "generation_s": 52.03,
+      "atlas": {
+        "status": "PASS",
+        "values": [
+          "Die Weite der sechs Haine",
+          "120",
+          "41"
+        ]
+      },
+      "homes": 480,
+      "home_distribution": {
+        "4": 120
+      },
+      "planned_buildings": 600,
+      "loaded_buildings": 600,
+      "services": 120,
+      "plazas": 120,
+      "planner_pads": 799,
+      "detail_placements": 763,
+      "model_omissions": 36,
+      "detail_omission_reasons": {
+        "slot_1_TerrainSupport": 15,
+        "slot_2_TerrainSupport": 17,
+        "slot_0_TerrainSupport": 4
+      },
+      "archetypes": {
+        "LaneHamlet": 54,
+        "ForkMarket": 16,
+        "Courtyard": 50
+      },
+      "exact_repeats": 3,
+      "entry_pass": 600,
+      "entry_failed": 0,
+      "entry_failures": [],
+      "max_sampled_step": 0.237859,
+      "max_placement_ms": 36.302,
+      "raw_summary": "sites=120 homes=480 buildings=600 services=120 plazas=120 anchors=799 detail_placements=763 detail_parts=783 support_fail=0 entry_fail=0 detail_fail=0 repeat_exact=3 max_step=0.237859 max_build_ms=36.302 elapsed_s=54.171 homes_distribution={4: 120} omitted={\"model_0_TerrainSupport\": 4, \"model_1_TerrainSupport\": 15, \"model_2_TerrainSupport\": 17, \"planner_missing_slot_1\": 1, \"planner_missing_slot_2\": 5, \"planner_missing_slot_3\": 12, \"planner_missing_slot_4\": 36, \"planner_missing_slot_5\": 31, \"planner_missing_slot_6\": 95, \"planner_missing_slot_7\": 1, \"planner_missing_slot_8\": 100}"
+    }
+  },
+  "support_or_detail_error_rows": []
+}

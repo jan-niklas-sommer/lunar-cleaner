@@ -3,7 +3,7 @@
 //! hint for reconstructing the exact selected host profile locally. It is not
 //! authentication and does not add a competing authority or a network mode.
 use crate::{
-    global_save_adapter::{GlobalSaveProfile,planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles}},
+    global_save_adapter::{GlobalSaveProfile,planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles,PLANET_SIZE_PROFILE_VERSION,CURATED_PLANET_SIZE_PROFILE_VERSION}},
     preview_coop::{JoinTicket,TransportScope},
     product_startup::{ProductJoinSource,ProductInviteTarget,ProductPrebootstrapJoinSource},
     replica::WorldIdentity,
@@ -66,6 +66,17 @@ fn decode_hex<const N:usize>(text:&str)->Option<[u8;N]>{
 fn decimal<T:std::str::FromStr+ToString>(text:&str)->Option<T>{
     text.parse::<T>().ok().filter(|v|v.to_string()==text)
 }
+// The envelope version and the selected terrain/layout recipe version are
+// independent. Reconstruct only from the explicit frozen size key + version;
+// equal radius/raster cannot distinguish historical and curated worlds.
+fn selected_profile(sizes:&PlanetSizeProfiles,size:PlanetSize,version:u32)->Result<PlanetSizeProfile,String>{
+    let original=sizes.get(size);
+    match version {
+        PLANET_SIZE_PROFILE_VERSION=>Ok(original),
+        CURATED_PLANET_SIZE_PROFILE_VERSION=>Ok(original.with_curated_layout()),
+        _=>Err("unsupported private selected world recipe version".into()),
+    }
+}
 fn encode_body(size:PlanetSizeProfile,seed:u64,layout_digest:[u8;32],ticket:JoinTicket)->String{
     let layout=size.layout_settings();
     let entries=[MAGIC.to_owned(),ticket.scope().label().to_owned(),ticket.address.to_string(),
@@ -92,11 +103,12 @@ fn parse_body(contents:&[u8],scope:TransportScope,sizes:&PlanetSizeProfiles)->Re
     let address=lines[2].parse().map_err(|_|"invalid private selected join address")?;
     let epoch=decimal::<u64>(lines[3]).ok_or("invalid private selected join epoch")?;
     let profile=decimal::<u64>(lines[4]).ok_or("invalid private selected join profile")?;
-    let size=sizes.get(PlanetSize::from_key(lines[6]).ok_or("invalid private selected size identifier")?);
+    let size=selected_profile(sizes,PlanetSize::from_key(lines[6]).ok_or("invalid private selected size identifier")?,
+        decimal::<u32>(lines[7]).ok_or("invalid private selected world recipe version")?)?;
     let seed=decimal::<u64>(lines[8]).ok_or("invalid private selected world seed")?;
     let radius_bits=u64::from_be_bytes(decode_hex::<8>(lines[9]).ok_or("invalid private selected world radius")?);
     let layout=size.layout_settings();
-    if decimal::<u32>(lines[7])!=Some(size.version()) || radius_bits!=size.radius_m().to_bits()
+    if radius_bits!=size.radius_m().to_bits()
         || decimal::<u32>(lines[10])!=Some(size.face_resolution())
         || decimal::<u32>(lines[11])!=Some(size.terrain_recipe().biome_version())
         || decimal::<u16>(lines[12])!=Some(size.compact_snapshot_version())
@@ -217,7 +229,7 @@ fn read_approved_product_envelope(source:&impl ExactProductInviteSource)->Result
 pub(super) fn read_product_selected_join_ticket(source:&ProductJoinSource,scope:TransportScope,
     sizes:&PlanetSizeProfiles)->Result<SelectedJoinTicket,String>{
     let required=source.size_profile();
-    if sizes.get(required.size())!=required{return Err("selected product invitation uses a foreign local size table".into());}
+    if selected_profile(sizes,required.size(),required.version())?!=required{return Err("selected product invitation uses a foreign local size table".into());}
     let bytes=read_approved_product_envelope(source)?;
     let hint=parse_body(&bytes,scope,sizes)?.ok_or("selected product world requires V2 private invitation")?;
     source.check_selected_world(hint.size(),hint.seed(),hint.claimed_world().profile)?;Ok(hint)
@@ -296,12 +308,23 @@ mod tests{
     #[test]
     fn strict_v2_hint_parses_all_sizes_and_rejects_mismatched_metadata(){
         let table=sizes();
-        for size in table.iter(){
+        for size in table.iter().flat_map(|p|[p,p.with_curated_layout()]){
             let ticket=fake_ticket();let body=encode_body(size,42,[3;32],ticket);
             let selected=parse_body(body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
             assert_eq!(selected.size(),size);assert_eq!(selected.seed(),42);
             assert_eq!(selected.claimed_world(),ticket.world);assert_eq!(selected.layout_digest,[3;32]);
             assert_eq!(selected.ticket.token_hex(),ticket.token_hex());
+            assert_eq!(encode_body(selected.size(),selected.seed(),selected.layout_digest,selected.ticket),body);
+            // Every frozen physical field is identical to V1. Only the actual
+            // recipe marker changes, never envelope, address or capability bytes.
+            let historical=encode_body(table.get(size.size()),42,[3;32],ticket);
+            assert_eq!(body.lines().enumerate().filter(|(i,_)|*i!=7).collect::<Vec<_>>(),historical.lines().enumerate().filter(|(i,_)|*i!=7).collect::<Vec<_>>());
+            for version in ["0","3","02","-1","4294967296"]{
+                let mut lines:Vec<_>=body.lines().collect();lines[7]=version;
+                assert!(parse_body((lines.join("\n")+"\n").as_bytes(),TransportScope::LocalOnly,&table).is_err());
+            }
+            let mut lines:Vec<_>=body.lines().collect();lines[6]=if size.size()==PlanetSize::Small{"large"}else{"small"};
+            assert!(parse_body((lines.join("\n")+"\n").as_bytes(),TransportScope::LocalOnly,&table).is_err());
             for i in [3usize,4,5,6,7,9,10,11,12,13,14,15,16,17]{
                 let mut lines:Vec<_>=body.lines().collect();lines[i]="invalid";
                 let corrupt=lines.join("\n")+"\n";
@@ -316,6 +339,35 @@ mod tests{
         // V1 is dispatched, not accepted or reconstructed by the new parser.
         assert!(parse_body(b"FOREST_SESSION_JOIN_V1\n",TransportScope::LocalOnly,&table).unwrap().is_none());
         assert!(parse_body(b"FOREST_SESSION_JOIN_V3\n",TransportScope::LocalOnly,&table).is_err());
+    }
+    #[test]
+    fn curated_hint_matches_only_actual_curated_layout_and_world(){
+        let table=sizes();let historical=table.get(PlanetSize::Small);let curated=historical.with_curated_layout();
+        let original_terrain=historical.terrain(42).unwrap();let original_layout=crate::layout::ForestLayout::new(&original_terrain,historical.layout_settings()).unwrap();
+        let original_profile=crate::global_save_adapter::global_save_profile(&original_terrain,&original_layout,0.15).unwrap();
+        let curated_terrain=curated.terrain(42).unwrap();let curated_layout=crate::layout::ForestLayout::new(&curated_terrain,curated.layout_settings()).unwrap();
+        let curated_profile=crate::global_save_adapter::global_save_profile(&curated_terrain,&curated_layout,0.15).unwrap();
+        assert_eq!(curated_profile.selected_size(),Some(curated));assert_eq!(original_profile.selected_size(),Some(historical));
+        assert!(curated.matches_geometry(original_profile.identity().radius_m,original_profile.face_resolution()));
+        let digest=curated_profile.identity().layout.recipe_digest;
+        assert_ne!(digest,original_profile.identity().layout.recipe_digest);
+        let ticket=fake_ticket();let body=validated_selected_body(ticket,&curated_profile,ticket.world).unwrap();
+        let hint=parse_body(body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
+        assert_eq!(hint.size(),curated);assert!(hint.verify_world(&curated_profile,ticket.world).is_ok());
+        assert!(hint.ticket_for_profile(&original_profile).is_err());
+        assert!(hint.verify_world(&curated_profile,WorldIdentity{epoch:8,profile:25}).is_err());
+        assert!(hint.verify_world(&curated_profile,WorldIdentity{epoch:7,profile:26}).is_err());
+        // A plausible relabelled hint is still untrusted. It must not pass even
+        // when the radius/raster and all other version-independent terms match.
+        for (size,seed,hash) in [(historical,42,digest),(curated,43,digest),(curated,42,[9;32]),(table.get(PlanetSize::Medium).with_curated_layout(),42,digest)]{
+            let bad=encode_body(size,seed,hash,ticket);
+            let bad_hint=parse_body(bad.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
+            assert!(bad_hint.verify_world(&curated_profile,ticket.world).is_err());
+        }
+        let old_body=validated_selected_body(ticket,&original_profile,ticket.world).unwrap();
+        let old_hint=parse_body(old_body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
+        assert_eq!(old_hint.size(),historical);assert!(old_hint.verify_world(&original_profile,ticket.world).is_ok());
+        assert!(old_hint.verify_world(&curated_profile,ticket.world).is_err());
     }
     #[test]
     fn base_world_must_match_before_the_existing_auth_constructor(){
