@@ -57,7 +57,10 @@ def report(trace: Path, frames: Path, limit=6):
                            'overlap_ms':overlap/1000,'start_from_anchor_ms':(s.start-start)/1000,'end_from_anchor_ms':(s.end-start)/1000})
         slow.append({'frame':frame,'phase':phase,'app_gap_ms':gap,'anchor_gap_ms':(end-start)/1000,
                      'inclusive_span_overlaps':sorted(pieces,key=lambda p:-p['overlap_ms'])})
-    return {'scope':'CPU instrumented inclusive wall-time spans clipped to exact same-run Last marker windows; do not sum nested or parallel spans, not GPU or displayed FPS',
+    road_witness={name:sum(s.pid==witness['pid'] and s.name.rstrip(': ')==name and s.end>s.start for s in spans)
+                  for name in ('game_road_mesh_cpu','game_road_mesh_worker')}
+    return {'road_mode_complete_spans':road_witness,
+            'scope':'CPU instrumented inclusive wall-time spans clipped to exact same-run Last marker windows; do not sum nested or parallel spans, not GPU or displayed FPS',
             'trace_sha256':digest(trace),'frames_sha256':digest(frames),'anchors':witness,'counts':counts,
             'window':{'first_play_frame':int(rows[first]['frame']),'last_frame':post[-1][0], 'dimensions_present_mode':dims,'transitions':transitions},
             'all_post_first_play_including_late_loading':frame_stats([x[1] for x in post]),
