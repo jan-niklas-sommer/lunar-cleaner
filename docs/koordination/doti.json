@@ -2448,14 +2448,14 @@
     },
     {
       "task": "E346-ICONS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "assets/ui/alw/icons/",
         "docs/abnahme/E346-doti.md"
       ],
-      "note": "User rejected bulk; only single model-referenced Feuerzeug first. Approved alias list empty; WIP bulk saved separate, no integration.",
-      "updated": "2026-12-31T15:20:27+00:00"
+      "note": "One original model-referenced Feuerzeug icon and 32/64/96/192px proof delivered; waiting on Jan visual direction. No batch generation, approved runtime alias list empty. Source layout candidate cbfc9255 already handed off.",
+      "updated": "2026-12-31T15:39:42+00:00"
     },
     {
       "task": "E348-HUD",
@@ -2599,5 +2599,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:38:52+00:00"
+  "reported_at": "2026-12-31T15:39:42+00:00"
 }
