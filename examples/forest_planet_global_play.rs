@@ -1419,7 +1419,11 @@ struct NativeSessionPlay {
     wetness_frontier: Option<SessionWetnessFrontier>,
     history_ready: bool,
     pending: SnowDirtyQueue,
+    // Exact current frost mesh, required by proof/replica/HD gates.
     snow_ready: bool,
+    // Only the already-admitted same-owner active shell under the direct
+    // Compact Solo body. Pending refinement is presentation, not authority.
+    local_snow_resident_ready: bool,
     fatal_visual: bool,
     status: String,
     shop: bool,
@@ -1434,7 +1438,27 @@ struct NativeExtendedPrepared {
     guest_industry_topology:Option<global_extended_owner::GuestIndustryTopologyRead>,
     ticket_out:Option<PathBuf>,
 }
+fn local_snow_scene_gate(exact:bool,resident:bool,direct_compact_solo:bool)->bool {
+    exact || (resident && direct_compact_solo)
+}
+#[test]
+fn direct_compact_snow_refinement_never_admits_missing_or_foreign_shell() {
+    assert!(local_snow_scene_gate(true,false,false));
+    assert!(local_snow_scene_gate(false,true,true));
+    assert!(!local_snow_scene_gate(false,false,true));
+    assert!(!local_snow_scene_gate(false,true,false));
+    assert!(!local_snow_scene_gate(false,false,false));
+}
 impl NativeSessionPlay {
+    fn scene_snow_usable(&self)->bool {
+        let local=self.bridge.role()==SessionRole::Solo
+            && self.bridge.compact_tool_only_profile().is_some()
+            && self.normal_tree_tag.is_none()
+            && !self.bridge.local_split_selected()
+            && self.bridge.surface().is_some_and(FrostSurface::is_compact);
+        self.history_ready && !self.fatal_visual && self.bridge.fault().is_none()
+            && local_snow_scene_gate(self.snow_ready,self.local_snow_resident_ready,local)
+    }
     fn revoke_jetpack_input(&mut self){self.jetpack_held=false;self.jetpack_hold_armed=false;}
     fn open(
         role: SessionRole, root: &Path, terrain: &Arc<ForestTerrain>,
@@ -1800,7 +1824,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, pending: SnowDirtyQueue::default(), snow_ready: false,
+            history_ready: false, pending: SnowDirtyQueue::default(), snow_ready: false, local_snow_resident_ready:false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -1832,7 +1856,7 @@ impl NativeSessionPlay {
         stream.snow_candidate_chunks()
     }
     fn refresh_resident_frost(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
-        self.pending.clear();self.snow_ready=false;
+        self.pending.clear();self.snow_ready=false;self.local_snow_resident_ready=false;
         let Some(frost)=self.bridge.surface() else{self.history_ready=false;return Ok(());};
         if frost.radius_m().to_bits()!=stream.terrain().radius_m().to_bits(){return Err("foreign current frost render profile".into());}
         // Ready means that the actual authority/replica is present and valid,
@@ -3494,7 +3518,7 @@ fn native_session_input(
     if play.bridge.station_solo_pending(){play.queued=None;play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
     let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
-    let scene_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&world.center.is_some()&&play.history_ready&&play.snow_ready
+    let scene_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&world.center.is_some()&&play.scene_snow_usable()
         && play.object_scene_frame==Some(pilot.frame)&&read_current&&!play.fatal_visual&&play.bridge.fault().is_none()
         &&(play.bridge.hd_combined_network_terms().is_none()||combined_static.as_ref().is_some_and(|s|s.matches(&play,pilot.frame)))
         &&normal_body_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet_gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref());
@@ -3741,7 +3765,7 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                 }else if selected_hd&&play.status.starts_with("HD-Weltaufbau:"){play.status.clear();}
-                let scene_before=native_split::primary_scene_ready(&play.bridge,&stream)&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
+                let scene_before=native_split::primary_scene_ready(&play.bridge,&stream)&&world.resource::<WorldView>().center.is_some()&&play.scene_snow_usable()
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
                     && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear&&combined_current;
@@ -5184,6 +5208,7 @@ struct SnowSyncRead<'a> {
     status: &'a mut String,
     fatal_visual: &'a mut bool,
     snow_ready: &'a mut bool,
+    local_resident_ready: Option<&'a mut bool>,
     strict_session: bool,
     owner:SnowFrostOwner,
 }
@@ -5417,11 +5442,14 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
     if let Some(legacy)=legacy{
         let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
         Some(SnowSyncRead{frost,pending,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
-            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
+            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,local_resident_ready:None,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
-        let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,..}=session;
+        let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
+        *local_snow_resident_ready=false;
         let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*snow_ready=false;return None;};
         let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.scene_world_identity()};
+        let local_continuity=bridge.role()==SessionRole::Solo && bridge.compact_tool_only_profile().is_some()
+            && !bridge.local_split_selected() && normal_tree_tag.is_none() && !seated && frost.is_compact();
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
         let partner_camera=if bridge.local_split_selected(){
@@ -5433,7 +5461,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         }else{None};
         Some(SnowSyncRead{frost,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
-                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,strict_session:true,owner})
+                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,owner})
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){
@@ -5794,8 +5822,15 @@ fn sync_snow(
         PendingSnowRefinement::retain_live(&mut snow.staged_refinement, &staged_wanted);
         snow.retain_completed(&wanted,&staged_wanted);
         play.pending.retain_frontiers(|id|wanted.contains_key(&id)||staged_wanted.contains_key(&id));
-        *play.snow_ready=!*play.fatal_visual&&stream.state().grid().cell_for(pilot.dir).is_some_and(|id|
-            snow.resident.get(&id).is_some_and(|r|wanted.get(&id)==Some(&(r.parent,r.request)))&&!play.pending.contains(&id));
+        // Their real active parent/request still matches the previously
+        // published shell; no stale/replaced world, hidden LOD or missing row.
+        // The shell has SceneContactTag::Ignore; contact/economy continue to
+        // use the actual canonical Frost and current object-scene witnesses.
+        let local_cell=stream.state().grid().cell_for(pilot.dir);
+        let resident=!*play.fatal_visual&&local_cell.is_some_and(|id|
+            snow.resident.get(&id).is_some_and(|r|wanted.get(&id)==Some(&(r.parent,r.request))));
+        *play.snow_ready=resident&&local_cell.is_some_and(|id|!play.pending.contains(&id));
+        if let Some(local)=play.local_resident_ready.as_deref_mut(){*local=resident;}
         return;
     }
     // Historical opt-out preserves existing mesh timing and proof contract.
