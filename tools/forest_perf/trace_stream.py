@@ -19,7 +19,7 @@ from trace_analyze import FRAME_RE, PULSE_RE, STAGES, ident
 
 MAX_LINE = 1024*1024
 MAX_NAMES = 8192
-MAX_NAME_CHARS = 2048
+MAX_NAME_CHARS = 4096
 MAX_LANES = 256
 MAX_DEPTH = 256
 MAX_ACTIVE = 4096
@@ -249,8 +249,12 @@ class Streaming:
             self.stats[key]=Stats()
         self.stats[key].add(end-start)
 
-    def report(self):
-        require(self.active==0,"unmatched begin at file end")
+    def report(self,allow_open_tail=False):
+        if self.active:
+            require(allow_open_tail,"unmatched begin at file end")
+        self.counts["unmatched_begin_at_complete_file_end"]=self.active
+        open_tail=[dict(pid=k[0],tid=k[1],name=name,category=cat,start_ns=start)
+                   for k,stack in self.lanes.items() for start,name,cat,_ in stack]
         require(self.counts["complete_spans"]>0,"no synchronous spans")
         if self.rows:
             require(self.frame_common>0,"no matching actual frame markers")
@@ -259,6 +263,8 @@ class Streaming:
         results=[dict(category=k[0],name=k[1],**v.report()) for k,v in self.stats.items()]
         results.sort(key=lambda r:r["total_ns"],reverse=True)
         return dict(counts=dict(self.counts),lanes=len(self.lanes),
+                    integrity="complete_json_open_spans_omitted" if self.active else "complete_synchronous_pairs",
+                    unmatched_open_tail=open_tail,
                     thread_names=[dict(pid=k[0],tid=k[1],name=v) for k,v in self.names.items()],
                     inclusive_spans=results,
                     frame_markers=dict(count=len(self.frame_ids),exact_csv_matches=self.frame_common,
@@ -268,13 +274,13 @@ class Streaming:
                         causal_pairs="unavailable_in_streaming_summary"))
 
 
-def summarize(trace,frames,max_bytes):
+def summarize(trace,frames,max_bytes,allow_open_tail=False):
     state=Streaming(native_rows(frames));sha=hashlib.sha256()
     for e in events(trace,sha,max_bytes):
         state.consume(e)
     return dict(trace_sha256=sha.hexdigest(),
                 scope="exact per-category/name inclusive counts and summed/max durations after nanosecond rounding of actual Chrome timestamps; dynamic frame/pulse names grouped by actual marker kind/stage; power-of-two histogram quantile bounds only; no exclusive time, causal pairs, CPU cycles, GPU or display FPS",
-                **state.report())
+                **state.report(allow_open_tail))
 
 
 def main():
@@ -283,6 +289,7 @@ def main():
     p.add_argument("--frames",type=Path)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--max-mib",type=int,required=True,help="explicit bounded maximum; 1..4096 MiB")
+    p.add_argument("--allow-open-tail",action="store_true",help="explicit partial diagnostic; complete JSON, omit unmatched final B spans only")
     p.add_argument("--exe",type=Path,required=True)
     p.add_argument("--asset-manifest",type=Path,required=True)
     p.add_argument("--commit",required=True)
@@ -290,15 +297,16 @@ def main():
     a=p.parse_args()
     require(1<=a.max_mib<=4096 and re.fullmatch(r"[a-f0-9]{40}",a.commit),"invalid explicit cap or commit")
     require(not a.output.exists(),"output already exists")
-    report=summarize(a.trace,a.frames,a.max_mib*1024*1024)
+    report=summarize(a.trace,a.frames,a.max_mib*1024*1024,a.allow_open_tail)
     report["metadata"]=dict(commit=a.commit,scenario=a.scenario,exe_sha256=digest(a.exe),
                             asset_manifest_sha256=digest(a.asset_manifest))
     with a.output.open("x",encoding="utf-8") as f:
         json.dump(report,f,indent=2,allow_nan=False);f.write("\n")
-    print("streaming CPU interval summary only",report["counts"])
+    print("streaming CPU interval summary only",report["integrity"],report["counts"])
+    return 2 if report["unmatched_open_tail"] else 0
 
 
 if __name__=="__main__":
-    try: main()
+    try: raise SystemExit(main())
     except (OSError,ValueError,TypeError,KeyError,OverflowError) as e:
         raise SystemExit(f"Streaming trace refused: {e}")

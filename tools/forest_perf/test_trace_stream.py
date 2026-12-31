@@ -74,6 +74,17 @@ class StreamingTests(unittest.TestCase):
             self.path.write_text(actual_lines(rows))
             with self.assertRaises(ValueError):summarize(self.path,None,1024*1024)
 
+    def test_explicit_partial_open_tail_never_reconstructs_span(self):
+        rows=[event("B",1,"runner"),event("B",2,"child"),event("E",3,"child")]
+        self.path.write_text(actual_lines(rows))
+        with self.assertRaises(ValueError):summarize(self.path,None,1024*1024)
+        report=summarize(self.path,None,1024*1024,allow_open_tail=True)
+        self.assertEqual(report["integrity"],"complete_json_open_spans_omitted")
+        self.assertEqual(report["unmatched_open_tail"][0]["name"],"runner")
+        self.assertEqual([x["name"] for x in report["inclusive_spans"]],["child"])
+        self.path.write_text(actual_lines(rows)[:-1])
+        with self.assertRaises(ValueError):summarize(self.path,None,1024*1024,allow_open_tail=True)
+
     def test_bounds_and_actual_writer_layout(self):
         self.path.write_text(actual_lines([event("X",1,"a",dur=1),event("X",2,"b",dur=1)]))
         with self.assertRaises(ValueError):summarize(self.path,None,10)
