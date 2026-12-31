@@ -2206,27 +2206,6 @@
       "updated": "2026-12-31T12:28:48+00:00"
     },
     {
-      "task": "BUG-B11-B13-B14-FROST",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_scene_contact.rs",
-        "src/forest_planet/global_building_frost_deform.rs",
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "src/forest_planet/global_frost_scene.rs",
-        "src/forest_planet/object_mark_presentation_cache.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "src/forest_planet/global_object_area_assets.rs",
-        "src/forest_planet/ice_shell/geometry.rs",
-        "src/forest_planet/ice_shell/mod.rs",
-        "docs/abnahme/E343-object-perf-doti.md",
-        "docs/abnahme/E342-asset-bank-doti.md"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:23+00:00"
-    },
-    {
       "task": "BUG-B15-B18-SETTINGS",
       "slot": null,
       "state": "ready",
@@ -2313,17 +2292,6 @@
       "updated": "2026-12-31T13:52:31+00:00"
     },
     {
-      "task": "ROUND4-ECONOMY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_generator_power.rs"
-      ],
-      "note": "Derived spatial source query and exact one-pass power aggregation; source only.",
-      "updated": "2026-12-31T14:31:28+00:00"
-    },
-    {
       "task": "ROUND4-STREAM",
       "slot": 3,
       "state": "working",
@@ -2345,6 +2313,41 @@
       ],
       "note": "Canonical sorted checkpoint comparisons, legacy bytes unchanged.",
       "updated": "2026-12-31T14:31:30+00:00"
+    },
+    {
+      "task": "ROUND4-STARTUP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_life_proof.rs"
+      ],
+      "note": "Native proof visibility/loading lifecycle and crash root investigation; source only.",
+      "updated": "2026-12-31T14:32:32+00:00"
+    },
+    {
+      "task": "ROUND4-RUNTIME",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_scene_contact.rs",
+        "examples/support/forest_weather_shelter.rs",
+        "examples/support/forest_session_robot_audio.rs",
+        "examples/support/forest_session_supply_audio.rs"
+      ],
+      "note": "Candidate-direct roof queries and bounded exact top-k audio.",
+      "updated": "2026-12-31T14:32:34+00:00"
+    },
+    {
+      "task": "ROUND4-ECONOMY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_generator_power.rs",
+        "src/forest_planet/progression.rs"
+      ],
+      "note": "Spatial source lookup, exact power sum, O(1) receipt totals.",
+      "updated": "2026-12-31T14:32:37+00:00"
     }
   ],
   "acks": [
@@ -2422,5 +2425,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:31:31+00:00"
+  "reported_at": "2026-12-31T14:32:37+00:00"
 }
