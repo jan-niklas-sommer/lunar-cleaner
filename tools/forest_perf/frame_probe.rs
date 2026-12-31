@@ -6,7 +6,92 @@ use std::{
     fs::OpenOptions,
     io::{BufWriter, Write},
     time::Instant,
+    sync::atomic::{AtomicBool,AtomicU64,Ordering},
 };
+
+// Only installed for an explicit trace+CSV diagnostic run. In ordinary play
+// the existing frame probe installs no systems, and marker callers return
+// after one relaxed atomic load (no clocks, allocation, span or ID creation).
+static MARKERS:AtomicBool=AtomicBool::new(false);
+static CURRENT_FRAME:AtomicU64=AtomicU64::new(0);
+static NEXT_PULSE:AtomicU64=AtomicU64::new(0);
+static NEXT_JOB:AtomicU64=AtomicU64::new(0);
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct TracePulseId(u64);
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum TracePulseStage{Input,Enqueue,WorkerBegin,WorkerEnd,Publish,Hud,ToolVisible}
+impl TracePulseStage{
+    const fn label(self)->&'static str{match self{
+        Self::Input=>"input",Self::Enqueue=>"enqueue",Self::WorkerBegin=>"worker_begin",
+        Self::WorkerEnd=>"worker_end",Self::Publish=>"publish",Self::Hud=>"hud",Self::ToolVisible=>"tool_visible",
+    }}
+}
+/// Caller must supply the actual admitted job/frontier; no diagnostic ID is
+/// permitted to grant authority. `None` is unbound (job_id=0), not a guessed
+/// first job. Frontier 0 is valid; explicit `frontier_known` distinguishes it.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct TraceJob{job_id:u64,frontier:u64}
+
+pub(crate) fn trace_markers_enabled()->bool{MARKERS.load(Ordering::Relaxed)}
+
+/// Call only at a real observed input event. Copy the returned trace-only ID
+/// through the existing receipt and accepted async job; never mint a second
+/// ID to fill a missing stage, and never write it into gameplay/save state.
+pub(crate) fn trace_input()->Option<TracePulseId>{
+    if !trace_markers_enabled()||CURRENT_FRAME.load(Ordering::Relaxed)==0{return None;}
+    let previous=NEXT_PULSE.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|v|v.checked_add(1)).ok()?;
+    let pulse=TracePulseId(previous+1);
+    trace_pulse(Some(pulse),TracePulseStage::Input,None);
+    Some(pulse)
+}
+
+/// Mint a bounded, process-local diagnostic job ID only at a real admitted
+/// enqueue (not on candidate selection). Copy the actual frontier directly
+/// from the existing accepted SnowJobKey. No pulse association => no marker.
+pub(crate) fn trace_enqueue(pulse:Option<TracePulseId>,frontier:u64)->Option<TraceJob>{
+    if !trace_markers_enabled()||pulse.is_none()||CURRENT_FRAME.load(Ordering::Relaxed)==0{return None;}
+    let previous=NEXT_JOB.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|v|v.checked_add(1)).ok()?;
+    let job=TraceJob{job_id:previous+1,frontier};
+    trace_pulse(pulse,TracePulseStage::Enqueue,Some(job));
+    Some(job)
+}
+
+/// Trace-only instant witness represented by a very short entered INFO span:
+/// Bevy 0.20.1 ChromeLayer names spans with formatted fields (unlike events).
+/// Async worker may cross frame boundary; ID is the last STARTED native probe
+/// frame at the instant of observation, not a render-complete/display timestamp.
+/// No payload text, coordinates, secret, unbounded collections or allocations
+/// before the explicit flag and valid trace-only ID check.
+pub(crate) fn trace_pulse(pulse:Option<TracePulseId>,stage:TracePulseStage,job:Option<TraceJob>){
+    if !trace_markers_enabled(){return;}
+    let Some(pulse)=pulse else{return;};
+    let frame_id=CURRENT_FRAME.load(Ordering::Relaxed);
+    if frame_id==0{return;}
+    let (job_id,frontier,frontier_known)=match job{
+        Some(job) if job.job_id!=0=>(job.job_id,job.frontier,true),
+        Some(_)=>return, // zero reserved for unbound; never fabricate linkage
+        None=>(0,0,false),
+    };
+    let _entered=bevy::log::info_span!("forest_perf_pulse",pulse_id=pulse.0,frame_id,
+        stage=stage.label(),job_id,frontier,frontier_known).entered();
+}
+
+/// Runs only in marker mode and only in the same main App as the CSV probe.
+/// First establishes the current frame ID; existing Last closes that exact
+/// interval. Workers read the same atomic instead of a separate FrameCount.
+fn begin_trace_frame(trace:Res<FrameTrace>){
+    if !trace_markers_enabled(){return;}
+    let next=trace.frame.checked_add(1).unwrap_or(0);
+    CURRENT_FRAME.store(next,Ordering::Relaxed);
+}
+
+fn trace_frame_marker(frame_id:u64,elapsed_ns:u128,app_gap_ns:u128,phase:&'static str){
+    if !trace_markers_enabled(){return;}
+    if CURRENT_FRAME.load(Ordering::Relaxed)!=frame_id{return;}
+    let (Ok(elapsed_ns),Ok(app_gap_ns))=(u64::try_from(elapsed_ns),u64::try_from(app_gap_ns))else{return;};
+    let _entered=bevy::log::info_span!("forest_perf_frame",frame_id,elapsed_ns,app_gap_ns,phase).entered();
+}
 
 #[derive(Resource)]
 struct FrameTrace {
@@ -22,7 +107,9 @@ struct FrameTrace {
 pub(super) fn install(app: &mut App) {
     install_render(app);
     install_occlusion(app);
+    let requested_markers=matches!(std::env::var("FOREST_PERF_TRACE_MARKERS").as_deref(),Ok("1")|Ok("true"));
     let Some(path) = std::env::var_os("FOREST_PERF_FRAMES") else {
+        if requested_markers{eprintln!("FOREST_PERF trace markers require explicit FOREST_PERF_FRAMES");}
         return;
     };
     let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -48,6 +135,13 @@ pub(super) fn install(app: &mut App) {
         failed: false,
     })
     .add_systems(Last, frame);
+    if requested_markers{
+        CURRENT_FRAME.store(0,Ordering::Relaxed);
+        NEXT_PULSE.store(0,Ordering::Relaxed);
+        NEXT_JOB.store(0,Ordering::Relaxed);
+        MARKERS.store(true,Ordering::Relaxed);
+        app.add_systems(First,begin_trace_frame);
+    }
 }
 
 fn frame(
@@ -80,6 +174,7 @@ fn frame(
     let index = trace.frame;
     let elapsed = now.duration_since(trace.start).as_nanos();
     let gap = now.duration_since(previous).as_nanos();
+    trace_frame_marker(index,elapsed,gap,phase);
     let result = writeln!(
         trace.out,
         "{index},{elapsed},{gap},{phase},{},{},{},{:?}",
@@ -97,6 +192,7 @@ fn frame(
     });
     if let Err(err) = result {
         trace.failed = true;
+        MARKERS.store(false,Ordering::Relaxed);
         eprintln!("FOREST_PERF frames stopped: {err}");
     }
 }
