@@ -2408,14 +2408,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "11/11 Python actual, baseline 29faa067 measured; opt2 98d2e79e build running; no more central edits while async package active",
-      "updated": "2026-12-31T17:58:52+00:00"
+      "note": "Benchmark agent reviews actual baseline metrics and prepares like-for-like per-stage baseline report; no native run; central opt2 build underway",
+      "updated": "2026-12-31T17:59:38+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2428,6 +2428,43 @@
       ],
       "note": "Actual synchronous snow max 488ms. Implement bounded off-thread Compact snapshot candidate only, preserve exact authority, local frontier, ticket/parent/stage/permit gates; Doti support/streaming source read-only",
       "updated": "2026-12-31T17:58:54+00:00"
+    },
+    {
+      "task": "PERF-LIVING-NATURE-MOTION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "src/forest_planet/preview_nature_lod.rs",
+        "docs/abnahme/performance-sprint/nature-motion.md"
+      ],
+      "note": "Reduce actual living vegetation motion/LOD no-op CPU and ECS updates while preserving animations and visual detail",
+      "updated": "2026-12-31T17:59:32+00:00"
+    },
+    {
+      "task": "PERF-FLEET-LOD-FX",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art_lod.rs",
+        "src/forest_planet/fleet/art_lod_fade.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "docs/abnahme/performance-sprint/fleet-lod.md"
+      ],
+      "note": "Exact culling/LOD and VFX churn analysis for fleet; avoid unnecessary updates without changing motion or user-approved assets",
+      "updated": "2026-12-31T17:59:34+00:00"
+    },
+    {
+      "task": "PERF-LIGHTING-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_lighting.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/performance-sprint/lighting.md"
+      ],
+      "note": "Measure/document shadow and quality settings, avoid needless per-frame light state/update churn, no default quality downgrade",
+      "updated": "2026-12-31T17:59:36+00:00"
     }
   ],
   "acks": [
@@ -2649,5 +2686,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:58:55+00:00"
+  "reported_at": "2026-12-31T17:59:39+00:00"
 }
