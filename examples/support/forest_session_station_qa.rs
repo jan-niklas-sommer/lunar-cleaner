@@ -5,9 +5,11 @@ use std::{io::{Read,Write},path::Path,sync::{Mutex,OnceLock}};
 struct State{
     seq:u64, world:Option<u64>, receipts:[Option<u32>;2], live:[bool;2],
     seat:Option<(usize,[f64;3],bool)>, exiting:bool, resume_hash:Option<String>,
+    // Diagnostic receipt only, not a save lane or authority.
+    save_count:u32,last_save_hash:Option<String>,
 }
 static ENABLED:OnceLock<bool>=OnceLock::new();
-static STATE:Mutex<State>=Mutex::new(State{seq:0,world:None,receipts:[None,None],live:[false,false],seat:None,exiting:false,resume_hash:None});
+static STATE:Mutex<State>=Mutex::new(State{seq:0,world:None,receipts:[None,None],live:[false,false],seat:None,exiting:false,resume_hash:None,save_count:0,last_save_hash:None});
 pub(crate) fn enabled()->bool{*ENABLED.get_or_init(||std::env::var("FOREST_STATION_NATIVE_QA").as_deref()==Ok("1")
     &&std::env::var("FOREST_PLANET_GENERATION_V2").as_deref()==Ok("1"))}
 pub(crate) fn cents(v:f64)->Option<u64>{(v.is_finite()&&v>=0.&&v*100.<u64::MAX as f64).then(||(v*100.).round() as u64)}
@@ -29,7 +31,7 @@ fn file_fnv(path:&Path)->Option<u64>{let mut r=std::fs::File::open(path).ok()?;l
 pub(crate) fn before_resume(path:&Path){if enabled(){if let Ok(mut s)=STATE.lock(){s.resume_hash=sha_file(path);}}}
 pub(crate) fn release(w:u64,stage:u8,resume:bool,balance:f64,owned:&[bool;5],seated:bool,path:&Path){
     if !enabled(){return;} let Some(balance)=cents(balance)else{return;};let Ok(mut s)=STATE.lock()else{return;};
-    if !resume{s.receipts=[None,None];}else if s.world!=Some(w){return;}
+    if !resume{s.receipts=[None,None];s.save_count=0;s.last_save_hash=None;}else if s.world!=Some(w){return;}
     s.world=Some(w);s.live=[false,false];s.seat=None;s.exiting=false;
     let suffix=if resume{
         let Some(hash)=sha_file(path)else{return;};if s.resume_hash.as_deref()!=Some(&hash)||seated{return;}
@@ -65,8 +67,15 @@ pub(crate) fn foot(w:u64){update(w,|s|{if s.exiting{if let Some((tier,_,_))=s.se
 pub(crate) fn save(w:u64,stage:u8,balance:f64,owned:&[bool;5],path:&Path){
     if !enabled(){return;}let (Some(balance),Some(hash))=(cents(balance),sha_file(path))else{return;};
     let owned=owned.iter().enumerate().filter_map(|(i,&v)|v.then_some(i)).collect::<Vec<_>>();
-    update(w,|s|emit(s,"save",&format!(",\"stage\":{stage},\"balance_cents\":{balance},\"owned\":{owned:?},\"slot\":{},\"checkpoint_sha256\":\"{hash}\"",quoted(&path.to_string_lossy()))));
+    update(w,|s|{s.save_count=s.save_count.saturating_add(1);s.last_save_hash=Some(hash.clone());emit(s,"save",&format!(",\"stage\":{stage},\"balance_cents\":{balance},\"owned\":{owned:?},\"slot\":{},\"checkpoint_sha256\":\"{hash}\"",quoted(&path.to_string_lossy())));});
 }
+/// Read-only proof observation of the existing successful native writer.
+/// No receipt is created here, and existing full Station QA JSON is unchanged.
+pub(crate) fn proof_save_receipt()->Option<(u32,String)>{
+    if !enabled(){return None;} let s=STATE.lock().ok()?;Some((s.save_count,s.last_save_hash.clone()?))
+}
+pub(crate) fn proof_resume_hash()->Option<String>{if !enabled(){return None;}STATE.lock().ok()?.resume_hash.clone()}
+pub(crate) fn proof_sha_file(path:&Path)->Option<String>{sha_file(path)}
 // SHA-256 over exact private bytes: no dependency, process or mutation.
 // The checkpoint loader already bounds supported checkpoint size.
 fn sha_file(path:&Path)->Option<String>{

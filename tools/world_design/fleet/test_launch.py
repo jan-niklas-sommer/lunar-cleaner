@@ -169,6 +169,94 @@ class FleetLaunchTests(unittest.TestCase):
                 self.assertEqual(actual["selection"],selected);self.assertFalse(actual["native_gameplay_proof"])
                 self.assertFalse((run/"exit.json").exists());popen.return_value.wait.assert_not_called()
 
+    def test_save_proof_opt_in_requires_exact_final_art_and_valid_cold_pins(self):
+        root=Path("E:/stage");slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        ordinary=launch.frozen_env({},root,slot,"medium",True,True,True,False,True)
+        create=launch.frozen_env({},root,slot,"medium",True,True,True,False,True,False,True)
+        cold=launch.frozen_env({},root,slot,"medium",True,True,True,False,True,False,False,True,"a"*64,"b"*64)
+        self.assertEqual(create,{**ordinary,launch.SAVE_CREATE_FLAG:"1"})
+        self.assertEqual(cold,{**ordinary,launch.SAVE_RESTORE_FLAG:"1",launch.SAVE_CHECKPOINT_SHA:"a"*64,launch.SAVE_SNAPSHOT_SHA:"b"*64})
+        for flags in [(True,True,True,False,True,False,True,True,"a"*64,"b"*64),
+                      (True,True,True,False,False,False,True,False,None,None),
+                      (True,True,True,False,True,False,False,True,"a","b"),
+                      (True,True,True,False,True,False,True,False,"a"*64,None)]:
+            with self.assertRaises(ValueError):
+                launch.frozen_env({},root,slot,"medium",*flags)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({launch.SAVE_RESTORE_FLAG:"1"},root,slot,"medium",True,True,True,False,True)
+
+    def test_save_cli_invalid_modes_refuse_before_native_or_build(self):
+        base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-save-create"]
+        valid=["--station-qa","--generation-v2","--station-autoproof","--station-final-art-stage","--budget500k","--wait"]
+        with patch.object(launch,"build_pin") as pin,patch.object(launch.subprocess,"Popen") as popen:
+            for choice in [[],valid+["--station-save-restore"],valid[:-1]+["--detach"],valid+["--prepare-budget"],valid[:-3]+["--budget500k","--wait"]]:
+                self.assertEqual(launch.main(base+choice),1)
+            pin.assert_not_called();popen.assert_not_called()
+
+    def test_cold_restore_requires_exact_prior_proof_receipt_and_private_files(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();home=root/"home";home.mkdir();run=home/"private-save-proof";run.mkdir();assets=root/"assets";assets.mkdir()
+            slot=run/launch.V2_SLOT_NAME;slot.write_bytes(b"mock actual game checkpoint")
+            snapshot=run/launch.SAVE_SNAPSHOT_NAME;snapshot.write_bytes(b"mock actual read-only canonical snapshot")
+            log=run/"native.log";err=run/"native-err.log";err.write_bytes(b"")
+            checkpoint,snapshot_sha=launch.sha(slot),launch.sha(snapshot);rev="a"*40;exe_hash="b"*64;profile="1"*16;pid=1234
+            selection={"generation":"v2","planet_size":"medium","rev":rev,"exe_sha256":exe_hash,"asset_stage_rev":launch.FINAL_ART_STAGE_REV,
+                       "asset_manifest_sha256":launch.FINAL_ART_MANIFEST_SHA,"test_budget":True,"slot":str(slot),"station_qa":True,
+                       "station_autoproof":True,"station_final_art_stage":True,"station_save_create":True,"canonical_release_approved":False}
+            start={"status":"process_spawned_unverified","pid":pid,"native_gameplay_proof":False,"window_ready_verified":False,
+                   "stdout":str(log),"stderr":str(err),"selection":selection}
+            def write_receipts():
+                (run/"launch.json").write_text(json.dumps(start),encoding="utf-8")
+                (run/"exit.json").write_text(json.dumps({**start,"status":"process_exited","exit_code":0}),encoding="utf-8")
+            save={"event":"save","generation":2,"pid":pid,"world":profile,"stage":0,"balance_cents":50000000,"slot":str(slot),"owned":[],"checkpoint_sha256":checkpoint,"seq":2}
+            def write_log(events):
+                log.write_text("\n".join("WORLD_STATION_QA "+json.dumps(e) for e in events)+"\n"+
+                    f"WORLD_STATION_SAVE_PROOF CREATE_PASS scope=fresh_save_leave_no_heat size=medium seed=42 profile={profile} source=0 area_bits=0000000000000000 balance_bits=411e848000000000 checkpoint_sha256={checkpoint} snapshot_sha256={snapshot_sha} actual_save_receipts=2 heat_verified=false paid_fleet_verified=false\n",encoding="utf-8")
+            write_receipts();write_log([save,{**save,"seq":3}]);env={"USERPROFILE" if os.name=="nt" else "HOME":str(home)}
+            self.assertEqual(launch.proof_restore_run_path(run,assets,env),run)
+            self.assertEqual(launch.proof_restore_receipts(run,"medium",rev,exe_hash),(checkpoint,snapshot_sha))
+            with self.assertRaisesRegex(ValueError,"non-creation/user preview"):
+                launch.proof_restore_receipts(run,"small",rev,exe_hash)
+            selection["station_save_create"]=False;selection["station_final_art_preview"]=True;write_receipts()
+            with self.assertRaisesRegex(ValueError,"non-creation/user preview"):
+                launch.proof_restore_receipts(run,"medium",rev,exe_hash)
+            selection["station_save_create"]=True;selection["station_final_art_preview"]=False;write_receipts()
+            write_log([save]);
+            with self.assertRaisesRegex(ValueError,"two native save receipts"):
+                launch.proof_restore_receipts(run,"medium",rev,exe_hash)
+            write_log([save,{**save,"seq":3}]);slot.write_bytes(b"silent drift")
+            with self.assertRaisesRegex(ValueError,"checkpoint or diagnostic snapshot bytes changed"):
+                launch.proof_restore_receipts(run,"medium",rev,exe_hash)
+            slot.write_bytes(b"mock actual game checkpoint")
+            (run/"restore-native.log").write_bytes(b"existing prior attempt")
+            with self.assertRaisesRegex(ValueError,"already attempted"):
+                launch.proof_restore_run_path(run,assets,env)
+
+    def test_cold_launch_appends_only_restore_logs_and_preserves_create_files(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();home=root/"home";home.mkdir();run=home/"private-save-proof";run.mkdir();assets=root/"assets";assets.mkdir()
+            manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"mock pinned asset manifest")
+            exe=root/"game.exe";exe.write_bytes(b"mock exact native executable")
+            slot=run/launch.V2_SLOT_NAME;slot.write_bytes(b"mock preexisting game checkpoint");snap=run/launch.SAVE_SNAPSHOT_NAME;snap.write_bytes(b"mock canonical proof snapshot")
+            before={"native.log":b"original create native log","native-err.log":b"original create stderr","launch.json":b"original create receipt","exit.json":b"original create exit"}
+            for name,data in before.items():(run/name).write_bytes(data)
+            checkpoint,snapshot=launch.sha(slot),launch.sha(snap)
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True,True,True,False,True,False,False,True,checkpoint,snapshot)
+            selected={"generation":"v2","planet_size":"medium","rev":"a"*40,"exe_sha256":launch.sha(exe),"asset_stage_rev":launch.FINAL_ART_STAGE_REV,
+                      "asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),"station_qa":True,"station_autoproof":True,
+                      "test_budget":True,"station_final_art_stage":True,"station_save_restore":True,"checkpoint_sha256":checkpoint,"snapshot_sha256":snapshot,"canonical_release_approved":False}
+            with patch.object(launch,"proof_restore_receipts",return_value=(checkpoint,snapshot)),patch.object(launch,"preflight_manifest",return_value={"source_commit":launch.FINAL_ART_STAGE_REV}),patch.object(launch,"verify_art_payload"),patch.object(launch.subprocess,"Popen") as popen:
+                popen.return_value.pid=765;popen.return_value.wait.return_value=0
+                self.assertEqual(launch.launch_native(exe,run,env,True,selected),0)
+                for name,data in before.items():self.assertEqual((run/name).read_bytes(),data)
+                self.assertEqual(launch.sha(slot),checkpoint);self.assertEqual(launch.sha(snap),snapshot)
+                receipt=json.loads((run/"restore-exit.json").read_text())
+                self.assertEqual(receipt["selection"],selected);self.assertEqual(receipt["exit_code"],0)
+                self.assertFalse(receipt["native_gameplay_proof"])
+                with self.assertRaisesRegex(ValueError,"already attempted"):
+                    launch.launch_native(exe,run,env,True,selected)
+                self.assertEqual(popen.call_count,1)
+
     def test_art_cli_incompatible_modes_refuse_before_native_or_source_lookup(self):
         base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-art-stage"]
         valid=["--station-qa","--generation-v2","--station-autoproof","--budget500k","--wait"]

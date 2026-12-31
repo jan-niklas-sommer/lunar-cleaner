@@ -1,13 +1,21 @@
- //! Developer-only actual fresh V2 Solo startup. No purchases, saves, world
- //! mutation, synthetic readiness or desktop input. Fail closed on any gate.
+ //! Developer-only actual fresh V2 Solo startup and separate cold checkpoint proof.
+//! No purchases, synthetic readiness or desktop input. Save proof uses only actual fieldbook intents.
 use super::*;
-use cozy_menu::{FieldIntent,FieldState,ForestBookAccess};
+use cozy_menu::{FieldIntent,FieldState,ForestBookAccess,ForestBookIntent};
 use bevy::{camera::{ClearColorConfig,visibility::RenderLayers},render::view::screenshot::ScreenshotCaptured};
-use std::time::{Duration,Instant};
+use std::{io::Write,time::{Duration,Instant}};
+use serde::{Serialize,Deserialize};
 
 const FLAG:&str="FOREST_STATION_NATIVE_AUTOPROOF";
 const ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_ART_STAGE";
 const FINAL_ART_STAGE_FLAG:&str="FOREST_STATION_NATIVE_FINAL_ART_STAGE";
+const SAVE_CREATE_FLAG:&str="FOREST_STATION_NATIVE_SAVE_CREATE";
+const SAVE_RESTORE_FLAG:&str="FOREST_STATION_NATIVE_SAVE_RESTORE";
+const SAVE_CHECKPOINT_SHA:&str="FOREST_STATION_NATIVE_SAVE_CHECKPOINT_SHA";
+const SAVE_SNAPSHOT_SHA:&str="FOREST_STATION_NATIVE_SAVE_SNAPSHOT_SHA";
+const SAVE_SNAPSHOT_NAME:&str="station-save-proof.snapshot";
+const SAVE_TIMEOUT:Duration=Duration::from_secs(60);
+const SNAPSHOT_MAX:usize=16*1024*1024;
 const SLOT_NAME:&str="fleet-v2.forest-globe-paged-extended-solo-checkpoint";
 const READY_TIMEOUT:Duration=Duration::from_secs(120);
 const TOTAL_TIMEOUT:Duration=Duration::from_secs(420);
@@ -74,9 +82,85 @@ fn actual_cover(world:&mut World)->CoverView{
     if !camera.is_active{return CoverView::Off;}
     if matches!(camera.clear_color,ClearColorConfig::Custom(c) if c.to_srgba().alpha>=1.){CoverView::Opaque}else{CoverView::Revealing}
 }
+// Observed read-only canonical state. This is diagnostic evidence, never a
+// substitute checkpoint, decoder input, or authority. Keep exact compact
+// Frost/story bytes rather than a second progress calculation.
+#[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
+struct SaveSnapshot{seed:u64,profile:u64,epoch:u64,recipe:Vec<u8>,balance:u64,area:u64,earned_area:u64,spent:u64,
+    source:u64,selected:usize,tools:Vec<bool>,frost:Vec<u8>,story:Vec<u8>,object_marks:Vec<(String,[u32;3],u32)>,
+    foot:[f64;3],heading:[f64;3],grounded:bool,crouched:bool}
+impl SaveSnapshot{
+    fn current(world:&World)->Result<Self,String>{
+        let play=world.get_resource::<NativeSessionPlay>().ok_or("actual save proof session missing")?;
+        let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("actual save proof owner missing")?;
+        let id=actual.world_identity();
+        let source=play.bridge.source_sequence().ok_or("actual save proof story source missing")?;
+        let economy=play.bridge.economy().ok_or("actual save proof wallet missing")?;
+        let area=economy.area();
+        let frost=play.bridge.surface().ok_or("actual save proof frost missing")?;
+        let story=play.bridge.story().ok_or("actual save proof story missing")?.checkpoint(frost,area).map_err(|e|e.to_string())?;
+        let compact=frost.compact_snapshot(thaw::CompactFrostLimits{clear_runs:65536,mixed_tiles:65536,mixed_bytes:SNAPSHOT_MAX/2})?;
+        let mark_read=play.bridge.confirmed_object_read().ok_or("actual save proof object marks missing")?;
+        let mut object_marks=Vec::new();let mut overflow=false;
+        if !mark_read.visit_marks(&mut |m|{if object_marks.len()>=65536{overflow=true;return;}
+            object_marks.push((format!("{:?}",m.id),m.point_m.to_array().map(f32::to_bits),m.radius_m.to_bits()));})||overflow{
+            return Err("actual save proof object marks unavailable or over bounded scope".into());}
+        let hud=play.controls.hud(&play.bridge).map_err(|e|e.to_string())?;
+        let body=hud.confirmed_local_pose.ok_or("actual save proof confirmed body missing")?;
+        if !matches!(hud.phase,global_session_controls::SessionPhase::Solo)||!body.grounded||!body.foot_body.iter().chain(body.heading.iter()).all(|v|v.is_finite()){
+            return Err("actual stationary Solo save proof body missing".into());}
+        let encode=|e:postcard::Error|e.to_string();
+        let recipe=postcard::to_stdvec(play.bridge.profile().identity()).map_err(encode)?;
+        let frost=postcard::to_stdvec(&compact).map_err(encode)?;let story=postcard::to_stdvec(&story).map_err(encode)?;
+        if frost.len()+story.len()+recipe.len()>SNAPSHOT_MAX/2{return Err("save proof selected read exceeds bounded size".into());}
+        Ok(Self{seed:play.bridge.profile().identity().seed,profile:id.profile,epoch:id.epoch,recipe,
+            balance:economy.balance().to_bits(),area:area.to_bits(),earned_area:economy.earning_area_m2().to_bits(),
+            spent:economy.persistence_terms().2.to_bits(),source,selected:economy.selected_index(),
+            tools:(0..economy.tools().len()).map(|i|economy.is_owned(i)).collect(),frost,story,object_marks,
+            foot:body.foot_body,heading:body.heading,grounded:body.grounded,crouched:body.crouched})
+    }
+    fn same(&self,other:&Self)->Result<(),&'static str>{
+        if self.seed!=other.seed||self.profile!=other.profile||self.epoch!=other.epoch||self.recipe!=other.recipe{return Err("restored exact world identity differs");}
+        if self.balance!=other.balance||self.area!=other.area||self.earned_area!=other.earned_area||self.spent!=other.spent||self.tools!=other.tools||self.selected!=other.selected{return Err("restored wallet, area, spend or selected ownership differs");}
+        if self.source!=other.source||self.story!=other.story{return Err("restored source or actual story ledger differs");}
+        if self.frost!=other.frost||self.object_marks!=other.object_marks{return Err("restored exact canonical Frost/object marks differ");}
+        let distance=self.foot.iter().zip(other.foot).map(|(a,b)|(a-b).powi(2)).sum::<f64>();
+        let heading=self.heading.iter().zip(other.heading).map(|(a,b)|a*b).sum::<f64>();
+        if !distance.is_finite()||distance>0.02f64.powi(2)||!heading.is_finite()||heading<0.99999||self.grounded!=other.grounded||self.crouched!=other.crouched{return Err("restored actual body/heading differs");}
+        Ok(())
+    }
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum SaveMode{None,Create,Restore}
+fn save_mode(create:Option<&str>,restore:Option<&str>)->Result<SaveMode,&'static str>{
+    match (create,restore){(None,None)=>Ok(SaveMode::None),(Some("1"),None)=>Ok(SaveMode::Create),(None,Some("1"))=>Ok(SaveMode::Restore),_=>Err("invalid or competing native save proof mode")}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum SavePhase{WaitPause,WaitSave,WaitLeave}
+struct SaveCreate{phase:SavePhase,deadline:Instant,before:Option<SaveSnapshot>,first_sha:Option<String>}
+struct RestoreEvidence{checkpoint_sha:String,snapshot:SaveSnapshot,snapshot_sha:String}
+fn exact_sha(text:&str)->bool{text.len()==64&&text.bytes().all(|v|v.is_ascii_digit()||matches!(v,b'a'..=b'f'))}
+fn ordinary_file(path:&Path,max:usize)->Result<(),String>{
+    let meta=std::fs::symlink_metadata(path).map_err(|e|e.to_string())?;
+    if !meta.file_type().is_file()||meta.len()==0||meta.len()>max as u64{return Err("invalid private save evidence file".into());}
+    if path.canonicalize().map_err(|e|e.to_string())?.parent()!=path.parent().and_then(|p|p.canonicalize().ok()).as_deref(){return Err("redirected private save evidence file".into());}
+    Ok(())
+}
+fn snapshot_path(slot:&Path)->Result<PathBuf,String>{slot.parent().map(|p|p.join(SAVE_SNAPSHOT_NAME)).ok_or("private save proof parent missing".into())}
+fn restore_evidence(slot:&Path)->Result<RestoreEvidence,String>{
+    let checkpoint_sha=std::env::var(SAVE_CHECKPOINT_SHA).map_err(|_|"missing cold exact checkpoint SHA")?;
+    let snapshot_sha=std::env::var(SAVE_SNAPSHOT_SHA).map_err(|_|"missing cold exact snapshot SHA")?;
+    if !exact_sha(&checkpoint_sha)||!exact_sha(&snapshot_sha){return Err("invalid cold exact SHA pins".into());}
+    ordinary_file(slot,64*1024*1024)?;let path=snapshot_path(slot)?;ordinary_file(&path,SNAPSHOT_MAX)?;
+    if super::qa::proof_sha_file(slot).as_deref()!=Some(&checkpoint_sha)||super::qa::proof_sha_file(&path).as_deref()!=Some(&snapshot_sha){return Err("private cold checkpoint or diagnostic snapshot SHA differs".into());}
+    let bytes=std::fs::read(path).map_err(|e|e.to_string())?;
+    let snapshot:SaveSnapshot=postcard::from_bytes(&bytes).map_err(|e|e.to_string())?;
+    if postcard::to_stdvec(&snapshot).map_err(|e|e.to_string())?!=bytes{return Err("cold proof diagnostic snapshot noncanonical".into());}
+    Ok(RestoreEvidence{checkpoint_sha,snapshot,snapshot_sha})
+}
 #[derive(Resource)]
 struct AutoProof{slot:PathBuf,size:&'static str,started:Instant,driver:Driver,finished:bool,
-    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>,cover:CoverWitness,final_art:bool,art_frames:u8,art_captures:u8}
+    reported:Option<GateSnapshot>,last_report:Duration,failure:Option<String>,cover:CoverWitness,final_art:bool,art_frames:u8,art_captures:u8,save_mode:SaveMode,create:Option<SaveCreate>,restore:Option<RestoreEvidence>}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct GateSnapshot{
     phase:&'static str,epoch:bool,active_slot:bool,art_loaded:bool,home:bool,
@@ -118,13 +202,14 @@ fn stage_file(root:&Path,rel:&str,bytes:u64,fnv:u64)->Result<(),String>{
     Ok(())
 }
 pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Result<(),String>{
-    if !requested(){return Ok(());}
+    let mode=save_mode(stage_env(SAVE_CREATE_FLAG)?.as_deref(),stage_env(SAVE_RESTORE_FLAG)?.as_deref())?;
+    if !requested(){if mode!=SaveMode::None{return Err("native save proof requires explicit startup autoproof".into());}return Ok(());}
     if !super::qa::enabled()||std::env::var("FOREST_SESSION_NETWORK_SCOPE").as_deref()!=Ok("local")
         ||std::env::var("FOREST_PLANET_SIZE").as_deref()!=Ok(size)||!matches!(size,"small"|"medium"|"large"){
         return Err("native startup proof requires exact local V2/Solo QA selection".into());}
-    if slot.file_name().and_then(|v|v.to_str())!=Some(SLOT_NAME)||!absent(slot)
+    if slot.file_name().and_then(|v|v.to_str())!=Some(SLOT_NAME)||(mode!=SaveMode::Restore&&!absent(slot))
         ||slot.parent().and_then(|p|p.canonicalize().ok())!=std::env::current_dir().ok().and_then(|p|p.canonicalize().ok()){
-        return Err("native startup proof requires its fresh private V2 slot in dedicated run directory".into());}
+        return Err("native startup/save proof requires exact dedicated private V2 slot".into());}
     if !root.file_name().and_then(|v|v.to_str()).is_some_and(|v|v.contains("500k")){
         return Err("native startup proof requires dedicated verified 500k asset stage".into());}
     // Actual independently verified complete caf14a85 984-row original
@@ -136,6 +221,10 @@ pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Res
     // verified, never a release package or a fallback for either profile.
     // It adds exactly the original self-contained loading Winterwald mesh.
     let art_profile=artwork_stage(stage_env(ART_STAGE_FLAG)?.as_deref(),stage_env(FINAL_ART_STAGE_FLAG)?.as_deref())?;
+    if mode!=SaveMode::None&&art_profile!=ArtStage::FinalDbcee{return Err("save proof requires exact final artwork QA stage".into());}
+    let restore=if mode==SaveMode::Restore{Some(restore_evidence(slot)?)}else{
+        if stage_env(SAVE_CHECKPOINT_SHA)?.is_some()||stage_env(SAVE_SNAPSHOT_SHA)?.is_some(){return Err("unexpected cold restore pins".into());}
+        if mode==SaveMode::Create&&!absent(&snapshot_path(slot)?){return Err("save proof evidence already exists".into());}None};
     match art_profile{
         ArtStage::HistoricalFaa=>{
             stage_file(root,"forest/asset-manifest.json",376419,0x566a34c8b03fcc6c)?;
@@ -156,7 +245,7 @@ pub(crate) fn install(app:&mut App,root:&Path,slot:&Path,size:&'static str)->Res
     let economy=ForestEconomy::load_for_extended(root,true)?;
     if economy.sandbox()||economy.persistence_terms().0.to_bits()!=500_000f64.to_bits(){
         return Err("native startup proof requires actual non-Sandbox 500k frozen test economy".into());}
-    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None,cover:CoverWitness::default(),final_art:art_profile==ArtStage::FinalDbcee,art_frames:0,art_captures:0});
+    app.insert_resource(AutoProof{slot:slot.to_owned(),size,started:Instant::now(),driver:Driver::default(),finished:false,reported:None,last_report:Duration::ZERO,failure:None,cover:CoverWitness::default(),final_art:art_profile==ArtStage::FinalDbcee&&mode==SaveMode::None,art_frames:0,art_captures:0,save_mode:mode,create:None,restore});
     // The existing visible, real camera/body publication runs first. No
     // changing Window.focused, visibility, time strategy or render settings.
     app.add_systems(PostUpdate,step.after(crate::native_book::NativeBookVisibilityReady).after(cozy_menu::loading::Paint));
@@ -201,10 +290,71 @@ fn maybe_capture_final_art(world:&mut World,cover:CoverView,receipt:bool,spawn_a
         }
     });
 }
+fn save_fail(world:&mut World,reason:&str){
+    eprintln!("WORLD_STATION_SAVE_PROOF FAIL reason={reason:?}");
+    world.resource_mut::<AutoProof>().finished=true;world.write_message(AppExit::error());
+}
+fn save_create_step(world:&mut World,slot:&Path,size:&str)->Result<(),String>{
+    let p=world.resource::<AutoProof>();let phase=p.create.as_ref().expect("actual save proof phase").phase;
+    if Instant::now()>=p.create.as_ref().unwrap().deadline{return Err(format!("actual save proof deadline at {phase:?}"));}
+    if p.failure.is_some()||world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.fatal_visual||p.bridge.fault().is_some()){return Err("actual save proof owner/render fault".into());}
+    let page=world.get_resource::<FieldState>().filter(|v|!v.is_hidden()).map(|v|v.page);
+    let access=world.get_resource::<ForestBookAccess>();
+    let can_save=page==Some(cozy_menu::Page::Pause)&&access.is_some_and(|a|a.can_save&&!a.busy);
+    match phase{
+        SavePhase::WaitPause=>{
+            if !absent(slot){return Err("private checkpoint appeared before actual Save intent".into());}
+            if !can_save||!crate::native_book::autoproof_current_owned(world,slot,size,false){return Ok(());}
+            let before=SaveSnapshot::current(world)?;
+            if before.source!=0||f64::from_bits(before.area)!=0.||f64::from_bits(before.earned_area)!=0.{return Err("fresh save proof unexpectedly carries prior heat/credit".into());}
+            println!("WORLD_STATION_SAVE_PROOF PAUSE_READY source={} area={} balance={}",before.source,f64::from_bits(before.area),f64::from_bits(before.balance));
+            let mut p=world.resource_mut::<AutoProof>();let c=p.create.as_mut().unwrap();c.before=Some(before);c.phase=SavePhase::WaitSave;c.deadline=Instant::now()+SAVE_TIMEOUT;
+            world.write_message(ForestBookIntent::Save);
+        },
+        SavePhase::WaitSave=>{
+            let Some((count,hash))=super::qa::proof_save_receipt()else{return Ok(());};
+            if count!=1{return Err("duplicate or missing actual first save receipt".into());}
+            if !can_save||!access.is_some_and(|a|a.can_leave)||!crate::native_book::autoproof_current_owned(world,slot,size,true){return Ok(());}
+            ordinary_file(slot,64*1024*1024)?;
+            if super::qa::proof_sha_file(slot).as_deref()!=Some(&hash){return Err("actual first save receipt/file differs".into());}
+            let actual=SaveSnapshot::current(world)?;p.create.as_ref().unwrap().before.as_ref().ok_or("actual pre-save snapshot missing")?.same(&actual)?;
+            println!("WORLD_STATION_SAVE_PROOF SAVE_CONFIRMED checkpoint_sha256={hash}");
+            let mut p=world.resource_mut::<AutoProof>();let c=p.create.as_mut().unwrap();c.first_sha=Some(hash);c.phase=SavePhase::WaitLeave;c.deadline=Instant::now()+SAVE_TIMEOUT;
+            world.write_message(ForestBookIntent::Leave);
+        },
+        SavePhase::WaitLeave=>{
+            if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()||page!=Some(cozy_menu::Page::Home)||!access.is_some_and(|a|a.can_continue&&!a.busy){return Ok(());}
+            let (count,hash)=super::qa::proof_save_receipt().ok_or("actual Leave save receipt missing")?;
+            if count!=2{return Err("real Leave failed to write second checkpoint receipt".into());}
+            ordinary_file(slot,64*1024*1024)?;
+            if super::qa::proof_sha_file(slot).as_deref()!=Some(&hash){return Err("actual final Leave receipt/file differs".into());}
+            let c=p.create.as_ref().unwrap();let before=c.before.as_ref().ok_or("actual pre-save snapshot missing")?;
+            if c.first_sha.is_none(){return Err("actual first save receipt missing".into());}
+            let bytes=postcard::to_stdvec(before).map_err(|e|e.to_string())?;
+            if bytes.len()>SNAPSHOT_MAX{return Err("diagnostic snapshot exceeds bounded size".into());}
+            let path=snapshot_path(slot)?;
+            let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e|e.to_string())?;
+            out.write_all(&bytes).map_err(|e|e.to_string())?;out.sync_all().map_err(|e|e.to_string())?;drop(out);
+            let snapshot_sha=super::qa::proof_sha_file(&path).ok_or("actual diagnostic snapshot SHA unavailable")?;
+            println!("WORLD_STATION_SAVE_PROOF CREATE_PASS scope=fresh_save_leave_no_heat size={size} seed={} profile={:016x} source={} area_bits={:016x} balance_bits={:016x} checkpoint_sha256={hash} snapshot_sha256={snapshot_sha} actual_save_receipts=2 heat_verified=false paid_fleet_verified=false",before.seed,before.profile,before.source,before.area,before.balance);
+            world.resource_mut::<AutoProof>().finished=true;world.write_message(AppExit::Success);
+        },
+    }
+    Ok(())
+}
+fn cold_restore_pass(world:&mut World,slot:&Path,size:&str)->Result<(),String>{
+    let p=world.resource::<AutoProof>();let expected=p.restore.as_ref().ok_or("actual cold proof evidence missing")?;
+    if super::qa::proof_resume_hash().as_deref()!=Some(&expected.checkpoint_sha)||super::qa::proof_sha_file(slot).as_deref()!=Some(&expected.checkpoint_sha)
+        ||super::qa::proof_sha_file(&snapshot_path(slot)?).as_deref()!=Some(&expected.snapshot_sha){return Err("actual native Continue did not read the pinned unmodified checkpoint".into());}
+    let actual=SaveSnapshot::current(world)?;expected.snapshot.same(&actual)?;
+    println!("WORLD_STATION_SAVE_PROOF RESTORE_PASS scope=cold_continue_no_heat size={size} seed={} profile={:016x} source={} area_bits={:016x} balance_bits={:016x} checkpoint_sha256={} snapshot_sha256={} actual_continue=true frost_story_wallet_position_match=true heat_verified=false paid_fleet_verified=false",actual.seed,actual.profile,actual.source,actual.area,actual.balance,expected.checkpoint_sha,expected.snapshot_sha);
+    world.resource_mut::<AutoProof>().finished=true;world.write_message(AppExit::Success);Ok(())
+}
 fn step(world:&mut World){
     let p=world.resource::<AutoProof>();
     if p.finished{return;}
-    let elapsed=p.started.elapsed();let slot=p.slot.clone();let size=p.size;
+    let elapsed=p.started.elapsed();let slot=p.slot.clone();let size=p.size;let mode=p.save_mode;
+    if p.create.is_some(){if let Err(error)=save_create_step(world,&slot,size){save_fail(world,&error);}return;}
     let access=world.get_resource::<ForestBookAccess>();
     let home=world.get_resource::<FieldState>().is_some_and(|v|!v.is_hidden()&&matches!(v.page,cozy_menu::Page::Home|cozy_menu::Page::NewWorld));
     let loading=world.get_resource::<cozy_menu::loading::LoadingScreen>();
@@ -214,11 +364,14 @@ fn step(world:&mut World){
     let covered=loading.is_some_and(|v|cover_epoch.is_some_and(|id|v.cover_submitted(id)));
     let art_loaded=world.get_resource::<cozy_menu::Art>().zip(world.get_resource::<AssetServer>()).is_some_and(|(a,s)|a.loaded(s));
     let play=world.get_resource::<NativeSessionPlay>();
-    let ready_to_start=play.is_none()&&home&&!blocked&&art_loaded&&access.is_some_and(|a|a.fresh_solo.ready()&&!a.busy&&!a.can_continue);
+    let ready_access=if mode==SaveMode::Restore{world.get_resource::<FieldState>().is_some_and(|s|s.page==cozy_menu::Page::Home)
+        &&access.is_some_and(|a|a.can_continue&&a.continue_choice.is_none()&&!a.fresh_solo.ready()&&!a.busy)}else{access.is_some_and(|a|a.fresh_solo.ready()&&!a.busy&&!a.can_continue)};
+    let ready_to_start=play.is_none()&&home&&!blocked&&art_loaded&&ready_access;
     let progress=play.is_some()||blocked||access.is_some_and(|a|a.busy);
     let native_fault=play.is_some_and(|v|v.fatal_visual||v.bridge.fault().is_some())
         ||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|v|v.fault().is_some());
-    let slot_present=!absent(&slot);
+    let slot_present=mode!=SaveMode::Restore&&!absent(&slot);
+    if mode==SaveMode::Restore&&ordinary_file(&slot,64*1024*1024).is_err(){save_fail(world,"actual private cold slot disappeared or redirected");return;}
     let spawn_read=play.map(|p|crate::native_loading::native_spawn_scene_assets(world,p));
     let spawn_assets=spawn_read.as_ref().is_some_and(|r|matches!(r,Ok(true)));
     let play_present=play.is_some();
@@ -232,7 +385,7 @@ fn step(world:&mut World){
     };
     maybe_capture_final_art(world,cover,covered,spawn_assets,&slot);
     let ready_owner=!blocked&&spawn_assets&&world_camera&&world.get_resource::<FieldState>().is_some_and(FieldState::is_hidden)
-        &&crate::native_book::autoproof_current(world,&slot,size);
+        &&if mode==SaveMode::Restore{crate::native_book::autoproof_current_owned(world,&slot,size,true)}else{crate::native_book::autoproof_current(world,&slot,size)};
     let (phase,epoch,active_slot)=crate::native_book::autoproof_phase(world);
     let play=world.get_resource::<NativeSessionPlay>();
     let gates=GateSnapshot{phase,epoch,active_slot,art_loaded,home,loading_blocked:blocked,loading_pending:pending,cover_submitted:covered,
@@ -263,9 +416,14 @@ fn step(world:&mut World){
         Decision::Wait=>{},
         Decision::Start=>{
             println!("WORLD_STATION_AUTOPROOF START size={size} actual_fieldbook_intent=true");
-            world.write_message(FieldIntent::StartSolo);
+            if mode==SaveMode::Restore{println!("WORLD_STATION_SAVE_PROOF CONTINUE_INTENT actual_fieldbook_intent=true");world.write_message(ForestBookIntent::Continue);}else{world.write_message(FieldIntent::StartSolo);}
         }
         Decision::Pass=>{
+            if mode==SaveMode::Create{
+                world.resource_mut::<AutoProof>().create=Some(SaveCreate{phase:SavePhase::WaitPause,deadline:Instant::now()+SAVE_TIMEOUT,before:None,first_sha:None});
+                world.write_message(ForestBookIntent::Pause);return;
+            }
+            if mode==SaveMode::Restore{if let Err(error)=cold_restore_pass(world,&slot,size){save_fail(world,&error);}return;}
             let play=world.resource::<NativeSessionPlay>();
             let profile=play.bridge.profile();
             let id=play.bridge.station_solo_world().expect("verified actual native Solo owner");
@@ -287,6 +445,26 @@ fn step(world:&mut World){
 mod tests{
     use super::*;
     fn t(s:u64)->Duration{Duration::from_secs(s)}
+    #[test]fn save_mode_is_explicit_and_never_uses_user_preview(){
+        assert_eq!(save_mode(None,None),Ok(SaveMode::None));
+        assert_eq!(save_mode(Some("1"),None),Ok(SaveMode::Create));
+        assert_eq!(save_mode(None,Some("1")),Ok(SaveMode::Restore));
+        for (create,restore) in [(Some("1"),Some("1")),(Some("0"),None),(None,Some("2"))]{assert!(save_mode(create,restore).is_err());}
+        assert!(exact_sha(&"a".repeat(64)));assert!(!exact_sha(&"A".repeat(64)));assert!(!exact_sha("abc"));
+    }
+    fn save_fixture()->SaveSnapshot{SaveSnapshot{seed:42,profile:7,epoch:1,recipe:vec![1],balance:500000f64.to_bits(),area:0,earned_area:0,spent:0,source:0,selected:0,tools:vec![true,false],frost:vec![2],story:vec![3],object_marks:Vec::new(),foot:[1.,2.,3.],heading:[1.,0.,0.],grounded:true,crouched:false}}
+    #[test]fn cold_snapshot_rejects_wallet_frost_story_source_and_body_changes(){
+        let before=save_fixture();assert_eq!(before.same(&before),Ok(()));
+        let mut next=before.clone();next.balance=1;assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.area=1;assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.source=1;assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.story.push(1);assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.frost.push(1);assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.profile=8;assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.foot[0]+=0.021;assert!(before.same(&next).is_err());
+        let mut next=before.clone();next.foot[0]+=0.001;assert_eq!(before.same(&next),Ok(()));
+        let mut next=before.clone();next.heading=[0.,1.,0.];assert!(before.same(&next).is_err());
+    }
     #[test]fn final_art_stage_is_explicit_and_never_uses_historical_pins(){
         assert_eq!(artwork_stage(None,None),Ok(ArtStage::Canonical));
         assert_eq!(artwork_stage(Some("1"),None),Ok(ArtStage::HistoricalFaa));
