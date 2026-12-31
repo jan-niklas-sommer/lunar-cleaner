@@ -58,6 +58,62 @@ def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str) -> dict
     return result
 
 
+def private_run_path(raw: Path, asset_root: Path, environ: dict[str, str] | None = None) -> Path:
+    """Mirror the native private_join_path contract before expensive checks."""
+    env = os.environ if environ is None else environ
+    home_key = "USERPROFILE" if os.name == "nt" else "HOME"
+    home_text = env.get(home_key)
+    require(bool(home_text), f"Cannot locate current user home ({home_key})")
+    require(raw.is_absolute(), "Private run directory needs an absolute user-home path")
+    name = raw.name
+    require(bool(name) and name not in {".", ".."} and ":" not in name
+            and not name.endswith((".", " ")) and not getattr(os.path, "isreserved", lambda _: False)(name),
+            "Invalid or ambiguous private run directory name")
+    home = Path(home_text).resolve(strict=True)
+    require(home.is_dir(), "Current user home unavailable")
+    require(raw.parent.is_dir(), "Private run parent must already exist")
+    parent = raw.parent.resolve(strict=True)
+    require(parent.is_relative_to(home), "Private run directory must remain inside current user home")
+    run = parent / name
+    require(not os.path.lexists(run) and not run.is_relative_to(asset_root) and not asset_root.is_relative_to(run),
+            "Fresh run directory must be absent and outside the asset root")
+    return run
+
+
+def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool) -> int:
+    # Parent was validated by the same native user-home rule as the save. Do
+    # not create missing ancestors or overwrite a race-created directory.
+    checked = private_run_path(run, Path(env["FOREST_ASSET_ROOT"]), env)
+    require(checked == run, "Private run parent changed after preflight")
+    run.mkdir(exist_ok=False)
+    require(run.resolve(strict=True) == run, "New private run directory redirected")
+    # A separate Windows process group prevents interrupting this wrapper
+    # from automatically delivering CTRL-C to the user's game. No kill/abort.
+    creation = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    with (run / "native.log").open("xb") as stdout, (run / "native-err.log").open("xb") as stderr:
+        proc = subprocess.Popen([str(exe)], cwd=run, env=env, stdout=stdout, stderr=stderr,
+                                creationflags=creation)
+        status = {"status": "process_spawned_unverified", "pid": proc.pid,
+                  "native_gameplay_proof": False, "window_ready_verified": False,
+                  "stdout": str(run / "native.log"), "stderr": str(run / "native-err.log")}
+        with (run / "launch.json").open("x", encoding="utf-8") as f:
+            json.dump(status, f, indent=2)
+        print(json.dumps(status, indent=2), flush=True)
+        if not wait:
+            print("Detached; process/window/game readiness and eventual exit are not verified.", flush=True)
+            return 0
+        try:
+            code = proc.wait()
+        except KeyboardInterrupt:
+            print(f"Stopped observing PID={proc.pid}; the launcher did not terminate the child.", flush=True)
+            return 130
+    result = {**status, "status": "process_exited", "exit_code": code}
+    with (run / "exit.json").open("x", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
+    print(json.dumps(result, indent=2), flush=True)
+    return code
+
+
 def budget_bytes(original: bytes) -> bytes:
     # One intentional frozen local-test financial term; no physics or asset
     # modifications. Preserve every byte outside the selected numeric literal.
@@ -147,18 +203,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", type=Path, required=True, help="Full checkout with asset verifier tools")
     ap.add_argument("--exe", type=Path, required=True)
     ap.add_argument("--assets", type=Path, required=True)
-    ap.add_argument("--run-dir", type=Path, required=True, help="New private run/save/log folder; never reused")
+    ap.add_argument("--run-dir", type=Path, required=True, help="New run/save/log folder inside current user home; parent must exist")
     ap.add_argument("--size", choices=("small", "medium", "large"), default="small")
     ap.add_argument("--budget500k", action="store_true", help="Use explicitly prepared isolated 500k test stage")
     ap.add_argument("--prepare-budget", action="store_true", help="Verify then change only a dedicated new stage whose name contains 500k")
     ap.add_argument("--launch", action="store_true", help="Start exactly one real native local Solo candidate after preflight")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--wait", dest="wait", action="store_true", default=True, help="Observe native process until exit; write exit.json (default)")
+    mode.add_argument("--detach", dest="wait", action="store_false", help="Spawn only; window/game readiness and eventual exit not verified")
     args = ap.parse_args(argv)
     try:
-        repo, exe, root, run = [p.resolve() for p in (args.repo, args.exe, args.assets, args.run_dir)]
+        repo, exe, root = [p.resolve() for p in (args.repo, args.exe, args.assets)]
         require(git(repo, "rev-parse", REV).decode().strip() == REV, "Pinned source unavailable")
         require(exe.is_file() and sha(exe) == EXE_HASH, "Executable differs from 7613b688 measured build")
-        require(not run.exists() and not run.is_relative_to(root) and not root.is_relative_to(run),
-                "Fresh run directory must be absent and outside the asset root")
+        run = private_run_path(args.run_dir, root)
         bad = optical_audit(repo)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
@@ -188,10 +246,7 @@ def main(argv: list[str] | None = None) -> int:
                           "argv": [str(exe)], "environment": {k: v for k, v in env.items() if k.startswith("FOREST_")},
                           "native_gameplay_proof": False}, indent=2), flush=True)
         if args.launch:
-            run.mkdir(parents=True, exist_ok=False)
-            with (run / "native.log").open("xb") as log:
-                pid = subprocess.Popen([str(exe)], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT).pid
-            print(f"Native local Solo launched PID={pid}, log={run / 'native.log'}; choose new Solo in Fieldbook")
+            return launch_native(exe, run, env, args.wait)
         return 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(f"FLEET PREFLIGHT BLOCKED: {exc}", file=sys.stderr, flush=True)
