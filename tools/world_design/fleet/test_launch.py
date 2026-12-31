@@ -117,6 +117,19 @@ class FleetLaunchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"differs from verified runtime asset"):
                 launch.v2_stage_compatibility(Path("E:/repo"),"c"*40,manifest)
 
+    def test_complete_source_and_actual_immutable_alias_tree(self):
+        manifest={"source_commit":launch.FULL_STAGE_REV,"files":{
+            "assets/exact": {"git_blob":"a"*40},
+            "runtime/alias": {"git_blob":"b"*40,"source_commit":launch.TREE,"source_path":"authored/original"}}}
+        rows={launch.FULL_STAGE_REV:b"100644 blob "+b"a"*40+b"\tassets/exact\0",
+              launch.TREE:b"100644 blob "+b"b"*40+b"\tauthored/original\0"}
+        def read(_repo,*args): return rows[args[-1]]
+        with patch.object(launch,"git",side_effect=read), patch.object(launch,"FULL_SOURCE_ROWS",1), patch.object(launch,"FULL_ALIAS_ROWS",1):
+            self.assertEqual(launch.v2_stage_compatibility(Path("E:/repo"),launch.FULL_STAGE_REV,manifest),1)
+            manifest["files"]["runtime/alias"]["source_path"]="invented"
+            with self.assertRaisesRegex(ValueError,"immutable Git source"):
+                launch.v2_stage_compatibility(Path("E:/repo"),launch.FULL_STAGE_REV,manifest)
+
     def test_budget_is_exact_one_literal(self):
         repo = Path(__file__).resolve().parents[3]
         baseline = launch.git(repo, "show", launch.REV + ":assets/balancing.toml")
@@ -240,16 +253,26 @@ class FleetLaunchTests(unittest.TestCase):
             run=home/"actual-station-proof";exe=root/"game.exe";exe.write_bytes(b"mock actual binary")
             slot=run/launch.V2_SLOT_NAME
             env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"small",True,True,True)
+            balance=assets/"balancing.toml";balance.write_bytes(b"mock 500k balance")
+            marker=assets/launch.BUDGET_PROOF;marker.write_bytes(b"mock budget proof")
             selected={"generation":"v2","planet_size":"small","rev":"a"*40,"exe_sha256":launch.sha(exe),
-                      "asset_stage_rev":launch.REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),
-                      "station_qa":True,"station_autoproof":True,"test_budget":True}
-            with patch.object(launch.subprocess,"Popen") as popen:
+                      "asset_stage_rev":launch.FULL_STAGE_REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),
+                      "station_qa":True,"station_autoproof":True,"test_budget":True,"station_full_stage":True}
+            with patch.object(launch.subprocess,"Popen") as popen, patch.object(launch,"FULL_MANIFEST_SHA",launch.sha(manifest)), \
+                 patch.object(launch,"FULL_BALANCE_SHA",launch.sha(balance)), \
+                 patch.object(launch,"FULL_BUDGET_SHA",launch.sha(marker)):
                 for choice,wait in (({**selected,"test_budget":False},True),(selected,False)):
                     with self.assertRaisesRegex(ValueError,"dedicated 500k"):
                         launch.launch_native(exe,run,env,wait,choice)
+                old={**selected,"station_full_stage":False,"asset_stage_rev":launch.REV}
+                with self.assertRaisesRegex(ValueError,"not historical 821"):
+                    launch.launch_native(exe,run,env,True,old)
                 wrong=dict(env);wrong.pop("FOREST_STATION_NATIVE_AUTOPROOF")
                 with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
                     launch.launch_native(exe,run,wrong,True,selected)
+                balance.write_bytes(b"silent drift")
+                with self.assertRaisesRegex(ValueError,"measured pin mismatch"):
+                    launch.launch_native(exe,run,env,True,selected)
                 popen.assert_not_called();self.assertFalse(run.exists())
 
     def test_detach_never_fabricates_exit_or_window(self):

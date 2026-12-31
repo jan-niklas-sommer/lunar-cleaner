@@ -22,6 +22,13 @@ import tomllib
 REV = "7613b6887508090f331dd7af23ef67dfa8e34c07"
 EXE_HASH = "44aa75b221d7e5c43a52ac5a9838da155e5a2fe96d235f46e68d3b50120b3187"
 TREE = "0f0f728d541ad001b0a14cc68d0cc58eb628e73f"
+# Independently verified exact complete original caf14a85 runtime closure.
+# Former 821-row stage stays the ordinary historical launcher default only.
+FULL_STAGE_REV = "caf14a85750a1d6624d8ff4d0289ad19a6968577"
+FULL_MANIFEST_SHA = "cc0aaa18f0e9db254f141a4080443dc7fa5002b2ecffae121a724bc14fddf7bc"
+FULL_BALANCE_SHA = "bc0f7ba5dbede28623b1e12b481e2ad3c6cb5a34f1cc1b4a9b12c6edbda512c9"
+FULL_BUDGET_SHA = "019c508d7c94f04535bea76a15945f1b88b20899700b0c12c45a89986e799b51"
+FULL_ROWS, FULL_SOURCE_ROWS, FULL_ALIAS_ROWS = 984, 930, 54
 CONTRACT = "normal-station-hd-tracks-gas-generator"
 MANIFEST = Path("forest/asset-manifest.json")
 BUDGET_PROOF = ".fleet-500k-preflight.json"
@@ -139,7 +146,10 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
         require(selected.get("generation") in {"v1", "v2"}, "Invalid native generation selection")
         generation_v2 = selected["generation"] == "v2"
         slot = run / slot_name(generation_v2)
-        require(Path(selected["slot"]) == slot and selected["asset_stage_rev"] == REV,
+        full_stage = selected.get("station_full_stage", False)
+        require(type(full_stage) is bool, "Invalid full Station stage selection")
+        stage_rev = FULL_STAGE_REV if full_stage else REV
+        require(Path(selected["slot"]) == slot and selected["asset_stage_rev"] == stage_rev,
                 "Native private slot or original stage revision changed after preflight")
         require(sha(Path(env["FOREST_ASSET_ROOT"]) / MANIFEST) == selected["asset_manifest_sha256"],
                 "Original stage manifest changed after preflight")
@@ -148,6 +158,11 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
         station_autoproof = selected.get("station_autoproof", False)
         require(type(station_autoproof) is bool and (not station_autoproof or selected.get("test_budget") is True and wait),
                 "Native startup proof requires exact dedicated 500k test stage and observed exit")
+        require(not station_autoproof or full_stage, "Native startup proof requires complete verified Station stage, not historical 821 rows")
+        if full_stage:
+            require(generation_v2 and station_qa and selected.get("test_budget") is True,
+                    "Complete Station stage requires explicit V2 Solo QA and dedicated 500k stage")
+            validate_full_stage_pins(Path(env["FOREST_ASSET_ROOT"]))
         expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof)
         require({k: v for k, v in env.items() if k.upper().startswith("FOREST_")} == expected,
                 "Native role/environment/private slot changed after exact preflight")
@@ -207,11 +222,24 @@ def safe_path(root: Path, text: str) -> Path:
     return path
 
 
-def preflight_manifest(root: Path) -> dict:
+def validate_full_stage_pins(root: Path) -> None:
+    for rel, expected in ((MANIFEST.as_posix(), FULL_MANIFEST_SHA),
+                          ("balancing.toml", FULL_BALANCE_SHA), (BUDGET_PROOF, FULL_BUDGET_SHA)):
+        require(sha(safe_path(root, rel)) == expected, f"Complete Station stage measured pin mismatch: {rel}")
+
+
+def preflight_manifest(root: Path, stage_rev: str = REV) -> dict:
     path = safe_path(root, MANIFEST.as_posix())
     require(path.stat().st_size <= 100 * 1024 * 1024, "Manifest exceeds bounded size")
     m = json.loads(path.read_text(encoding="utf-8"))
-    require(m.get("source_commit") == REV, f"Stage source is {m.get('source_commit')}, needs {REV}")
+    require(stage_rev in {REV, FULL_STAGE_REV} and m.get("source_commit") == stage_rev,
+            f"Stage source is {m.get('source_commit')}, needs {stage_rev}")
+    if stage_rev == FULL_STAGE_REV:
+        validate_full_stage_pins(root)
+        rows = m["files"]
+        require(len(rows) == FULL_ROWS and sum(row.get("source_commit") is None for row in rows.values()) == FULL_SOURCE_ROWS
+                and sum(row.get("source_commit") == TREE for row in rows.values()) == FULL_ALIAS_ROWS,
+                "Complete Station stage does not contain exact 930 current +54 immutable aliases")
     require(m.get("nature_profile") == "owner-hd-candidate" and m.get("tree_source_commit") == TREE,
             "Current exact original HD vegetation bank is required")
     require(m.get("generator_profile") == "forest-stationary-gas-electric-v1", "Original generator profile missing")
@@ -232,9 +260,9 @@ def canonical_verify(repo: Path, root: Path) -> dict:
     return report
 
 
-def check_budget(root: Path, repo: Path, m: dict, original: bytes) -> None:
+def check_budget(root: Path, repo: Path, m: dict, original: bytes, stage_rev: str = REV) -> None:
     proof = json.loads(safe_path(root, BUDGET_PROOF).read_text(encoding="utf-8"))
-    require("500k" in root.name.lower() and proof == budget_proof(root, original), "500k test proof invalid")
+    require("500k" in root.name.lower() and proof == budget_proof(root, original, stage_rev), "500k test proof invalid")
     count = 0
     for source, row in m["files"].items():
         path = safe_path(root, row["path"])
@@ -244,10 +272,15 @@ def check_budget(root: Path, repo: Path, m: dict, original: bytes) -> None:
         else:
             require(path.stat().st_size == row["bytes"] and sha(path) == row["sha256"], f"Test stage drift: {row['path']}")
     require(count == 1, "No unique original balancing file in manifest")
+    if stage_rev == FULL_STAGE_REV:
+        expected = {row["path"] for row in m["files"].values()} | {MANIFEST.as_posix(), BUDGET_PROOF}
+        actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+        require(len(expected) == FULL_ROWS + 2 and actual == expected,
+                "Complete Station stage has missing or unverified extra files")
 
 
-def budget_proof(root: Path, original: bytes) -> dict:
-    return {"rev": REV, "manifest_sha256": sha(root / MANIFEST),
+def budget_proof(root: Path, original: bytes, stage_rev: str = REV) -> dict:
+    return {"rev": stage_rev, "manifest_sha256": sha(root / MANIFEST),
             "original_sha256": hashlib.sha256(original).hexdigest(),
             "test_sha256": hashlib.sha256(budget_bytes(original)).hexdigest(), "startgeld": 500000.0}
 
@@ -300,19 +333,31 @@ def v2_stage_compatibility(repo: Path, reviewed_rev: str, manifest: dict) -> int
     # a fabricated manifest for the new build. All declared non-aliased
     # payloads must still be identical in the reviewed V2 tree; original HD
     # aliases remain explicitly pinned to their historical source commits.
-    tree = {}
-    for row in git(repo, "ls-tree", "-r", "-z", reviewed_rev).split(b"\0"):
-        if row:
-            meta, path = row.split(b"\t", 1)
-            tree[path.decode()] = meta.split()[2].decode()
-    checked = 0
+    def tree_at(rev):
+        result = {}
+        for row in git(repo, "ls-tree", "-r", "-z", rev).split(b"\0"):
+            if row:
+                meta, path = row.split(b"\t", 1)
+                result[path.decode()] = meta.split()[2].decode()
+        return result
+    tree = tree_at(reviewed_rev)
+    full = manifest.get("source_commit") == FULL_STAGE_REV
+    aliases = tree_at(TREE) if full else {}
+    checked = alias_checked = 0
     for source, row in manifest["files"].items():
         if row.get("source_commit") is not None:
             require(row["source_commit"] == TREE, f"Unexpected explicit HD source pin: {source}")
+            if full:
+                require(aliases.get(row.get("source_path")) == row["git_blob"],
+                        f"Complete Station stage alias differs from actual immutable Git source: {source}")
+                alias_checked += 1
             continue
         require(tree.get(source) == row["git_blob"], f"Reviewed V2 build differs from verified runtime asset: {source}")
         checked += 1
     require(checked > 0, "Empty original runtime input closure")
+    if full:
+        require(checked == FULL_SOURCE_ROWS and alias_checked == FULL_ALIAS_ROWS,
+                "Complete Stage actual Git closure must prove 930 current and 54 original alias rows")
     return checked
 
 
@@ -325,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--size", choices=("small", "medium", "large"), default="small")
     ap.add_argument("--generation-v2", action="store_true", help="Explicit curated QA local Solo only, never V1 by fallback")
     ap.add_argument("--station-qa", action="store_true", help="Opt-in actual native Station/Fleet evidence hooks; V2 Solo only")
+    ap.add_argument("--station-full-stage", action="store_true", help="Select exact independently verified caf14a85 complete 984-row 500k Station stage")
     ap.add_argument("--station-autoproof", action="store_true", help="Actual native fresh V2 Solo startup proof only; requires QA, prepared 500k stage, observed exit")
     ap.add_argument("--v2-build-rev", help="Full reviewed V2 integrated source commit")
     ap.add_argument("--v2-exe-sha256", help="Measured SHA256 of the actual new V2 native executable")
@@ -337,26 +383,36 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         require(not args.station_qa or args.generation_v2, "Station QA requires explicit V2 Solo")
-        require(not args.station_autoproof or args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
-                "Native startup proof requires explicit Station QA V2 Solo, verified 500k stage, and --wait")
+        require(not args.station_full_stage or args.station_qa and args.generation_v2 and args.budget500k and not args.prepare_budget,
+                "Complete Station stage requires explicit V2 Solo QA, already verified 500k balance")
+        require(not args.station_autoproof or args.station_full_stage and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
+                "Native startup proof requires explicit Station QA V2 Solo, complete verified 984-row 500k stage, and --wait")
         repo, exe, root = [p.resolve() for p in (args.repo, args.exe, args.assets)]
         rev, exe_hash = build_pin(repo, exe, args.generation_v2, args.v2_build_rev, args.v2_exe_sha256)
+        stage_rev = FULL_STAGE_REV if args.station_full_stage else REV
+        if args.station_full_stage:
+            require(subprocess.run(["git","-C",str(repo),"merge-base","--is-ancestor",stage_rev,rev],
+                                   stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0,
+                    "Reviewed V2 build does not preserve exact complete caf14a85 stage source")
         if args.station_qa:
             helper = git(repo, "show", rev + ":examples/support/forest_session_station_qa.rs")
             require(b"FOREST_STATION_NATIVE_QA" in helper and b"WORLD_STATION_QA" in helper,
                     "Reviewed V2 source has no actual Station QA event hooks")
         if args.station_autoproof:
             helper = git(repo, "show", rev + ":examples/support/forest_session_station_autoproof.rs")
-            require(b"FOREST_STATION_NATIVE_AUTOPROOF" in helper and b"WORLD_STATION_AUTOPROOF PASS" in helper,
-                    "Reviewed V2 source has no actual fresh native startup proof driver")
+            require(b"FOREST_STATION_NATIVE_AUTOPROOF" in helper and b"WORLD_STATION_AUTOPROOF PASS" in helper
+                    and b"0x94c85a5734d60a6b" in helper and b"0xb4a47bb34f60805c" in helper,
+                    "Reviewed V2 source has no actual complete-stage native startup proof driver")
         run = private_run_path(args.run_dir, root)
         env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof)
         bad = optical_audit(repo, rev)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
-        m = preflight_manifest(root)
+        m = preflight_manifest(root, stage_rev)
         compatible = v2_stage_compatibility(repo, rev, m) if args.generation_v2 else None
-        original = git(repo, "show", REV + ":assets/balancing.toml")
+        if args.station_full_stage:
+            require(compatible == FULL_SOURCE_ROWS, "Complete Station stage source closure differs from actual reviewed build")
+        original = git(repo, "show", stage_rev + ":assets/balancing.toml")
         if args.prepare_budget:
             require(args.budget500k and not args.launch and "500k" in root.name.lower(),
                     "Budget preparation requires --budget500k, a dedicated 500k stage, and no --launch")
@@ -371,17 +427,18 @@ def main(argv: list[str] | None = None) -> int:
             with (root / BUDGET_PROOF).open("x", encoding="utf-8") as f:
                 json.dump(budget_proof(root, original), f, indent=2)
         if args.budget500k:
-            check_budget(root, repo, m, original)
+            check_budget(root, repo, m, original, stage_rev)
         else:
             canonical_verify(repo, root)
             require((root / "balancing.toml").read_bytes() == original, "Production balancing changed")
         selected = {"generation": "v2" if args.generation_v2 else "v1", "planet_size": args.size,
-                    "rev": rev, "exe_sha256": exe_hash, "asset_stage_rev": REV,
+                    "rev": rev, "exe_sha256": exe_hash, "asset_stage_rev": stage_rev,
                     "asset_manifest_sha256": sha(root / MANIFEST), "test_budget": args.budget500k,
                     "slot": str(run / slot_name(args.generation_v2)), "v2_matching_stage_source_rows": compatible}
         if args.generation_v2:
             selected["station_qa"] = args.station_qa
             selected["station_autoproof"] = args.station_autoproof
+            selected["station_full_stage"] = args.station_full_stage
         print(json.dumps({"status": "preflight_only", **selected,
                           "argv": [str(exe)], "environment": {k: v for k, v in env.items() if k.startswith("FOREST_")},
                           "native_gameplay_proof": False}, indent=2), flush=True)

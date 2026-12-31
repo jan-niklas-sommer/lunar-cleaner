@@ -952,6 +952,19 @@ pub(super) fn install(app:&mut App) {
         native_station::autoproof::install(app,&root,&slot,size).expect("invalid actual native startup proof selection");
     }
 }
+/// Read-only phase snapshot for the opt-in proof driver. No extra asset
+/// requests or repeated physical scans; these flags are the actual owner.
+pub(crate) fn autoproof_phase(world:&World)->(&'static str,bool,bool){
+    let Some(owner)=world.get_resource::<NativeBookController>()else{return ("no_controller",false,false);};
+    let phase=if owner.deferred_entry.is_some(){"deferred_cover"}
+        else{match owner.station_wait.as_ref(){
+            Some(StationStartWait::Sources{..})=>"detached_station_sources",
+            Some(StationStartWait::Quarantine{..})=>"station_quarantine",
+            None if owner.active_slot.is_some()=>"released_slot",
+            None=>"no_station_owner",
+        }};
+    (phase,owner.loading_epoch.is_some(),owner.active_slot.is_some())
+}
 /// Diagnostic read only. Reuses all actual current native save-read gates
 /// without saving or granting a second authority.
 pub(crate) fn autoproof_current(world:&World,slot:&Path,size:&str)->bool{
@@ -1346,6 +1359,24 @@ fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:Na
     }
     finish_started(world,owner,slot,guest)
 }
+/// Report only the already released actual selected native owner. The normal
+/// original station quarantine owns its independent release path below; it
+/// does not pass through finish_started.
+fn report_station_qa_release(world:&World,owner:&NativeBookController,slot:Option<&OwnedSlot>){
+    if owner.generation_v2&&crate::native_station::qa::enabled(){
+        let play=world.resource::<NativeSessionPlay>();
+        if let (Some(slot),Some(actual),Some(fleet))=(slot,world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>()){
+            if play.bridge.role()==SessionRole::Solo&&!play.bridge.station_solo_pending()&&!actual.station_activation_pending(){
+                if let (Ok(read),Ok(ledger))=(actual.station_read(&play.bridge),fleet.garage_ledger()){
+                    let stage=match global_extended_checkpoint::station::StationAuthorityRead::paid_stage(&read){
+                        global_extended_checkpoint::station::StationStage::Base=>0,global_extended_checkpoint::station::StationStage::Workshop=>1,global_extended_checkpoint::station::StationStage::Hangar=>2};
+                    crate::native_station::qa::release(actual.world_identity().profile,stage,slot.already_owned,
+                        global_extended_checkpoint::station::StationAuthorityRead::balance(&read),ledger.owned(),fleet.seated(),&slot.path);
+                }
+            }
+        }
+    }
+}
 fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<OwnedSlot>,guest:bool)->Result<(),String>{
     crate::global_session_bridge::start_trace(12,"finish_started entered");
     owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
@@ -1364,19 +1395,7 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
     native_story::begin_session(world);
     crate::global_session_bridge::start_trace(15,"configured effects and story started");
     native_audio::menu_cue(world,MenuCue::Activate);
-    if owner.generation_v2&&crate::native_station::qa::enabled(){
-        let play=world.resource::<NativeSessionPlay>();
-        if let (Some(slot),Some(actual),Some(fleet))=(slot.as_ref(),world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>()){
-            if play.bridge.role()==SessionRole::Solo&&!play.bridge.station_solo_pending()&&!actual.station_activation_pending(){
-                if let (Ok(read),Ok(ledger))=(actual.station_read(&play.bridge),fleet.garage_ledger()){
-                    let stage=match global_extended_checkpoint::station::StationAuthorityRead::paid_stage(&read){
-                        global_extended_checkpoint::station::StationStage::Base=>0,global_extended_checkpoint::station::StationStage::Workshop=>1,global_extended_checkpoint::station::StationStage::Hangar=>2};
-                    crate::native_station::qa::release(actual.world_identity().profile,stage,slot.already_owned,
-                        global_extended_checkpoint::station::StationAuthorityRead::balance(&read),ledger.owned(),fleet.seated(),&slot.path);
-                }
-            }
-        }
-    }
+    report_station_qa_release(world,owner,slot.as_ref());
     owner.active_slot=slot;
     owner.waiting_guest=guest;
     owner.discard_confirm=None;
@@ -2014,6 +2033,7 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
             if native_loading::input_blocked(world){break;} // these messages were drained; never replay
             let connection=matches!(&intent,Intent::Forest(ForestBookIntent::JoinPrivateFile{..}|ForestBookIntent::ProductHost{..}|ForestBookIntent::ProductJoinPrivateFile{..})|Intent::Field(FieldIntent::Host{..}));
             if let Err(e)=handle(world,&mut owner,intent) {
+                native_station::autoproof::note_failure(world,"book_intent",&e);
                 native_audio::menu_cue(world,if connection {MenuCue::ConnectionError}else{MenuCue::Reject});
                 let active=world.contains_resource::<NativeSessionPlay>();
                 if !active&&owner.station_wait.is_none()&&owner.hd_wait.is_none(){owner.reset_product_home();}
@@ -2415,6 +2435,7 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
             // begin only after successful native geometry/model/HD proof.
             native_audio::begin_session(world);native_visuals::begin_session(world);native_configured_fx::begin_session(world);native_story::begin_session(world);
             if let Some(mut wet)=world.get_resource_mut::<MeltWetness>(){wet.clear();}
+            report_station_qa_release(world,owner,Some(&slot));
             owner.active_slot=Some(slot);owner.suppress_input=true;owner.discard_confirm=None;
             hide_book(world,owner);native_audio::menu_cue(world,MenuCue::Activate);
         },
@@ -2519,7 +2540,8 @@ fn book_sync_start_phase(world:&mut World,owner:&mut Mut<NativeBookController>)-
                 let Some((request,slot,guest))=owner.deferred_entry.as_mut().and_then(|e|e.take_when_covered(world))else{return false;};
                 owner.deferred_entry=None;
                 crate::global_session_bridge::start_trace(7,"covered entry consumed; calling start_after_cover");
-                if start_after_cover(world,owner,request,slot,guest).is_err(){
+                if let Err(error)=start_after_cover(world,owner,request,slot,guest){
+                    native_station::autoproof::note_failure(world,"start_after_cover",&error);
                     clear_owner(world,owner);present(world,Page::Home,"");
                     native_loading::fail(world,epoch);native_audio::menu_cue(world,MenuCue::Reject);return false;
                 }
@@ -2587,7 +2609,9 @@ fn book_sync_active(world:&mut World,mut owner:Mut<NativeBookController>,lang:La
         }
         if owner.hd_wait.is_some(){if let Err(e)=advance_hd_network_wait(world,&mut owner){
             clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
-        if owner.station_wait.is_some(){if let Err(e)=advance_station_wait(world,&mut owner){clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
+        if owner.station_wait.is_some(){if let Err(e)=advance_station_wait(world,&mut owner){
+            native_station::autoproof::note_failure(world,"advance_station_wait",&e);
+            clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
         if let Some(epoch)=owner.loading_epoch
             &&owner.deferred_entry.is_none()&&owner.hd_wait.is_none()&&owner.station_wait.is_none()
             &&!world.contains_resource::<NativeSessionPlay>(){
