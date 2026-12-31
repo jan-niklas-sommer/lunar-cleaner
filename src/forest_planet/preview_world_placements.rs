@@ -10,6 +10,15 @@ use bevy::math::{DVec2, DVec3};
 mod building_data;
 use building_data::{CABIN_DATA, CabinData};
 
+// Separate explicitly selected new-world recipe. The frozen v1 placement
+// function and all of its current save/replica consumers remain unchanged.
+#[path = "world_design/village_layout.rs"]
+mod village_layout;
+pub use village_layout::{
+    place_village_v2, VillageArchetype, VillageDecorAnchor, VillageDecorKind,
+    VillageLayoutV2, VillagePlaza, VILLAGE_LAYOUT_V2_VERSION,
+};
+
 const TARGET_HOMES: usize = 3;
 const GRID_STEP_M: f64 = 2.0;
 const BUILDING_CLEARANCE_M: f64 = 0.8;
