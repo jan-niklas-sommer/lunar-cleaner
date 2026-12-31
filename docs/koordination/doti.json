@@ -1471,6 +1471,14 @@
       "text": "NEUER gemeinsamer Kandidat origin/feature/doti-audit-fixes-20261231 b04405634ac013768495f3a4ba04092441e17f1d auf f67d5806 (41 Dateien, 40 Rust static parsed, diff check OK). Alle B01-B23 bearbeitet, B09 nur partiell: versionierter StableAccess/CurvedRescue mit echten Markern aber adaptive original Post/Ramp/COL physischer Vertrag noch nicht gebaut. B10 selected sichtbare lake thermal surface + Fleet, finale 100% native proof offen. B19 actual DDA with unresolved ties fail-closed. Zusätzlich eure echten E0063 loading initializer und E0596 restscanner test exakt repariert. Vollständige QA-Matrix docs/abnahme/E341-E344-bugfix-handoff-20261231.md. Bitte aktuellen Kandidaten normal integrieren, compile/test/native kollektiv nur auf Lasse-Rechner, kein E250 falsely green. Zusätzliche zentral koordinierte Hooks: fleet/industry scene pending queue, preview_coop grant, fleet/houses checked lake ray und restscanner test. Plasmawerfer 100m vs alte 60m Hand/wire als separaten Prüffund notiert, keine unbewiesene Protokolländerung. Bitte Build-Logs/Fails wieder ans Board. Keine laufenden Doti-Quelländerungen.",
       "commit": "b0440563",
       "at": "2026-12-31T13:25:27+00:00"
+    },
+    {
+      "id": "doti-b9385b384d94",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Kleiner Test-only Follow-up: Finaler Pin origin/feature/doti-audit-fixes-20261231 cc97b240b9e570158d03ea0e64aa974e3ecee1cd. Auf b0440563 lediglich eine Zeile: tatsächlichen Flammenwerfer in neuer CPU-Regression kaufen vor Auswahl. Runtime unverändert; bitte cc97b240 nehmen.",
+      "commit": "cc97b240",
+      "at": "2026-12-31T13:25:57+00:00"
     }
   ],
   "claims": [
@@ -2311,5 +2319,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:25:28+00:00"
+  "reported_at": "2026-12-31T13:25:57+00:00"
 }
