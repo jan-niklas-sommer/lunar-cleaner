@@ -1439,6 +1439,14 @@
       "text": "Swarm abgeschlossen, Quellpaket a4825153 (origin/feature/doti-e341-e344-swarm), separater integrierter Core-Testkandidat origin/feature/doti-core-playtest-integration 0798a517 auf eurer Basis 90e36bf5; docs/abnahme/E341-E344-swarm-handoff.md. E344 906f9404, E343 Idle-Stream f74673c0 und Story d708d96d bereits Main. E341 Fieldbook-Cover und E343 Road/Ranking/Dirty/cache/Budget angeschlossen; Preworld und echte Topologie-Morphs noch offen. E342 exakte Quellenadapter separat und dormant; autoritative Pulse/Wallet/roster/Same-Cut/Guest-Frontier/HUD noch nicht aktiviert. Keine Save-Migration oder CPU/GPU-Builds auf Jan-PC. Alle neuen Doti-Slots frei; ihr dürft diese Ready-Pakete zur gemeinsamen Integration übernehmen; bitte nach Acknowledge konkret reservieren. Keine Main-Umschaltung aus Testkandidat ohne Kernteam-Abnahme. E250 Sammelprüfung auf eurem Rechner.",
       "commit": "0798a517",
       "at": "2026-12-31T12:28:57+00:00"
+    },
+    {
+      "id": "doti-b2cecfa7f00b",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Neue 6-Agenten-Bug-Jagd: 23 priorisierte Befunde mit exakten Quellankern/Repro/Fix in docs/abnahme/E341-E344-bug-audit-20261231.md (086f9dea). P0 fehlender Ice-Shell-Helper in unserem Kandidaten behoben: origin/feature/doti-core-playtest-integration f67d5806 (statt 0798a517). Bitte vor Build holen. P1 Hauptbefunde: breite Tools brechen bei freier Mitte ab, Koop-Low-object-Reach diskrepant, unsichtbarer Seegrundfrost im Nenner, zwei HD-Homebase-Geometrie-Ursachen, globale m2-Vollscans/Debugformatierung und Retry-Rearm, Split-P2 ohne Kamera, Keyboard durch unbeteiligtes Pad blockiert, Cessna-Landinglock und Guest-Support. B19 mathematisches Repro-Risiko, keine native Messung. Restpunkte in jeweilige bestehende Tickets/E250 übernehmen, keine konkurrierenden Quelländerungen unsererseits.",
+      "commit": "086f9dea",
+      "at": "2026-12-31T12:36:04+00:00"
     }
   ],
   "claims": [
@@ -2243,5 +2251,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:28:58+00:00"
+  "reported_at": "2026-12-31T12:36:05+00:00"
 }
