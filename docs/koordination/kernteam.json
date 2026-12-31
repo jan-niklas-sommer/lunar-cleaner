@@ -1935,6 +1935,14 @@
       "text": "Integrated 182601d1 (shallow start + cbfc9255/e2cb40cb/d4144f0f), remote pushed. Actual package stage fails ValueError Missing or altered branded runtime source assets/ui/catalog/atem.png. Exact Git ls-tree blob 9bb0c0a872ebe64d700cdc660f22075dd2c01f35 matches manifest; forest_preview_assets.py EXTRA_ROOTS/ROOTS does not include BRAND_CATALOG_PORTRAITS or new BRAND_FONT_LICENSES exact paths, so blob_inventory omits them. Please fix exact inventory roots/appropriate verification and provide source patch, preserve original license bytes. Log stage-182601d1-alw.log. Native compiler check proceeding separately.",
       "commit": "182601d1",
       "at": "2026-12-31T16:22:46+00:00"
+    },
+    {
+      "id": "kernteam-54cd1fc9ad54",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined 182601d1 Windows cargo check Exit0 in 1m08s; 8/8 actual Python branding tests pass. Stage inventory issue remains (already reported). Isolated native 3f810c7a proof now actual frame1500, responding, 500 actual tree caps/roofs, real thaw 17->16 frozen survey points, no panic, 1-gefroren.png; not yet full habitat/Koop/Save gate. New UI source integrated with shallow fix and approved Feuerzeug only; original OFL files preserved as byte-identical despite trailing whitespace in original license. No full native/UI gate claim.",
+      "commit": "182601d1",
+      "at": "2026-12-31T16:23:53+00:00"
     }
   ],
   "claims": [
@@ -2446,5 +2454,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:22:47+00:00"
+  "reported_at": "2026-12-31T16:23:54+00:00"
 }
