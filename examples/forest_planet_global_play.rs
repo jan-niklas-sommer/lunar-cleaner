@@ -2598,6 +2598,54 @@ fn complete_avatar(world: &mut World) {
         if let Ok(mut camera)=cameras.single_mut(world){*camera=tr;}
     }
 }
+/// The native terrain/decor owner shares the actual frozen layout graph.
+/// Do not infer the graph from radius or from the current mutable size menu.
+fn native_stream_settings(layout:&ForestLayout,terrain:&ForestTerrain)->Result<streaming::StreamingSettings,&'static str>{
+    if !layout.matches_terrain(terrain){return Err("native stream layout/terrain profile mismatch");}
+    let settings=streaming::StreamingSettings{
+        graph_face_side:layout.settings().graph_face_side,
+        ..streaming::StreamingSettings::default()
+    };
+    settings.validate(terrain.radius_m())?;
+    Ok(settings)
+}
+
+#[test]
+fn native_selected_stream_and_decor_share_actual_frozen_layout_graph(){
+    use bevy::asset::{AssetApp,AssetPlugin};
+    let profiles=PlanetSizeProfiles::from_toml(include_str!("../assets/balancing.toml")).unwrap();
+    for profile in profiles.iter(){
+        let profile=profile.with_curated_layout();
+        let terrain=Arc::new(profile.terrain(42).unwrap());
+        let layout=ForestLayout::new(&terrain,profile.layout_settings()).unwrap();
+        let actual=native_stream_settings(&layout,&terrain).unwrap();
+        assert_eq!(actual,streaming::StreamingSettings{graph_face_side:profile.layout_settings().graph_face_side,..default()});
+        let home=layout.villages().iter().find(|v|v.is_homebase).unwrap().direction;
+        let frame=LocalFrame::from_radial(terrain.ground_position(home).unwrap(),home).unwrap();
+        let make_stream=|settings|GlobalStreamRender::new(1,Arc::clone(&terrain),settings,frame,
+            GlobalStreamMaterials{earth:Handle::default(),water:Handle::default()},GlobalStreamBudget::default()).unwrap();
+        let mut app=App::new();
+        app.add_plugins((MinimalPlugins,AssetPlugin::default())).init_asset::<Mesh>();
+        let world=app.world_mut();
+        let mats=DecorMaterials{cube:Handle::default(),step:Handle::default()};
+        // Reproduce the actual former mismatch on both non-medium profiles.
+        if actual!=streaming::StreamingSettings::default(){
+            world.insert_resource(make_stream(streaming::StreamingSettings::default()));
+            assert_eq!(GlobalDecorBridge::install(world,&layout,&terrain,DecorSettings::globe_preview(),mats.clone()).err().as_deref(),
+                Some("decor bridge existing stream/terrain/layout profile mismatch"));
+            assert!(!world.contains_resource::<GlobalDecorBridge>());
+        }
+        let mut stream=make_stream(actual);
+        stream.set_observers(&[home]).unwrap();
+        assert_eq!(stream.state().grid().side(),profile.layout_settings().graph_face_side);
+        assert_eq!(stream.state().grid().cell_for(home).unwrap().0,layout.cell_for(home).unwrap().0);
+        world.insert_resource(stream);
+        GlobalDecorBridge::install(world,&layout,&terrain,DecorSettings::globe_preview(),mats).unwrap();
+        assert!(world.contains_resource::<GlobalDecorBridge>());
+        println!("actual selected {:?}: stream graph side {}, decor bridge installed",profile.size(),actual.graph_face_side);
+    }
+}
+
 fn setup(
     mut commands: Commands,
     world: Res<WorldView>,
@@ -2623,7 +2671,7 @@ fn setup(
     let mut stream = GlobalStreamRender::new(
         1,
         Arc::clone(&world.terrain),
-        streaming::StreamingSettings::default(),
+        native_stream_settings(&world.layout,&world.terrain).expect("selected native stream profile"),
         pilot.frame,
         GlobalStreamMaterials { earth, water },
         GlobalStreamBudget::default(),
