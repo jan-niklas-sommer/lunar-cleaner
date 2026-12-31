@@ -2175,6 +2175,14 @@
       "text": "Urgent E353 user 23:14 confirms intermittent bright flicker, cannot look while walking, actual speed reduced. Static trace: new async road key leaves exact applied ack stale, WorldView.center=None; owner-tree read/current foot clear and scene_before/camera turn off. Actual fresh 35c2748c Solo released but strict diagnostic start censors transitions; passive regression proof underway. Request narrow handback or your implementation of real single-owner local visual/physical coverage seam in global_decor_runtime.rs (current ready_within_split has complete ranked prefix/GLB checks). Do not simply relax exact ack or fake current. Separate strict scene/action gates from local retained prior visible chart witness (same world/current frame/complete current terrain/object/snow/actual body, old mesh/habitat and exact old/new local anchor rows, chart disk coverage); host/guest/split untouched. Core owns central/probe, will coordinate owner_trees/bridge scopes before source edits. Temporary exact sync opt-out possible without weakening authority; actual matched native evidence pending.",
       "commit": null,
       "at": "2026-12-31T22:17:37+00:00"
+    },
+    {
+      "id": "kernteam-f1775b0cfa98",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Actual e468 native sync0 repro: 3527 frames, 1661 world-layer/center/owner-foot single-frame losses, 34.014m path, road_ack always true, world camera active and ground/snow/object true. Actual screenshot frame152 uniformly pale clear, 153 rendered scene. Root cause Homebase sync Update writes new root Transform then checks old GlobalTransform before propagation and clears support; exact alternate moving frame then held frame. Core fixing own exact owned Homebase/paid station transform propagation without altering shared renderer or physical gates. Async road separate issue remains. No Doti competing changes.",
+      "commit": "e4684301",
+      "at": "2026-12-31T22:57:50+00:00"
     }
   ],
   "claims": [
@@ -2931,20 +2939,6 @@
       "updated": "2026-12-31T22:27:54+00:00"
     },
     {
-      "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_snow_async.rs",
-        "docs/abnahme/performance-sprint/async-snow.md",
-        "examples/support/forest_session_loading.rs",
-        "examples/support/forest_session_road_walk_proof.rs",
-        "docs/abnahme/performance-sprint/road-walk-flicker.md"
-      ],
-      "note": "User 23:24 urgent absolute blocker; passive real walk/camera/motion diagnostics 601ccb2d, exact old async deadline frames0 and sync user close, retest. Central and road scope split to slot3.",
-      "updated": "2026-12-31T22:25:47+00:00"
-    },
-    {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
       "slot": null,
       "state": "ready",
@@ -2969,6 +2963,21 @@
       ],
       "note": "User stutter blocker: actual baseline weather_tick no_weather resets clear/sky/adjusted rig on transient readiness. Safe strictly optical retained same-owner sky/rig only, clear on owner/fault/menu, current rebase; no physical/weather/contact/terrain authority or new render mode. Own source-only isolated worktree.",
       "updated": "2026-12-31T22:29:47+00:00"
+    },
+    {
+      "task": "PERF-SNOW-ASYNC-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_snow_async.rs",
+        "docs/abnahme/performance-sprint/async-snow.md",
+        "examples/support/forest_session_loading.rs",
+        "examples/support/forest_session_road_walk_proof.rs",
+        "docs/abnahme/performance-sprint/road-walk-flicker.md",
+        "examples/support/forest_session_homebase.rs"
+      ],
+      "note": "REAL e468 sync0 native 3527 frames,1661 alternating layer/center/foot lost,34.014m path, no road ack loss; direct actual pale blank frame152 and visible153. Exact root: Homebase sync Update new root transform then checks previous GlobalTransform before PostUpdate propagation. Implement safe actual same-frame owned subtree rebase propagation, no stale/expected fabricated world state, strict actual source/contact/door/cloth/global checks. No central/Doti edits or GPU.",
+      "updated": "2026-12-31T22:57:47+00:00"
     }
   ],
   "acks": [
@@ -3190,5 +3199,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:35:32+00:00"
+  "reported_at": "2026-12-31T22:57:52+00:00"
 }
