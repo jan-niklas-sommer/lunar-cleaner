@@ -1,4 +1,4 @@
-# Atlas Worldpack V1 - immutable static terrain pilot
+# Atlas Worldpack - immutable static terrain and vegetation pilot
 
 **Development proof only.** This does not change generation, world selection, save
 migration, economy, coop or frost authority, or activate a new product route.
@@ -11,9 +11,10 @@ by this source change.
 
 The one existing curated Seed 42 recipe (explicit PlanetSizeProfile V2) for each
 Small/Medium/Large size is used; size terms are taken from the actual selected
-terrain, not inferred from radius or hardcoded a second time. This is the first
-static terrain section for three hand-polished worlds. Other independently
-versioned sections can later share the same directory concept. No other generator,
+terrain, not inferred from radius or hardcoded a second time. This is the static terrain foundation for three hand-polished worlds.
+The additive V2 vegetation section described below uses the SAME container
+and immutable source binding; further independently versioned sections can
+later share this directory. No other generator,
 layout, world clock, asset registry or shader is introduced.
 
 - One 33x33 regular lattice per original ChunkGrid ID. Each sample stores the
@@ -70,9 +71,10 @@ is normalized to LF before hashing and length-prefixing; no other bytes are
 trimmed or normalized. Toolchain/profile parity is still a separate gate.
 Actual parsed asset-derived size
 terms are included, rather than invalidating on unrelated price changes in
-balancing.toml. No GLB, authored static placement or road data is currently
-consumed or claimed verified. A later authored package must version and hash its
-actual additional input assets. FNV-1a checksum/stamp catches damage and
+balancing.toml. No GLB, authored static placement or road data enters V1 terrain.
+V2 vegetation additionally binds the actual existing layout recipe and
+selected Homebase plan (below), not a new game/world identity. Later asset
+sections must bind their actual additional input assets. FNV-1a checksum/stamp catches damage and
 conservative incompatibility; NOT authentication, arbitrary-manifest or
 adversarial-tamper verification. Future distributable package authenticity needs
 the normal trusted release manifest. Old saves are not changed.
@@ -149,3 +151,129 @@ movement, CPU/GPU timings, actual cold/warm page I/O, resident memory and
 visible melt/receipt parity. Validate all three sizes and split/guest paths
 separately before production routing. This patch is a foundation, not a native
 performance certificate.
+
+
+## W2 - admitted vegetation pages (additive, no activation)
+
+The existing layout owns the slot IDs, biome roles, slope/water and road/village
+clearances, arch eligibility and construction exclusions. A page calls
+`ForestLayout::vegetation_for_cell(terrain, NodeId(chunk_id))` exactly once
+at cook time. It preserves ONLY admitted rows as stable sorted IDs (no second
+generator, no missing-slot placeholders, no preallocated dense whole planet).
+Each row keeps the exact f64 direction, ground position, yaw and scale, and
+an explicit stable vegetation-kind tag. It has no mesh/GLB/physics ownership.
+Existing streamed support/collision checks, genuine object frost, LOD, active
+object identity and gameplay/receipt owners remain unchanged.
+
+**One container:** V1 remains terrain only, with the original
+`bake_worldpack` and `WorldpackReader::open` commands. V2 is an explicit
+version with the same header and 28-byte directory row, kind=1 terrain and
+kind=2 vegetation, canonically sorted by (kind, ChunkId). Each section may
+cover an independent selected nonempty cell set. Both required in V2.
+V1 readers fail closed on V2 instead of silently ignoring vegetation;
+V2 requires its exact bound placement identity. The same reader supports
+`chunk_ids/read_chunk` and `vegetation_chunk_ids/read_vegetation`, seeking
+only the requested validated checked page. Missing valid cell returns None;
+an admitted but empty cell returns Some(empty page). Foreign IDs fail.
+A V1 terrain-cache file cooked with an older source fingerprint is deliberately
+incompatible (the previous source stamp already included the reader source).
+Re-cook source-side cache data; no legacy save/world migration.
+
+**Identity and trust:** Production adapter calls
+`PlacementWorld::from_finalized(terrain, layout, plan, start, canonical_recipe)`
+only AFTER the actual current selected V2 Seed42 Homebase plan has been
+constructed, reserved, and validated. It checks the actual typed plan via
+`matches_spawn` and exact construction exclusion set. It encodes the existing
+actual plan's `frozen_selection_bytes()` (including zero-exclusion case),
+actual excluded IDs, and the original canonical layout recipe digest.
+The trusted caller callback must use the existing validated core
+`global_save_profile(terrain, layout, SNOW_M)` / profile rebuild check to obtain
+`identity().layout.recipe_digest` and return a FinalizedPlacementCertificate
+with the actual same source-prepared typed Homebase owner's frozen selection
+bytes. The binding compares those bytes against the exact supplied plan.
+The existing plan matcher does not itself pin the recipe or prove a V2
+source-prepared selection. Never use an independently recombined V1 plan,
+an arbitrary nonzero digest callback, or tokens from the pack/raw layout.
+This module deliberately neither imports the large gameplay/save graph nor
+recreates its identity. The certificate is a trusted producer/consumer
+precondition, not file authentication or proof against a dishonest callback.
+Actual source stamp
+also binds layout/road index/placement source with normalized CRLF/LF.
+The exact actual profile/selected marker and settings are checked. Layout
+cannot mutate while the binding borrows it; invalidate reader and cached pages
+on actual layout/epoch/owner replacement. A valid finalized plan may have NO
+reserved vegetation IDs; empty exclusions alone prove nothing.
+
+The example's **fixture** binding is a distinct, nonshipping V2 identity
+domain using the actual original raw deterministic layout and its current
+reservation list. It deliberately omits any purported canonical digest or
+Homebase selection. It cannot open finalized packs, is unavailable in shipping,
+and is not evidence that an unreserved raw world is a shipping layout.
+No fixture data can be selected as the product source.
+
+**Budget/validation:** each vegetation page is 8-byte header + 73 bytes per
+row (u64 ID + 2*DVec3 + u8 kind + 2*f64). Count bounded by actual selected
+`vegetation_subdivisions^2` slots, hence 64/64/121 maximum in current size
+profiles, 4,680 / 4,680 / 8,841 bytes per full page. Only admitted rows are
+encoded. Theoretical full planet row payload before headers/directory
+if *every possible slot* admitted: about 21 / 84 / 828 MiB (actual substantially
+dependent on generation rejection; not measured). No full planet bake.
+Directory count bounded by 2*coarse cells, and each section's length validated
+independently before allocation. Reader checks row count, length, version,
+checksum, repeated cell, strictly increasing IDs, real cell/slot ID and geometric subcell membership,
+excluded IDs, known kind, finite/unit direction, radial anchor support within
+actual elevation envelope, yaw and actual current 0.61..1.25 scale range;
+checks are plausibility, not proof of adversarial recomputed checksums.
+Exact regeneration compares every admitted row bit-for-bit including f64
+values and stable ID/kind. No procedural sample/placement regeneration on page
+read; only explicitly requested offline parity verification does so.
+Every decoded page retains a cheap shared immutable PlacementSourceKey
+(Arc of the exact terrain and placement identity). It is designed to key
+residency by (source key, ChunkId); hash equality alone cannot certify a
+hit, distinct Arc instances compare complete identity bytes. No large plan
+certificate is cloned per decoded cell.
+
+### W2 bounded acceptance commands for Lasse (authored, not executed)
+
+```powershell
+cargo test --locked --example forest_worldpack_cpu actual_bounded_vegetation_fixture_reservation_binding_and_section_roundtrip
+cargo test --locked --example forest_worldpack_cpu vegetation_reader_rejects_bad_record_shapes_even_with_recomputed_checksum
+cargo test --locked --example forest_worldpack_cpu planning_only_homebase_cannot_mint_finalized_vegetation_binding -- --ignored
+cargo run --locked --release --example forest_worldpack_cpu -- vegetation-pilot assets small
+cargo run --locked --release --example forest_worldpack_cpu -- vegetation-pilot assets medium
+# Large uses the same bounded selected-cell fixture; actual world layout generation
+# itself is not a cheap per-cell step. Run on the acceptance machine explicitly.
+cargo run --locked --release --example forest_worldpack_cpu -- vegetation-pilot assets large
+cargo run --locked --release --example forest_worldpack_cpu -- bake-vegetation-fixture assets medium C:/temp/atlas-medium-fixture.alwpack --region 5 10 10 2 2
+cargo run --locked --release --example forest_worldpack_cpu -- verify-vegetation-fixture assets medium C:/temp/atlas-medium-fixture.alwpack
+```
+
+Fixture tests use actual generated original slots, independent cell sets,
+roundtrip order independence, missing cells/section separation, rejection
+of foreign size/layout or changed exact reservation, and actual removal of
+one reserved slot without modifying siblings, plus reservation of every actual
+admitted slot of a separate requested cell to prove Some(empty) versus absent
+None. Tests also compare old/new opaque source keys and independent identical
+binding keys before caching. Separate malformed-page tests
+recompute the non-authenticating checksum to exercise structural checks.
+The ignored explicit real Homebase planning proof ensures a planning-only
+plan cannot invoke the canonical digest callback. None of these authored
+tests replaces actual finalized production adapter acceptance.
+
+### Later production connector and native acceptance
+
+Once existing core owns verified `NativeProductSources.world/plan` (or
+equivalent selected immutable runtime after construction) and canonical
+profile, pass their same terrain/layout/plan/start to the finalized binding.
+Cook with `bake_worldpack_with_vegetation` to an approved output using explicit
+terrain and vegetation IDs/regions; open as `WorldpackReader::open_with_vegetation`
+with the actual binding. File can be generated offline by a future tool that
+owns the actual full source preparation; this example deliberately only exports
+the nonshipping fixture and cannot authenticate a shipping profile by itself.
+Compare actual finalized cached anchors and original generator in all three
+sizes, including an actual Homebase reservation / zero-exclusion site,
+cube faces, dense forests and arid rocks, road edges and both observer charts.
+Publish same stable IDs and exact supports through existing decoration/physics
+owners; missing pages use the canonical generator fallback without deriving
+new world identity or changing economy. Measure actual cold/warm I/O,
+resident pages, render and CPU before selecting the shipping footprint.

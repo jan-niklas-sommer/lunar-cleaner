@@ -18,11 +18,16 @@ use bevy::math::DVec3;
 use std::{
     collections::BTreeMap,
     io::{Read, Seek, SeekFrom, Write},
-    sync::OnceLock,
+    sync::{Arc,OnceLock},
 };
 
 pub const ATLAS_SEED: u64 = 42;
 pub const WORLDPACK_VERSION: u32 = 1;
+/// Explicit additive terrain+vegetation container. Never read as V1.
+pub const WORLDPACK_PLACEMENT_VERSION: u32 = 2;
+#[path = "worldpack_placement.rs"]
+pub mod placement;
+use placement::{PlacementIdentity, PlacementWorld, VegetationPage};
 const MAGIC: &[u8; 8] = b"ALWPACK1";
 const SEGMENTS: u16 = 32;
 const SIDE: u16 = SEGMENTS + 1;
@@ -34,6 +39,7 @@ const PAGE_MAX_BYTES: usize = 1024 * 1024;
 const HEADER_FIXED_BYTES: u64 = 8 + 4 + 4 + 4;
 const DIRECTORY_BYTES: u64 = 28;
 const TERRAIN_SECTION: u16 = 1;
+const VEGETATION_SECTION: u16 = 2;
 
 // Stable content checksum for accidental corruption and conservative build
 // incompatibility. NOT a cryptographic signature/authentication boundary.
@@ -426,12 +432,13 @@ fn valid_shore(world: &WorldpackIdentity, v: SurfaceVertex, a: SurfaceVertex, b:
 }
 
 #[derive(Clone, Copy)]
-struct DirectoryRow { id: ChunkId, offset: u64, len: u32, checksum: u64 }
+struct DirectoryRow { id: ChunkId, kind: u16, offset: u64, len: u32, checksum: u64 }
 impl DirectoryRow {
+    fn key(&self) -> (u16,ChunkId) { (self.kind,self.id) }
     fn write(self, w: &mut impl Write) -> Result<(), String> {
         let mut bytes = Vec::with_capacity(DIRECTORY_BYTES as usize);
         put_u32(&mut bytes, self.id.0);
-        put_u16(&mut bytes, TERRAIN_SECTION);
+        put_u16(&mut bytes, self.kind);
         put_u16(&mut bytes, 0); // reserved
         put_u64(&mut bytes, self.offset);
         put_u32(&mut bytes, self.len);
@@ -439,114 +446,197 @@ impl DirectoryRow {
         w.write_all(&bytes).map_err(io_error)
     }
 }
-
-/// Write one bounded page at a time into a fresh seekable output. IDs must
-/// be unique and valid; directory order is canonical regardless of request
-/// order. A failed/interrupted write is not a valid pack (reader rejects it).
-pub fn bake_worldpack(
-    w: &mut (impl Write + Seek), terrain: &ForestTerrain, ids: &[ChunkId],
-) -> Result<(), String> {
-    let world = WorldpackIdentity::from_terrain(terrain)?;
+fn pack_identity_bytes(world:&WorldpackIdentity,placement:Option<&PlacementIdentity>)->Vec<u8>{
+    let mut bytes=world.bytes.clone();
+    if let Some(p)=placement{
+        put_u32(&mut bytes,p.bytes.len() as u32);
+        bytes.extend_from_slice(&p.bytes);
+    }
+    bytes
+}
+fn sorted_section(
+    world:&WorldpackIdentity,kind:u16,ids:&[ChunkId],
+)->Result<Vec<(u16,ChunkId)>,String>{
     if ids.is_empty() || ids.len() > world.grid.chunk_count() {
         return Err(bad("invalid requested chunk count"));
     }
-    let mut ids = ids.to_vec();
+    let mut ids=ids.to_vec();
     ids.sort_unstable();
-    if ids.windows(2).any(|s| s[0] == s[1]) || ids.iter().any(|id| world.grid.cell_coords(*id).is_none()) {
+    if ids.windows(2).any(|s|s[0]==s[1]) || ids.iter().any(|id|world.grid.cell_coords(*id).is_none()){
         return Err(bad("duplicate or foreign requested chunk"));
+    }
+    Ok(ids.into_iter().map(|id|(kind,id)).collect())
+}
+
+/// Original V1 terrain-only writer; no placement identity or format guessing.
+pub fn bake_worldpack(
+    w: &mut (impl Write + Seek), terrain: &ForestTerrain, ids: &[ChunkId],
+) -> Result<(), String> {
+    let world=WorldpackIdentity::from_terrain(terrain)?;
+    write_sections(w,terrain,&world,ids,None,&[])
+}
+
+/// Same directory, same terrain payload, explicit V2 placement identity.
+/// Independent selected cell sets for both sections; each must be nonempty.
+/// The binding holds the actual immutable layout and validated recipe witness.
+pub fn bake_worldpack_with_vegetation(
+    w:&mut (impl Write+Seek),binding:&PlacementWorld<'_>,
+    terrain_ids:&[ChunkId],vegetation_ids:&[ChunkId],
+)->Result<(),String>{
+    write_sections(w,binding.terrain,&binding.world,terrain_ids,Some(binding),vegetation_ids)
+}
+
+fn write_sections(
+    w:&mut (impl Write+Seek),terrain:&ForestTerrain,world:&WorldpackIdentity,
+    terrain_ids:&[ChunkId],binding:Option<&PlacementWorld<'_>>,vegetation_ids:&[ChunkId],
+)->Result<(),String>{
+    let mut keys=sorted_section(world,TERRAIN_SECTION,terrain_ids)?;
+    if binding.is_some(){
+        keys.extend(sorted_section(world,VEGETATION_SECTION,vegetation_ids)?);
+    }else if !vegetation_ids.is_empty(){
+        return Err(bad("vegetation rows require a validated placement binding"));
     }
     if w.seek(SeekFrom::End(0)).map_err(io_error)? != 0 {
         return Err(bad("required fresh empty output"));
     }
-    let mut header = Vec::new();
+    let identity=pack_identity_bytes(world,binding.map(|b|b.identity.as_ref()));
+    let version=if binding.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+    let mut header=Vec::new();
     header.extend_from_slice(MAGIC);
-    put_u32(&mut header, WORLDPACK_VERSION);
-    put_u32(&mut header, world.bytes.len() as u32);
-    put_u32(&mut header, ids.len() as u32);
-    header.extend_from_slice(&world.bytes);
+    put_u32(&mut header,version);
+    put_u32(&mut header,identity.len() as u32);
+    put_u32(&mut header,keys.len() as u32);
+    header.extend_from_slice(&identity);
     w.write_all(&header).map_err(io_error)?;
-    let dir_start = header.len() as u64;
-    let zero = [0; DIRECTORY_BYTES as usize];
-    for _ in &ids { w.write_all(&zero).map_err(io_error)?; }
-    let mut rows = Vec::with_capacity(ids.len());
-    for id in ids {
-        let raw = TerrainPage::bake(&world, terrain, id)?.encode()?;
-        let offset = w.stream_position().map_err(io_error)?;
+    let dir_start=header.len() as u64;
+    let zero=[0;DIRECTORY_BYTES as usize];
+    for _ in &keys{w.write_all(&zero).map_err(io_error)?;}
+    let mut rows=Vec::with_capacity(keys.len());
+    for (kind,id) in keys{
+        // Only one bounded page built/written at a time; terrain generation
+        // and vegetation generation do not have a second implementation.
+        let raw=match kind{
+            TERRAIN_SECTION=>TerrainPage::bake(world,terrain,id)?.encode()?,
+            VEGETATION_SECTION=>binding.ok_or_else(||bad("missing placement binding"))?.generate(id)?.encode()?,
+            _=>return Err(bad("unknown section")),
+        };
+        let offset=w.stream_position().map_err(io_error)?;
         w.write_all(&raw).map_err(io_error)?;
-        rows.push(DirectoryRow { id, offset, len: raw.len() as u32, checksum: checksum(&raw) });
+        rows.push(DirectoryRow{id,kind,offset,len:raw.len() as u32,checksum:checksum(&raw)});
     }
-    let end = w.stream_position().map_err(io_error)?;
+    let end=w.stream_position().map_err(io_error)?;
     w.seek(SeekFrom::Start(dir_start)).map_err(io_error)?;
-    for row in rows { row.write(w)?; }
+    for row in rows{row.write(w)?;}
     w.seek(SeekFrom::Start(end)).map_err(io_error)?;
     w.flush().map_err(io_error)
 }
 
 /// Only the bounded directory is resident on open; individual payloads are
-/// verified on request. Unknown sections are rejected by V1 rather than
-/// skipped. A later format version can add static road/decor section kinds.
-pub struct WorldpackReader<R> {
-    r: R,
-    world: WorldpackIdentity,
-    rows: Vec<DirectoryRow>,
+/// verified on request. V1 and V2 require their respective exact independently
+/// supplied identities; unknown sections or identity versions are rejected.
+pub struct WorldpackReader<R>{
+    r:R,
+    world:WorldpackIdentity,
+    placement:Option<Arc<PlacementIdentity>>,
+    rows:Vec<DirectoryRow>,
+    terrain_count:usize,
 }
-impl<R: Read + Seek> WorldpackReader<R> {
-    pub fn open(mut r: R, expected: &ForestTerrain) -> Result<Self, String> {
-        let world = WorldpackIdentity::from_terrain(expected)?;
-        let file_len = r.seek(SeekFrom::End(0)).map_err(io_error)?;
-        r.seek(SeekFrom::Start(0)).map_err(io_error)?;
-        let mut fixed = [0; HEADER_FIXED_BYTES as usize];
-        r.read_exact(&mut fixed).map_err(io_error)?;
-        let mut b = Bytes::new(&fixed);
-        if &b.take::<8>()? != MAGIC || b.u32()? != WORLDPACK_VERSION {
-            return Err(bad("unsupported magic/version"));
-        }
-        if usize::try_from(b.u32()?).map_err(|_| bad("identity length overflow"))? != world.bytes.len() {
-            return Err(bad("foreign identity length"));
-        }
-        let count = usize::try_from(b.u32()?).map_err(|_| bad("directory count overflow"))?;
-        if count == 0 || count > world.grid.chunk_count() { return Err(bad("directory count bound")); }
-        let mut identity = vec![0; world.bytes.len()];
-        r.read_exact(&mut identity).map_err(io_error)?;
-        if identity != world.bytes { return Err(bad("foreign world/terrain/build identity")); }
-        let mut next = HEADER_FIXED_BYTES + identity.len() as u64 + count as u64 * DIRECTORY_BYTES;
-        if next > file_len { return Err(bad("truncated directory")); }
-        let mut rows: Vec<DirectoryRow> = Vec::with_capacity(count);
-        for _ in 0..count {
-            let mut raw = [0; DIRECTORY_BYTES as usize];
-            r.read_exact(&mut raw).map_err(io_error)?;
-            let mut b = Bytes::new(&raw);
-            let id = ChunkId(b.u32()?);
-            if b.u16()? != TERRAIN_SECTION || b.u16()? != 0
-                || world.grid.cell_coords(id).is_none() || rows.last().is_some_and(|p| p.id >= id) {
-                return Err(bad("foreign, duplicate or unsorted directory entry"));
-            }
-            let offset = b.u64()?;
-            let len = b.u32()?;
-            let checksum = b.u64()?;
-            if offset != next || !(PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize)) {
-                return Err(bad("overlapping or invalid page interval"));
-            }
-            next = next.checked_add(u64::from(len)).ok_or_else(|| bad("page interval overflow"))?;
-            if next > file_len { return Err(bad("truncated page interval")); }
-            rows.push(DirectoryRow { id, offset, len, checksum });
-        }
-        if next != file_len { return Err(bad("unindexed trailing bytes")); }
-        Ok(Self { r, world, rows })
+impl<R:Read+Seek> WorldpackReader<R>{
+    /// Original terrain-only reader. Explicit V2 packs cannot be opened here.
+    pub fn open(r:R,expected:&ForestTerrain)->Result<Self,String>{
+        Self::open_sections(r,WorldpackIdentity::from_terrain(expected)?,None)
     }
 
-    pub fn chunk_ids(&self) -> impl ExactSizeIterator<Item = ChunkId> + '_ {
-        self.rows.iter().map(|r| r.id)
+    /// The caller must supply the actual finalized binding, or an explicitly
+    /// distinct nonshipping fixture binding. Never trust a pack as the world
+    /// source; discard the reader on a true layout/owner replacement.
+    pub fn open_with_vegetation(r:R,expected:&PlacementWorld<'_>)->Result<Self,String>{
+        Self::open_sections(r,expected.world.clone(),Some(expected.identity.clone()))
     }
-    pub fn read_chunk(&mut self, id: ChunkId) -> Result<Option<TerrainPage>, String> {
-        if self.world.grid.cell_coords(id).is_none() { return Err(bad("foreign requested chunk")); }
-        let Ok(at) = self.rows.binary_search_by_key(&id, |r| r.id) else { return Ok(None); };
-        let row = self.rows[at];
+    fn open_sections(
+        mut r:R,world:WorldpackIdentity,placement:Option<Arc<PlacementIdentity>>,
+    )->Result<Self,String>{
+        let identity=pack_identity_bytes(&world,placement.as_deref());
+        let version=if placement.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+        let file_len=r.seek(SeekFrom::End(0)).map_err(io_error)?;
+        r.seek(SeekFrom::Start(0)).map_err(io_error)?;
+        let mut fixed=[0;HEADER_FIXED_BYTES as usize];
+        r.read_exact(&mut fixed).map_err(io_error)?;
+        let mut b=Bytes::new(&fixed);
+        if &b.take::<8>()?!=MAGIC||b.u32()?!=version{
+            return Err(bad("unsupported magic/version for requested identity domain"));
+        }
+        if usize::try_from(b.u32()?).map_err(|_|bad("identity length overflow"))?!=identity.len(){
+            return Err(bad("foreign identity length"));
+        }
+        let count=usize::try_from(b.u32()?).map_err(|_|bad("directory count overflow"))?;
+        let limit=world.grid.chunk_count()*if placement.is_some(){2}else{1};
+        if count==0||count>limit{return Err(bad("directory count bound"));}
+        let mut actual_identity=vec![0;identity.len()];
+        r.read_exact(&mut actual_identity).map_err(io_error)?;
+        if actual_identity!=identity{return Err(bad("foreign world/terrain/placement/build identity"));}
+        let mut next=HEADER_FIXED_BYTES+actual_identity.len() as u64+count as u64*DIRECTORY_BYTES;
+        if next>file_len{return Err(bad("truncated directory"));}
+        let mut rows:Vec<DirectoryRow>=Vec::with_capacity(count);
+        let mut terrain_count=0usize;
+        for _ in 0..count {
+            let mut raw=[0; DIRECTORY_BYTES as usize];
+            r.read_exact(&mut raw).map_err(io_error)?;
+            let mut b=Bytes::new(&raw);
+            let id=ChunkId(b.u32()?);
+            let kind=b.u16()?;
+            if b.u16()?!=0||world.grid.cell_coords(id).is_none()
+                || rows.last().is_some_and(|p|p.key()>=(kind,id)){
+                return Err(bad("foreign, duplicate or unsorted directory entry"));
+            }
+            let offset=b.u64()?;
+            let len=b.u32()?;
+            let checksum=b.u64()?;
+            let len_ok=match kind{
+                TERRAIN_SECTION=>{
+                    terrain_count+=1;
+                    (PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize))
+                },
+                VEGETATION_SECTION=>placement.as_ref().is_some_and(|p|p.len_allowed(len as usize)),
+                _=>false,
+            };
+            if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
+            next=next.checked_add(u64::from(len)).ok_or_else(||bad("page interval overflow"))?;
+            if next>file_len{return Err(bad("truncated page interval"));}
+            rows.push(DirectoryRow{id,kind,offset,len,checksum});
+        }
+        if next!=file_len{return Err(bad("unindexed trailing bytes"));}
+        if terrain_count==0 || (placement.is_some() && terrain_count==rows.len()){
+            return Err(bad("required section missing"));
+        }
+        Ok(Self{r,world,placement,rows,terrain_count})
+    }
+    /// Terrain IDs only, preserving the original V1 API.
+    pub fn chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
+        self.rows[..self.terrain_count].iter().map(|r|r.id)
+    }
+    pub fn vegetation_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
+        self.rows[self.terrain_count..].iter().map(|r|r.id)
+    }
+    fn read_payload(&mut self,kind:u16,id:ChunkId)->Result<Option<Vec<u8>>,String>{
+        if self.world.grid.cell_coords(id).is_none(){return Err(bad("foreign requested chunk"));}
+        let Ok(at)=self.rows.binary_search_by_key(&(kind,id),DirectoryRow::key) else{return Ok(None);};
+        let row=self.rows[at];
         self.r.seek(SeekFrom::Start(row.offset)).map_err(io_error)?;
-        let mut raw = vec![0; row.len as usize]; // previously validated 1 MiB maximum
+        let mut raw=vec![0;row.len as usize]; // section-specific bounded length already checked
         self.r.read_exact(&mut raw).map_err(io_error)?;
-        if checksum(&raw) != row.checksum { return Err(bad("payload checksum mismatch")); }
-        TerrainPage::decode(&self.world, id, &raw).map(Some)
+        if checksum(&raw)!=row.checksum{return Err(bad("payload checksum mismatch"));}
+        Ok(Some(raw))
+    }
+    pub fn read_chunk(&mut self,id:ChunkId)->Result<Option<TerrainPage>,String>{
+        let Some(raw)=self.read_payload(TERRAIN_SECTION,id)? else{return Ok(None);};
+        TerrainPage::decode(&self.world,id,&raw).map(Some)
+    }
+    pub fn read_vegetation(&mut self,id:ChunkId)->Result<Option<VegetationPage>,String>{
+        if self.placement.is_none(){return Err(bad("terrain-only pack has no vegetation section"));}
+        let Some(raw)=self.read_payload(VEGETATION_SECTION,id)? else{return Ok(None);};
+        let identity=self.placement.as_ref().ok_or_else(||bad("missing placement identity"))?;
+        VegetationPage::decode(&self.world,identity,id,&raw).map(Some)
     }
 }
 
