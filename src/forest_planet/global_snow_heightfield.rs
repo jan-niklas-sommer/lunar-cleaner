@@ -5,7 +5,10 @@ use crate::{
     streaming::{ChunkEdge, ChunkGrid},
     thaw::{FULL_FROST, FrostCell, FrostFace, FrostSurface, FrostTileKey, FrostTileState},
 };
-use bevy::{math::DVec3, prelude::Mesh};
+use bevy::{
+    math::{DVec2, DVec3},
+    prelude::Mesh,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const SNOW_HEIGHTFIELD_MAX_DIMENSION: u32 = 8192;
@@ -96,6 +99,77 @@ impl SnowHeightfieldRect {
             && c.x < self.x0 + self.width
             && c.y >= self.y0
             && c.y < self.y0 + self.height
+    }
+}
+
+// Compact per-tile sign classification from actual canonical bytes. A mixed
+// tile with no zeros is uniformly positive for contour purposes only; its
+// exact scalar thickness still comes exclusively from the texture.
+#[derive(Clone, Debug)]
+struct TileSigns {
+    edge: u32,
+    tx0: u32,
+    ty0: u32,
+    width: u32,
+    height: u32,
+    signs: Vec<u8>,
+}
+impl TileSigns {
+    fn classify(frost: &FrostSurface, k: FrostTileKey) -> Result<u8, String> {
+        match frost.tile_state(k).ok_or("unavailable contour sign tile")? {
+            None => Ok(1),
+            Some(FrostTileState::Clear) => Ok(0),
+            Some(FrostTileState::Mixed(bytes)) => {
+                Ok(if bytes.iter().all(|&b| b > 0) { 1 } else { 2 })
+            }
+        }
+    }
+    fn build(rect: SnowHeightfieldRect, frost: &FrostSurface) -> Result<Self, String> {
+        let edge = frost.tile_edge();
+        let (tx0, ty0) = (rect.x0 / edge, rect.y0 / edge);
+        let width = (rect.x0 + rect.width - 1) / edge - tx0 + 1;
+        let height = (rect.y0 + rect.height - 1) / edge - ty0 + 1;
+        let mut signs = Vec::with_capacity((width * height) as usize);
+        for y in ty0..ty0 + height {
+            for x in tx0..tx0 + width {
+                signs.push(Self::classify(
+                    frost,
+                    FrostTileKey {
+                        face: rect.face,
+                        x,
+                        y,
+                    },
+                )?);
+            }
+        }
+        Ok(Self {
+            edge,
+            tx0,
+            ty0,
+            width,
+            height,
+            signs,
+        })
+    }
+    fn index(&self, x: u32, y: u32) -> Option<usize> {
+        let (x, y) = (x.checked_sub(self.tx0)?, y.checked_sub(self.ty0)?);
+        (x < self.width && y < self.height).then_some((y * self.width + x) as usize)
+    }
+    fn get(&self, x: u32, y: u32) -> Option<u8> {
+        self.index(x, y).map(|i| self.signs[i])
+    }
+    fn refresh(
+        &mut self,
+        rect: SnowHeightfieldRect,
+        frost: &FrostSurface,
+        key: FrostTileKey,
+    ) -> Result<(), String> {
+        if key.face == rect.face {
+            if let Some(i) = self.index(key.x, key.y) {
+                self.signs[i] = Self::classify(frost, key)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -236,6 +310,7 @@ pub struct SnowHeightfieldPage {
     resolution: u32,
     gutters: Gutters,
     chart_color: Vec<[f32; 4]>,
+    tile_signs: TileSigns,
     source_edges: [Vec<DVec3>; 4],
 }
 
@@ -534,6 +609,7 @@ impl SnowHeightfieldPage {
             max = max.max(v.body_position);
         }
         let (texels, gutters) = texture_with_gutters(rect, frost)?;
+        let tile_signs = TileSigns::build(rect, frost)?;
         let (edge_owns_boundary, corner_texels) = edge_and_corner_owners(rect, frost, &gutters)?;
         let source_edges = std::array::from_fn(|i| {
             geometry
@@ -568,6 +644,7 @@ impl SnowHeightfieldPage {
             resolution: n,
             gutters,
             chart_color,
+            tile_signs,
             source_edges,
         })
     }
@@ -654,6 +731,7 @@ impl SnowHeightfieldPage {
             }
         };
         for &key in &keys {
+            self.tile_signs.refresh(self.rect, frost, key)?;
             if let Some(r) = copy_tile(self.rect, frost, key, &mut self.texels)? {
                 mark(r);
             }
@@ -763,6 +841,477 @@ impl SnowHeightfieldPage {
     }
 }
 
+/// Compact record for one canonical positive/zero cell edge clipped to one
+/// actual immutable Earth triangle. A->B is oriented with positive on the
+/// left of the outward chart. Physical barycentric weights interpolate the
+/// same three displaced top vertices as the original fixed surface shader.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnowContourWallRecord {
+    pub owner_tile: FrostTileKey,
+    pub source_triangle: u32,
+    pub support: [u32; 3],
+    pub bary_a: [f32; 3],
+    pub bary_b: [f32; 3],
+    pub positive: FrostCell,
+    pub zero: FrostCell,
+    pub positive_texel: [u32; 2],
+    pub zero_texel: [u32; 2],
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SnowContourWallExtraction {
+    /// Replace these page-local tile records atomically, including empty
+    /// tiles. Unlisted tile records remain exactly as previously published.
+    pub rebuilt_tiles: Vec<FrostTileKey>,
+    pub records: Vec<SnowContourWallRecord>,
+    pub candidate_edges: usize,
+}
+pub const MAX_SNOW_CONTOUR_WALL_RECORDS: usize = 65_536;
+const MAX_SNOW_CONTOUR_EDGES: usize = 65_536;
+const CONTOUR_EPS: f64 = 1e-8;
+
+struct WallSupportTriangle {
+    ids: [u32; 3],
+    chart: [DVec2; 3],
+    major: [f64; 3],
+}
+impl WallSupportTriangle {
+    fn chart_weights(&self, p: DVec2) -> Option<[f64; 3]> {
+        let d = self.chart[1] - self.chart[0];
+        let e = self.chart[2] - self.chart[0];
+        let q = p - self.chart[0];
+        let den = d.perp_dot(e);
+        if !den.is_finite() || den.abs() < 1e-14 {
+            return None;
+        }
+        let v = q.perp_dot(e) / den;
+        let w = d.perp_dot(q) / den;
+        Some([1. - v - w, v, w])
+    }
+    fn clip(&self, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
+        let mut a = self.chart_weights(a)?;
+        let mut b = self.chart_weights(b)?;
+        // On-source boundary zeros use exactly the same support chord. A
+        // guard much smaller than a canonical cell prevents duplicate
+        // floating slivers when a segment lies on a shared triangle edge.
+        for q in a.iter_mut().chain(b.iter_mut()) {
+            if q.abs() < 1e-10 {
+                *q = 0.;
+            }
+        }
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        for i in 0..3 {
+            if a[i] < 0. && b[i] < 0. {
+                return None;
+            }
+            if a[i] < 0. {
+                lo = lo.max(a[i] / (a[i] - b[i]));
+            }
+            if b[i] < 0. {
+                hi = hi.min(a[i] / (a[i] - b[i]));
+            }
+        }
+        (hi - lo > CONTOUR_EPS).then_some((lo, hi))
+    }
+    fn physical_weights(&self, p: DVec2) -> Option<[f32; 3]> {
+        let q = self.chart_weights(p)?;
+        if q.iter().any(|&v| !v.is_finite() || v < -1e-7) {
+            return None;
+        }
+        // Central projection is rational, not affine in physical space.
+        // Dividing the chart barycentric weights by actual source majors
+        // recovers the physical triangle interpolation exactly.
+        let mut w = std::array::from_fn::<_, 3, _>(|i| q[i].max(0.) / self.major[i]);
+        let sum = w.iter().sum::<f64>();
+        if sum <= 0. || !sum.is_finite() {
+            return None;
+        }
+        for w in &mut w {
+            *w /= sum;
+        }
+        Some(w.map(|v| v as f32))
+    }
+}
+struct WallSupportIndex {
+    tris: Vec<WallSupportTriangle>,
+    bins: Vec<Vec<usize>>,
+    side: u32,
+    min: DVec2,
+    max: DVec2,
+}
+impl WallSupportIndex {
+    fn new(page: &SnowHeightfieldPage) -> Result<Self, String> {
+        let side = u32::from(page.spec.segments);
+        if side == 0 || side > 128 {
+            return Err("invalid contour source subdivision".into());
+        }
+        let mut pts = Vec::with_capacity(page.mesh.vertices.len());
+        let (mut min, mut max) = (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY));
+        for v in &page.mesh.vertices {
+            let (uv, major) = chart_uv(page.rect, page.resolution, v.body_position)
+                .ok_or("invalid contour Earth projection")?;
+            let p = DVec2::new(
+                uv[0] * f64::from(page.rect.width),
+                uv[1] * f64::from(page.rect.height),
+            );
+            min = min.min(p);
+            max = max.max(p);
+            pts.push((p, major));
+        }
+        if (max - min).min_element() <= 0. {
+            return Err("empty contour support bounds".into());
+        }
+        let mut index = Self {
+            tris: Vec::with_capacity(page.mesh.indices.len() / 3),
+            bins: vec![Vec::new(); (side * side) as usize],
+            side,
+            min,
+            max,
+        };
+        for tri in page.mesh.indices.chunks_exact(3) {
+            let ids = [tri[0], tri[1], tri[2]];
+            let [a, b, c] = ids.map(|i| pts[i as usize]);
+            let t = WallSupportTriangle {
+                ids,
+                chart: [a.0, b.0, c.0],
+                major: [a.1, b.1, c.1],
+            };
+            if t.chart_weights(a.0).is_none() {
+                return Err("degenerate contour support triangle".into());
+            }
+            let (lo, hi) = (
+                index.bin(a.0.min(b.0).min(c.0) - DVec2::splat(CONTOUR_EPS)),
+                index.bin(a.0.max(b.0).max(c.0) + DVec2::splat(CONTOUR_EPS)),
+            );
+            let id = index.tris.len();
+            index.tris.push(t);
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    index.bins[(y * side + x) as usize].push(id);
+                }
+            }
+        }
+        Ok(index)
+    }
+    fn bin(&self, p: DVec2) -> [u32; 2] {
+        let q = (p - self.min) / (self.max - self.min) * f64::from(self.side);
+        [
+            q.x.floor().clamp(0., f64::from(self.side - 1)) as u32,
+            q.y.floor().clamp(0., f64::from(self.side - 1)) as u32,
+        ]
+    }
+    fn expected(&self, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
+        // Actual projected source rectangle, not the padded storage rect.
+        let mut lo = 0.0_f64;
+        let mut hi = 1.0_f64;
+        for i in 0..2 {
+            let d = b[i] - a[i];
+            if d.abs() < CONTOUR_EPS {
+                if a[i] < self.min[i] - CONTOUR_EPS || a[i] > self.max[i] + CONTOUR_EPS {
+                    return None;
+                }
+            } else {
+                let x = (self.min[i] - a[i]) / d;
+                let y = (self.max[i] - a[i]) / d;
+                lo = lo.max(x.min(y));
+                hi = hi.min(x.max(y));
+            }
+        }
+        (hi - lo > CONTOUR_EPS).then_some((lo, hi))
+    }
+    fn split(
+        &self,
+        page: &SnowHeightfieldPage,
+        owner: FrostTileKey,
+        a: DVec2,
+        b: DVec2,
+        positive: FrostCell,
+        zero: FrostCell,
+        positive_texel: [u32; 2],
+        zero_texel: [u32; 2],
+        cap: usize,
+        out: &mut Vec<SnowContourWallRecord>,
+    ) -> Result<(), String> {
+        let Some((expected_lo, expected_hi)) = self.expected(a, b) else {
+            return Ok(());
+        };
+        // Coincident physical chunk edges have a unique owner. Internal
+        // same-chart edges are owned by the lower-coordinate source chunk;
+        // cube edges use the canonical X/Y/Z chart tie owner.
+        let axis = if (a.x - b.x).abs() < CONTOUR_EPS {
+            0
+        } else {
+            1
+        };
+        let low = (a[axis] - self.min[axis]).abs() < CONTOUR_EPS;
+        let high = (a[axis] - self.max[axis]).abs() < CONTOUR_EPS;
+        if low || high {
+            let global = a[axis]
+                + f64::from(if axis == 0 {
+                    page.rect.x0
+                } else {
+                    page.rect.y0
+                });
+            let at_cube = global.abs() < CONTOUR_EPS
+                || (global - f64::from(page.resolution)).abs() < CONTOUR_EPS;
+            if (at_cube && !page.edge_owns_boundary[axis * 2 + usize::from(high)])
+                || (!at_cube && low)
+            {
+                return Ok(());
+            }
+        }
+        let (lo, hi) = (
+            self.bin(a.min(b) - DVec2::splat(CONTOUR_EPS)),
+            self.bin(a.max(b) + DVec2::splat(CONTOUR_EPS)),
+        );
+        let mut candidates = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                candidates.extend_from_slice(&self.bins[(y * self.side + x) as usize]);
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut spans = Vec::new();
+        let mut cuts = vec![expected_lo, expected_hi];
+        for id in candidates {
+            if let Some((lo, hi)) = self.tris[id].clip(a, b) {
+                let (lo, hi) = (lo.max(expected_lo), hi.min(expected_hi));
+                if hi - lo > CONTOUR_EPS {
+                    spans.push((id, lo, hi));
+                    cuts.extend([lo, hi]);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() < CONTOUR_EPS);
+        for interval in cuts.windows(2) {
+            let (lo, hi) = (interval[0], interval[1]);
+            if hi - lo <= CONTOUR_EPS {
+                continue;
+            }
+            let mid = (lo + hi) * 0.5;
+            // Along an immutable shared triangle edge, both surfaces are
+            // identical; choose smallest original triangle ID once.
+            let id = spans
+                .iter()
+                .filter(|(_, l, h)| mid >= *l - CONTOUR_EPS && mid <= *h + CONTOUR_EPS)
+                .map(|(i, _, _)| *i)
+                .min()
+                .ok_or("unrepresented contour support interval")?;
+            let t = &self.tris[id];
+            let bary_a = t
+                .physical_weights(a.lerp(b, lo))
+                .ok_or("invalid contour start support")?;
+            let bary_b = t
+                .physical_weights(a.lerp(b, hi))
+                .ok_or("invalid contour end support")?;
+            if out.len() >= cap {
+                return Err("contour wall record cap exceeded".into());
+            }
+            out.push(SnowContourWallRecord {
+                owner_tile: owner,
+                source_triangle: id as u32,
+                support: t.ids,
+                bary_a,
+                bary_b,
+                positive,
+                zero,
+                positive_texel,
+                zero_texel,
+            });
+        }
+        Ok(())
+    }
+}
+impl SnowHeightfieldPage {
+    fn contour_tiles(
+        &self,
+        dirty: Option<&[FrostTileKey]>,
+    ) -> Result<BTreeSet<FrostTileKey>, String> {
+        let s = &self.tile_signs;
+        let mut tiles = BTreeSet::new();
+        let mut add = |x: u32, y: u32| {
+            if s.index(x, y).is_some() {
+                tiles.insert(FrostTileKey {
+                    face: self.rect.face,
+                    x,
+                    y,
+                });
+            }
+        };
+        if let Some(dirty) = dirty {
+            if dirty.len() > 400_000
+                || dirty
+                    .iter()
+                    .any(|k| k.x >= self.resolution / s.edge || k.y >= self.resolution / s.edge)
+            {
+                return Err("invalid contour dirty tiles".into());
+            }
+            let keys = dirty.iter().copied().collect::<BTreeSet<_>>();
+            for k in &keys {
+                if k.face == self.rect.face {
+                    // Rebuild local owners on both sides of any changed cell
+                    // adjacency, including at a clipped canonical tile edge.
+                    for y in k.y.saturating_sub(1)..=k.y + 1 {
+                        for x in k.x.saturating_sub(1)..=k.x + 1 {
+                            add(x, y);
+                        }
+                    }
+                }
+            }
+            // Cross-face gutter mutations can affect a page edge owner even
+            // though the canonical changed tile belongs to another chart.
+            for (x, y, c) in self.gutters.iter(self.rect) {
+                if keys.contains(&FrostTileKey {
+                    face: c.face,
+                    x: c.x / s.edge,
+                    y: c.y / s.edge,
+                }) {
+                    let cx = self.rect.x0 + x.clamp(1, self.rect.width) - 1;
+                    let cy = self.rect.y0 + y.clamp(1, self.rect.height) - 1;
+                    add(cx / s.edge, cy / s.edge);
+                }
+            }
+        } else {
+            for y in s.ty0..s.ty0 + s.height {
+                for x in s.tx0..s.tx0 + s.width {
+                    add(x, y);
+                }
+            }
+        }
+        Ok(tiles)
+    }
+    /// Build only page-local owner tiles and one canonical adjacency halo.
+    /// Uniform same-sign tile interiors are skipped completely; only actual
+    /// mixed tiles and differing boundary rows inspect cell bytes. No full
+    /// surface mesh construction and no change to authoritative heat state.
+    pub fn extract_contour_walls(
+        &self,
+        dirty: Option<&[FrostTileKey]>,
+        max_records: usize,
+    ) -> Result<SnowContourWallExtraction, String> {
+        let cap = max_records.min(MAX_SNOW_CONTOUR_WALL_RECORDS);
+        let support = WallSupportIndex::new(self)?;
+        let tiles = self.contour_tiles(dirty)?;
+        let mut result = SnowContourWallExtraction {
+            rebuilt_tiles: tiles.iter().copied().collect(),
+            ..Default::default()
+        };
+        let s = &self.tile_signs;
+        let mut edge =
+            |owner: FrostTileKey, x: u32, y: u32, horizontal: bool| -> Result<(), String> {
+                // x/y are the texture addresses of the lower-coordinate cell;
+                // the neighbor (+x or +y) may be a real canonical gutter.
+                let (nx, ny) = if horizontal { (x, y + 1) } else { (x + 1, y) };
+                let a = self
+                    .exact_texel(x, y)
+                    .ok_or("unrepresented contour scalar")?;
+                let b = self
+                    .exact_texel(nx, ny)
+                    .ok_or("unrepresented contour neighbor")?;
+                if (a == 0) == (b == 0) {
+                    return Ok(());
+                }
+                result.candidate_edges += 1;
+                if result.candidate_edges > MAX_SNOW_CONTOUR_EDGES {
+                    return Err("contour candidate edge cap exceeded".into());
+                }
+                let ca = self
+                    .cell_at_texel(x, y)
+                    .ok_or("unrepresented contour identity")?;
+                let cb = self
+                    .cell_at_texel(nx, ny)
+                    .ok_or("unrepresented contour neighbor identity")?;
+                if ca == cb {
+                    return Err("aliased positive/zero canonical edge".into());
+                }
+                let positive = if a > 0 { ca } else { cb };
+                let zero = if a == 0 { ca } else { cb };
+                // Convert texture lower cell edges to relative canonical chart
+                // coordinates, including outer gutters at x/y==0.
+                let px = f64::from(x) - 1.;
+                let py = f64::from(y) - 1.;
+                let (mut p, mut q) = if horizontal {
+                    (DVec2::new(px, py + 1.), DVec2::new(px + 1., py + 1.))
+                } else {
+                    (DVec2::new(px + 1., py), DVec2::new(px + 1., py + 1.))
+                };
+                // +chart-u has positive-v on its left; +chart-v has
+                // negative-u on its left. Reverse the opposite cases.
+                if (horizontal && a > 0) || (!horizontal && b > 0) {
+                    std::mem::swap(&mut p, &mut q);
+                }
+                let (positive_texel, zero_texel) = if a > 0 {
+                    ([x, y], [nx, ny])
+                } else {
+                    ([nx, ny], [x, y])
+                };
+                support.split(
+                    self,
+                    owner,
+                    p,
+                    q,
+                    positive,
+                    zero,
+                    positive_texel,
+                    zero_texel,
+                    cap,
+                    &mut result.records,
+                )
+            };
+        for owner in tiles {
+            let kx = owner.x * s.edge;
+            let ky = owner.y * s.edge;
+            let x0 = kx.max(self.rect.x0) - self.rect.x0 + 1;
+            let y0 = ky.max(self.rect.y0) - self.rect.y0 + 1;
+            let x1 = (kx + s.edge).min(self.rect.x0 + self.rect.width) - self.rect.x0 + 1;
+            let y1 = (ky + s.edge).min(self.rect.y0 + self.rect.height) - self.rect.y0 + 1;
+            let class = s
+                .get(owner.x, owner.y)
+                .ok_or("missing contour owner tile")?;
+            if class == 2 {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        if x + 1 < x1 {
+                            edge(owner, x, y, false)?;
+                        }
+                        if y + 1 < y1 {
+                            edge(owner, x, y, true)?;
+                        }
+                    }
+                }
+            }
+            // Canonical right/top adjacency belongs to lower coordinate
+            // tile, regardless of which scalar is positive.
+            if x1 == self.rect.width + 1 || class == 2 || s.get(owner.x + 1, owner.y) != Some(class)
+            {
+                for y in y0..y1 {
+                    edge(owner, x1 - 1, y, false)?;
+                }
+            }
+            if y1 == self.rect.height + 1
+                || class == 2
+                || s.get(owner.x, owner.y + 1) != Some(class)
+            {
+                for x in x0..x1 {
+                    edge(owner, x, y1 - 1, true)?;
+                }
+            }
+            if x0 == 1 {
+                for y in y0..y1 {
+                    edge(owner, 0, y, false)?;
+                }
+            }
+            if y0 == 1 {
+                for x in x0..x1 {
+                    edge(owner, x, 0, true)?;
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,6 +1390,168 @@ mod tests {
         check_bytes(&page, &frost);
         assert!(page.refresh_dirty_tiles(&frost, &[], 5).is_err());
     }
+    #[test]
+    fn exact_contour_records_split_actual_support_and_replace_dirty_owner_tiles() {
+        let terrain = ForestTerrain::new(72, 2000.).unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let g = geometry(&terrain, grid, grid.cell_for(DVec3::Z).unwrap());
+        let mut frost = FrostSurface::new_compact(2000., 4096).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(g.spec, frost.face_resolution()).unwrap();
+        let c = FrostCell {
+            face: rect.face,
+            x: rect.x0 + rect.width / 2,
+            y: rect.y0 + rect.height / 2,
+        };
+        let thin = FrostCell { x: c.x + 1, ..c };
+        frost
+            .apply_disc(frost.cell_direction(c).unwrap(), 0.001, FULL_FROST)
+            .unwrap();
+        frost
+            .apply_disc(frost.cell_direction(thin).unwrap(), 0.001, FULL_FROST - 1)
+            .unwrap();
+        let mut page = SnowHeightfieldPage::build_full_chunk(&g, &frost, 1).unwrap();
+        let full = page
+            .extract_contour_walls(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        assert_eq!(full.candidate_edges, 4);
+        assert!(full.records.len() >= 4);
+        assert!(page.extract_contour_walls(None, 0).is_err());
+        let verify = |page: &SnowHeightfieldPage, records: &[SnowContourWallRecord]| {
+            let mut segments = BTreeMap::<(FrostCell, FrostCell), f64>::new();
+            for r in records {
+                assert_eq!(
+                    page.cell_at_texel(r.positive_texel[0], r.positive_texel[1]),
+                    Some(r.positive)
+                );
+                assert_eq!(
+                    page.cell_at_texel(r.zero_texel[0], r.zero_texel[1]),
+                    Some(r.zero)
+                );
+                assert!(
+                    page.exact_texel(r.positive_texel[0], r.positive_texel[1])
+                        .unwrap()
+                        > 0
+                );
+                assert_eq!(page.exact_texel(r.zero_texel[0], r.zero_texel[1]), Some(0));
+                assert_eq!(
+                    r.support,
+                    page.mesh.indices
+                        [r.source_triangle as usize * 3..r.source_triangle as usize * 3 + 3]
+                );
+                let point = |weights: [f32; 3]| {
+                    assert!(weights.iter().all(|&w| w >= 0.));
+                    assert!((weights.iter().sum::<f32>() - 1.).abs() < 1e-6);
+                    // Interpolate relative to first source to avoid large
+                    // absolute-f32 cancellation in the proof itself.
+                    let p = r
+                        .support
+                        .map(|id| page.mesh.vertices[id as usize].body_position);
+                    let q = p[0]
+                        + (p[1] - p[0]) * f64::from(weights[1])
+                        + (p[2] - p[0]) * f64::from(weights[2]);
+                    let (uv, _) = chart_uv(page.rect, page.resolution, q).unwrap();
+                    DVec2::new(
+                        uv[0] * f64::from(page.rect.width) + f64::from(page.rect.x0),
+                        uv[1] * f64::from(page.rect.height) + f64::from(page.rect.y0),
+                    )
+                };
+                let a = point(r.bary_a);
+                let b = point(r.bary_b);
+                let p = DVec2::new(f64::from(r.positive.x) + 0.5, f64::from(r.positive.y) + 0.5);
+                assert!(
+                    (b - a).perp_dot(p - a) > 0.,
+                    "positive is left of outward chart edge"
+                );
+                if r.positive.x != r.zero.x {
+                    let x = f64::from(r.positive.x.max(r.zero.x));
+                    assert!((a.x - x).abs() < 2e-5 && (b.x - x).abs() < 2e-5);
+                } else {
+                    let y = f64::from(r.positive.y.max(r.zero.y));
+                    assert!((a.y - y).abs() < 2e-5 && (b.y - y).abs() < 2e-5);
+                }
+                *segments.entry((r.positive, r.zero)).or_default() += a.distance(b);
+            }
+            for (pair, len) in segments {
+                assert!(
+                    (len - 1.).abs() < 2e-5,
+                    "missing/duplicate split {pair:?} {len}"
+                );
+            }
+        };
+        verify(&page, &full.records);
+        let delta = frost
+            .apply_disc(frost.cell_direction(thin).unwrap(), 0.001, 1)
+            .unwrap();
+        let dirty = delta
+            .changed_tiles
+            .iter()
+            .map(|t| t.key)
+            .collect::<Vec<_>>();
+        page.refresh_dirty_tiles(&frost, &dirty, 2).unwrap();
+        let local = page
+            .extract_contour_walls(Some(&dirty), MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        let complete = page
+            .extract_contour_walls(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        assert_eq!(complete.candidate_edges, 6);
+        verify(&page, &complete.records);
+        let mut by_tile = BTreeMap::<FrostTileKey, Vec<SnowContourWallRecord>>::new();
+        for r in full.records {
+            by_tile.entry(r.owner_tile).or_default().push(r);
+        }
+        for tile in &local.rebuilt_tiles {
+            by_tile.remove(tile);
+        }
+        for r in local.records {
+            by_tile.entry(r.owner_tile).or_default().push(r);
+        }
+        let mut reference = BTreeMap::<FrostTileKey, Vec<SnowContourWallRecord>>::new();
+        for r in complete.records {
+            reference.entry(r.owner_tile).or_default().push(r);
+        }
+        assert_eq!(by_tile, reference);
+        assert!(local.rebuilt_tiles.len() <= 9);
+    }
+
+    #[test]
+    fn exact_positive_zero_cube_edge_has_one_chart_owner() {
+        let terrain = ForestTerrain::new(73, 2000.).unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let aid = grid.cell_for(DVec3::new(1., 0.071, -0.999)).unwrap();
+        let bid = grid.neighbor(aid, ChunkEdge::VMin).unwrap();
+        let ga = geometry(&terrain, grid, aid);
+        let gb = geometry(&terrain, grid, bid);
+        let mut frost = FrostSurface::new_compact(2000., 4096).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(ga.spec, frost.face_resolution()).unwrap();
+        assert_eq!(rect.face, FrostFace::PosX);
+        assert_eq!(rect.x0 + rect.width, frost.face_resolution());
+        let c = FrostCell {
+            face: rect.face,
+            x: frost.face_resolution() - 1,
+            y: rect.y0 + rect.height / 2,
+        };
+        frost
+            .apply_disc(frost.cell_direction(c).unwrap(), 0.001, FULL_FROST)
+            .unwrap();
+        let a = SnowHeightfieldPage::build_full_chunk(&ga, &frost, 1).unwrap();
+        let b = SnowHeightfieldPage::build_full_chunk(&gb, &frost, 1).unwrap();
+        let aw = a
+            .extract_contour_walls(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        let bw = b
+            .extract_contour_walls(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        let cross = |r: &&SnowContourWallRecord| r.positive.face != r.zero.face;
+        let records = aw.records.iter().filter(cross).collect::<Vec<_>>();
+        assert!(!records.is_empty());
+        assert!(bw.records.iter().filter(cross).next().is_none());
+        for r in records {
+            assert_eq!(r.zero, c);
+            assert_eq!(r.positive.face, b.rect.face);
+        }
+    }
+
     #[test]
     fn actual_cube_seam_reciprocal_gutters_and_pair_support() {
         let terrain = ForestTerrain::new(73, 2000.).unwrap();
