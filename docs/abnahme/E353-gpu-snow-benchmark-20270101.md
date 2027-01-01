@@ -61,3 +61,30 @@ SHA-256 je tatsächlicher Datei, für Wiederholung der QPC- und App-Auswertung:
 | old-2 | `6ef301935309e50ef76b49abce45dd00ebe4ab12f8f7a63d26fe710ae2770ed7` | `8b323a536dc9682ede5b30a4e9da443a8b2edfa839fda8cf2c2796e0df58195d` |
 
 Lease-Widerruf aus `native-err.log` SHA-256 `cd78324459f1d29ff08bdc23879bb7386508069ee1dc190c6722f1d9ce3cbdd6`. Auswertung des vorhandenen echten Materials (QPC-Fenster/TSV, Prozess-/GPU-Auslastung) mit `summarize-gpu-snow-benchmarks.py`; getrennte aktive/Plateau-Auswertung ebenfalls direkt aus den TSV-Zeilen. Kein zusätzlicher nativer Lauf, Build, GPU- oder externer Installationsschritt durch den Dokumentationsagenten.
+
+## Nachtrag: erfolgreiche kleine Lease, gescheiterte starke Sweep-Pruefung
+
+**Kleiner Fixziel-Lauf nach dem oben gescheiterten Lease:** `9a7ca9e16b8714b1aa491d4ae83d746ac048a288`, EXE SHA-256 `7e7ec77521117d17bc7d4d8446bbfa9f82e08ef1ae0e68b8ca19a1175a054732`, gleicher Asset-Stage. `road-walk-snow-bench-9a7ca9e1-lease-1-20270101-193759287138` bestand sowohl `HEIGHTFIELD_LEASE_PROOF` als auch die Route. Chunk 18298, Quelle 0 -> 2, Frontier 0 -> 3, 2 echte Receipts / 2.488974446250106 m2, 0 Blank-Frames, beide GPU-Slot-ACKs (Bitmaske 3). CPU-Scheduling 842-mal unterdrueckt, 0 CPU-Builds gestartet, 0 publiziert, 0 verworfen; Fallback-Schuld blieb bestehen (`outstanding_debt=true`), Baseline-Build-Tick 114. Dies sind unterdrueckte Scheduling-Versuche, **nicht 842 vermiedene unterschiedliche Mesh-Builds**. QPC-Fenster 10.021579 s, keine Survey-Abfragen. `fallback_lane_loss_recovery=not_exercised`. Der kleine Lauf belegt die konkrete Lease-Funktion, nicht robuste Dauerlast oder ein Display-FPS-Plus.
+
+**Staerkerer Sweep:** `6dca5bd7a2d91df5efad9b0c238dc9786daa6446`, EXE SHA-256 `ef210c1e12a8b00dcb83bce3d1570b9a53d0e1ed0923a733c395826c76cf950f`, Stage `846bd69e4717ccfcc7de7b329146aa22b202365d6c0f7fad5ea65f9c0e3b90b1`. Gleiche 12 vorbereitete Ziel-IDs `[0,5,10,15,20,25,30,35,42,47,52,57]`, 800 ms je Ziel, Chunk 18298. Alle drei `SWEEP_RESULT` bestehen die Mindestanforderungen echter Schmelz-Receipts (mehrere Zeitbins/Ziele), **alle drei vollstaendigen Native-Route-Gates scheitern**:
+
+| Modus | echte Receipts | echte Schmelzflaeche m2 | gehalten s | angebotene Ziele | erste/letzte positive ms | Vollpruefung |
+|---|---:|---:|---:|---:|---:|---|
+| old | 15 | 18.428318 | 10.028847 | 12/12 | 57 / 4325 | FAIL: 65 s bounded Drain deadline |
+| pilot | 15 | 18.383739 | 6.908638 | 9/12 | 56 / 4297 | FAIL: immutable top mesh/mask/material identity ersetzt; kein gueltiges QPC-Fenster |
+| lease | 33 | 39.733298 | 10.025081 | 12/12 | 59 / 5140 | FAIL: Lease-Wall-capacity-Revoke und 65 s bounded Drain deadline |
+
+Old und Lease: volle QPC-Fenster ca. 65.000 s (einschliesslich Drain), je 0 Survey-Abfragen. Beide bleiben bis zum Deadline-Gate unvollstaendig; Pilot bricht frueher ab. Alle 0 Blank-Frames; kein Fortschritts-, Bild- oder Performance-Pass daraus ableitbar. Lease erzeugte ueber die doppelte echte Schmelzflaeche; keine output-aequivalente Arbeitsmenge. Lease-Log: physische Wall-Kapazitaet 10240, `revoked patch=lease wall capacity` (18:51:54.446546Z), dann `SNOW_GPU_CPU_LEASE REVOKE ... frontier=34 owed=true` (18:51:54.450057Z). Trotz beiden ACKs scheitert der Lease-Beleg mit `missing_actual_cpu_witness` (`after=None`). Der nicht abgeschlossene CPU-Fallback ist **kein** erfolgreicher Lane-Loss-Recovery-Beleg. Pilot wechselte tatsaechlich von Source 0/Baseline-Mesh zu neuem Source 15/Mesh/Mask/Material (Frontier 16); keine vermeintliche Konstanz behaupten.
+
+Diagnostik, **kein A/B-Sieg:** Nur positive rohe App-Intervalle in Burst mit `elapsed_ns <= 10e9`, Nearest-rank-Quantile (keine GPU-Present-Metrik): old 900 Intervalle, 90.05 App-Hz, p50/95/99/max 10.696/12.770/24.398/32.104 ms; lease 819, 81.99 App-Hz, 11.417/13.498/31.719/33.483 ms. Pilot ist nicht gleich lang, daher kein 10-s-Vergleich. Diese Teildaten schliessen den gescheiterten Drain aus und messen ungleiche reale Arbeit; weder ursachengleicher Leistungsvergleich noch erfolgreiche Abnahme. Insbesondere belegt das Ergebnis, dass die kleine Fixziel-Lease allein keine Loesung fuer laengere kontinuierliche Schmelzlast ist.
+
+Rohe relative Belegordner und SHA-256 (native.log / native-err.log / heat-timing.tsv):
+
+| Ordner-ID | native.log | native-err.log | heat-timing.tsv |
+|---|---|---|---|
+| `road-walk-snow-bench-9a7ca9e1-lease-1-20270101-193759287138` | `0fa588e4f4a5f56ac8539becc7a9fa4022c7f44e874c413d8ca77f18ac30d704` | `3038c8457b04414fe45d8c91f1db5a118bbea10fe2593ee529349ef4e9778a17` | `293b556df2fdb7aa3c594a239cfa0d801a5bfa8e2d180fc04110c7f968c382c1` |
+| `road-walk-snow-bench-6dca5bd7-old-1-20270101-194736894389` | `dc1990cb2d09e73c54dc6ce006a30c87b313a8245edc2d19f8b7f40b8181e082` | `dd16ecb2eb70b2de791ce497f105b45e2415b25511554731ae317d9ccdcede52` | `269b30ab12c5e422560cbe67c8835cb8fb3cb4e4154d5b4ab943cd668fa1fd43` |
+| `road-walk-snow-bench-6dca5bd7-pilot-2-20270101-194945010599` | `53e6c3491dc3b78708e2f320e93903cf9a262908d24e92a814ff279ac6fe0baa` | `aea3ffb020fa1ed7375a74809c49ae30dd4053578d651959d397af3c9a9c616f` | `1b11e9eae56c061e882545e343c0edbd22c04099cdfbc0a1eebe728e1a31a500` |
+| `road-walk-snow-bench-6dca5bd7-lease-3-20270101-195052039839` | `93acc994543e06eb87ec8722577d25acb5a14448e478239a8c853df128e67f94` | `90d8f3e1cf60af4af7e70ff2bdaf6ca1b51a768b16936e8d18c1db781819b899` | `82a0820695d25981c705d5c6d9ec3347ae8614eca3ccbcc65b23629e7ea8b304` |
+
+E353 bleibt offen; kein Shipping-Opt-in, keine Freigabe und kein vermeintlicher Ersatz fuer identisch angelegte, echte, erfolgreich abgeschlossene Dauerlast- und Fallback-Pruefungen.
