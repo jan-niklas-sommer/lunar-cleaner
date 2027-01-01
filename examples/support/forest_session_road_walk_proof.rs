@@ -406,10 +406,31 @@ const ALL_HEAT_TOOL_IDS:[&str;14]=[
     "unkrautbrenner","doppel_unkrautbrenner","flammenwerfer","grosser_flammenwerfer",
     "lava_gun","lavawerfer","plasmapistole","plasmagewehr","plasmawerfer",
 ];
-fn parse_tool_mode(value:&str)->Option<(&str,bool)>{
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+enum BurstMode{#[default] Quick,Stress,Control}
+fn parse_tool_mode(value:&str)->Option<(&str,bool,BurstMode)>{
     let raw=value.strip_prefix("heat:")?;
-    let (id,remote)=raw.strip_suffix(":remote").map_or((raw,false),|id|(id,true));
-    ALL_HEAT_TOOL_IDS.contains(&id).then_some((id,remote))
+    let (id,remote,mode)=if let Some(id)=raw.strip_suffix(":remote"){(id,true,BurstMode::Quick)}
+        else if let Some(id)=raw.strip_suffix(":stress"){(id,false,BurstMode::Stress)}
+        else if let Some(id)=raw.strip_suffix(":control"){(id,false,BurstMode::Control)}else{(raw,false,BurstMode::Quick)};
+    ALL_HEAT_TOOL_IDS.contains(&id).then_some((id,remote,mode))
+}
+const BURST_WALL_MIN:Duration=Duration::from_secs(10);
+const TIMING_ROW_LIMIT:usize=16000;
+const TIMING_HEADER:&str="native_frame\telapsed_ns\tapp_gap_ns\tphase\ttool\tinput_held\tinput_offered\tinput_consumed\tpending\tsource\tarea_m2\tbody_step_m\tlook_step_rad\tscreenshot\tfocused\tcamera\tlayer\tvisible\tqueued_dt_s\tstaged\tfoot_dirty\tcontrol\n";
+#[derive(Default)]
+struct BurstTiming{
+    samples:Vec<String>,start:Option<Instant>,previous:Option<(Instant,u32,DVec3,DVec3)>,
+    offered:bool,queue_dt:f64,consumed_count:usize,screenshot:bool,
+}
+impl BurstTiming{
+    fn complete_wall(&self)->bool{self.start.is_some_and(|t|t.elapsed()>=BURST_WALL_MIN)}
+    fn flush(&self,path:&Path)->Result<(),String>{
+        let file=std::fs::OpenOptions::new().create_new(true).write(true).open(path).map_err(|e|e.to_string())?;
+        let mut writer=BufWriter::new(file);writer.write_all(TIMING_HEADER.as_bytes()).map_err(|e|e.to_string())?;
+        for row in &self.samples{writer.write_all(row.as_bytes()).map_err(|e|e.to_string())?;}
+        writer.flush().map_err(|e|e.to_string())
+    }
 }
 
 const REPORTED_USER_HEAT_CHUNK:ChunkId=ChunkId(18185);
@@ -438,6 +459,7 @@ struct PendingHeatMotion{
 #[derive(Default)]
 struct ToolBurst{
     remote:bool,configured:bool,crouch:bool,hold_min_s:f64,held_s:f64,offered:u32,
+    mode:BurstMode,timing:BurstTiming,
     held_button:bool,offers_while_pending:u32,receipt_ticks:u32,moved_m:f64,look_rad:f64,
     pending_before:Option<PendingMotionWitness>,pending_moved_m:f64,pending_look_rad:f64,
     motion_before:Option<(DVec3,DVec3,bool)>,route:Vec<DVec3>,at:usize,
@@ -451,6 +473,8 @@ struct ToolBurst{
 }
 impl ToolBurst{
     fn enough(&self,receipts:usize)->bool{
+        if self.mode==BurstMode::Control{return receipts==0&&self.timing.complete_wall()&&self.moved_m>0.015&&self.look_rad>0.001;}
+        if self.mode==BurstMode::Stress&&!self.timing.complete_wall(){return false;}
         receipts>=2&&self.receipt_ticks>=2&&self.held_s>=self.hold_min_s
             &&self.moved_m>0.015&&self.look_rad>0.001
             &&(!self.configured||self.completed>=2)
@@ -472,7 +496,7 @@ impl HeatProof{
     fn set(&mut self,phase:HeatPhase){self.phase=phase;self.phase_since=Instant::now();self.healthy=0;}
     fn fail(&mut self,e:impl Into<String>){if self.error.is_none(){self.error=Some(e.into());}}
 }
-fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestEconomy,requested:Option<(&str,bool)>)->Result<(),String>{
+fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestEconomy,requested:Option<(&str,bool,BurstMode)>)->Result<(),String>{
     if size!="medium"||crate::private_join_path(&slot).is_err()
         ||["FOREST_PERF_BOUNDED_SECONDS","FOREST_PERF_TRACE_MARKERS","TRACE_CHROME","FOREST_PERF_FRAMES",
             "FOREST_PERF_RENDER","FOREST_PERF_OCCLUSION","FOREST_LIFE_PROOF_HOME","FOREST_LIFE_PROOF_WARM",
@@ -483,7 +507,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         "FOREST_FIELDBOOK_NORMAL_WORLD","FOREST_FIELDBOOK_NORMAL_STATION"]{
         if std::env::var(flag).as_deref()!=Ok("1"){return Err(format!("heat proof requires {flag}=1"));}
     }
-    let (id,remote)=requested.unwrap_or((HEAT_TOOL,false));
+    let (id,remote,mode)=requested.unwrap_or((HEAT_TOOL,false,BurstMode::Quick));
     let (i,t)=economy.tools().iter().enumerate().find(|(_,t)|t.id==id).ok_or("actual configured catalog lacks selected proof tool")?;
     let configured=matches!(&t.effect,preview_economy::ForestHeatEffect::Configured(_));
     if !t.supported||!t.reach_m.is_finite()||t.reach_m<=0.
@@ -495,7 +519,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         return Err("legacy heat proof requires actual fresh purchasable configured plasmagewehr".into());
     }
     if remote&&t.reach_m<6.{return Err("remote proof requires an actually long-range catalog tool".into());}
-    let burst=requested.map(|_|ToolBurst{remote,configured,crouch:t.reach_m<2.,
+    let burst=requested.map(|_|ToolBurst{remote,configured,crouch:t.reach_m<2.,mode,
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
@@ -515,7 +539,7 @@ fn heat_baseline(play:&NativeSessionPlay,chunk:ChunkId)->Option<HeatBaseline>{
 fn heat_capture_input(world:&mut World){
     let Some(p)=world.get_resource::<HeatProof>()else{return;};
     if let Some(b)=p.burst.as_ref(){
-        let holding=p.phase==HeatPhase::Burst&&p.finishing.is_none()&&p.error.is_none();
+        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.finishing.is_none()&&p.error.is_none();
         let owned=b.held_button;
         if owned&&!holding{
             world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -532,7 +556,8 @@ fn heat_capture_input(world:&mut World){
                 // native input system sees held=True on subsequent frames,
                 // including pending snow, and keeps its existing strict gate.
                 mouse.press(MouseButton::Left);
-                world.resource_mut::<HeatProof>().burst.as_mut().unwrap().held_button=true;
+                let mut proof=world.resource_mut::<HeatProof>();let b=proof.burst.as_mut().unwrap();b.held_button=true;
+                if b.mode==BurstMode::Stress{b.timing.start.get_or_insert_with(Instant::now);}
             }
             return;
         }
@@ -622,12 +647,25 @@ fn heat_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Scen
     let owned_button=proof.burst.as_ref().is_some_and(|b|b.held_button);
     if synthetic{world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);world.resource_mut::<HeatProof>().capture_press=false;}
     if !matches!(phase,HeatPhase::Aim|HeatPhase::Impact|HeatPhase::Recover|HeatPhase::Seek|HeatPhase::Burst|HeatPhase::Drain)||world.resource::<HeatProof>().finishing.is_some()||world.resource::<HeatProof>().error.is_some(){return;}
-    let raw=world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|k|[KeyCode::KeyW,KeyCode::KeyA,KeyCode::KeyS,KeyCode::KeyD].into_iter().any(|x|k.pressed(x)))
+    // The pending physical-only input filter retains the *authoritative
+    // pose* crouched bit, not the physical crouch key. Exclude only that
+    // exact synthetic retention, while checking the actual configured
+    // keyboard/mouse and accepted gamepad crouch bindings independently.
+    let raw_crouch=world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|k|[KeyCode::ControlLeft,KeyCode::ControlRight].into_iter().any(|x|k.pressed(x)))
+        ||world.get_resource::<ControlSettings>().zip(world.get_resource::<ButtonInput<KeyCode>>()).zip(world.get_resource::<ButtonInput<MouseButton>>())
+            .is_some_and(|((settings,keys),mouse)|settings.pressed(ControlAction::Crouch,keys,mouse))
+        ||world.get_resource::<native_interface::NativeMapFrame>().and_then(|map|map.accepted_pad()).and_then(|id|world.get::<Gamepad>(id))
+            .zip(world.get_resource::<ControlSettings>()).is_some_and(|(pad,settings)|settings.pad_pressed(ControlAction::Crouch,pad));
+    let raw=raw_crouch||world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|k|[KeyCode::KeyW,KeyCode::KeyA,KeyCode::KeyS,KeyCode::KeyD].into_iter().any(|x|k.pressed(x)))
         ||!synthetic&&!owned_button&&world.get_resource::<ButtonInput<MouseButton>>().is_some_and(|m|m.pressed(MouseButton::Left));
     let Some(play)=world.get_resource::<NativeSessionPlay>()else{return;};let Some((queued,dt))=play.queued.as_ref()else{return;};
     let mut physical=PhysicalOffer::from_input(&queued.local);
+    let crouched=play.bridge.runtime().movement().crouched();
+    let retained_crouch=physical.crouch&&queued.simulation_paused&&crouched&&!raw_crouch
+        &&world.resource::<HeatProof>().burst.as_ref().is_some_and(|b|b.crouch);
+    if retained_crouch{physical.crouch=false;}
     if owned_button{physical.heat=false;}
-    if raw||physical.interactive(){world.resource_mut::<HeatProof>().fail("manual movement/heat during isolated heat proof");return;}
+    if raw||physical.interactive(){let error=format!("manual movement/heat during isolated heat proof raw={raw} raw_crouch={raw_crouch} physical={physical:?} owned_button={owned_button} paused={} crouched={crouched} retained_crouch={retained_crouch}",queued.simulation_paused);world.resource_mut::<HeatProof>().fail(error);return;}
     if matches!(phase,HeatPhase::Seek|HeatPhase::Burst|HeatPhase::Drain){
         let result=burst_steer(world,contacts);
         if let Err(e)=result{world.resource_mut::<HeatProof>().fail(e);}
@@ -776,6 +814,10 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         if !dt.is_finite()||dt<=0.||!queued.local.controls_enabled||queued.local.shop_open||queued.local.shop.is_some(){return Ok(());}
         let paused=queued.simulation_paused;
         let heat_held=queued.local.heat_held;
+        if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
+            b.timing.offered=heat_held;b.timing.queue_dt=dt;
+            if b.mode==BurstMode::Control&&phase==HeatPhase::Burst{b.timing.start.get_or_insert_with(Instant::now);}
+        }
         let pilot=world.resource::<Pilot>();
         if !pilot.captured{return Ok(());}
         let stream=world.resource::<GlobalStreamRender>();
@@ -865,14 +907,15 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         // case the heated chunk is a different resident from the foot.
         if phase==HeatPhase::Burst||begin{
             let b=p.burst.as_mut().unwrap();
-            if heat_held{
+            let motion_exercise=heat_held||b.mode==BurstMode::Control;
+            if motion_exercise{
                 if b.moved_m<0.3{offer.right=0.16;}
                 // Real small turn under held trigger; the canonical hit
                 // query may reject the actual ray and that is not credit.
                 if offer.yaw_rad.abs()<0.004&&b.look_rad<0.018{offer.yaw_rad=0.004;}
-                b.offered=b.offered.saturating_add(1);b.held_s+=dt.min(0.20);
+                if heat_held{b.offered=b.offered.saturating_add(1);b.held_s+=dt.min(0.20);}
             }
-            b.motion_before=Some((body,camera.forward,heat_held));
+            b.motion_before=Some((body,camera.forward,motion_exercise));
         }
         p.target=candidate;
         if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((frame,_))=play.queued.as_mut(){
@@ -889,6 +932,9 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
     let batch=&tick.session.configured_visual;
     let receipts=tick.session.confirmed_direct_receipts()?;
     let active=matches!(p.phase,HeatPhase::Burst|HeatPhase::Drain);
+    if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Control)&&(!receipts.is_empty()||!batch.events.is_empty()){
+        return Err("no-heat comparator received canonical heat/lifecycle".into());
+    }
     if !active{
         if !receipts.is_empty()||!batch.events.is_empty(){return Err("receipt or configured lifecycle before actual burst".into());}
         return Ok(());
@@ -959,6 +1005,10 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
     Ok(())
 }
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
+    if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
+        if !matches!(kind,"burst-blank"|"final"){return None;}
+        b.timing.screenshot=true;
+    }
     let native=world.get_resource::<FrameCount>()?.0;
     let path=p.out.join(format!("heat-{:06}-{kind}.png",p.frames));
     let can=p.captures.requested<HEAT_MAX_SHOTS&&p.pending.load(Ordering::Acquire)<2&&absent(&path);
@@ -975,6 +1025,12 @@ fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt
 }
 fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     if p.finishing.is_some(){return;}
+    let mut ok=ok;let mut timing_error=None;
+    if let Some(b)=p.burst.as_ref().filter(|b|b.mode!=BurstMode::Quick){
+        let path=p.out.join("heat-timing.tsv");
+        if let Err(e)=b.timing.flush(&path){ok=false;timing_error=Some(e);}
+        println!("ALL_TOOL_TIMING terminal mode={:?} rows={} minimum_wall_s=10 path={path:?} error={timing_error:?}",b.mode,b.timing.samples.len());
+    }
     let m=&p.motion;
     let motion_result=if m.checked>0&&m.moved_m>0.005&&m.look_rad>0.001&&m.moved_m<=0.3{"observed"}else{"unavailable"};
     println!("HEAT_PROOF pending_motion result={motion_result} pending_frames={} eligible_frames={} offers={} checked={} missing_clock={} offered_m={} actual_m={} look_rad={} (distinct diagnostic, not second-shot acceptance)",m.pending_frames,m.eligible_frames,m.offers,m.checked,m.missing_clock,m.offered_m,m.moved_m,m.look_rad);
@@ -1042,6 +1098,7 @@ fn heat_observe(world:&mut World){
                             &&world.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(m).is_some()))
         }));
 
+        let staged=snow.staged.len();
         let receipt_dirty=p.burst.as_ref().is_some_and(|b|b.hits.iter().any(|id|play.pending.contains(id)));
         let motion_clock=play.bridge.confirmed_world_time();
         let motion_body=play.bridge.runtime().movement().foot_body();
@@ -1094,6 +1151,31 @@ fn heat_observe(world:&mut World){
             if burst_blank{
                 println!("ALL_TOOL_PROOF first_blank tool={} frame={} hidden={hidden} cover={cover} camera={camera} layer={layer} visible={visible} pending={pending} dirty={dirty}",p.tool,p.frames);
                 if p.captures.requested<HEAT_MAX_SHOTS-2{heat_shot(world,&mut p,"burst-blank");}
+            }
+        }
+        if matches!(p.phase,HeatPhase::Burst|HeatPhase::Drain){
+            let native=world.resource::<FrameCount>().0;
+            let window=world.try_query_filtered::<&Window,With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().map(|w|(w.focused,w.physical_width(),w.physical_height(),w.present_mode)));
+            let focused=window.is_some_and(|v|v.0);
+            let count=p.impacts.len();let tool=p.tool.clone();let phase=p.phase;
+            if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick&&b.timing.start.is_some()){
+                let timing=&mut b.timing;let now=Instant::now();let elapsed=timing.start.unwrap();
+                // The first sample is the zero origin of the observed native
+                // stream; the separate raw-press timer governs wall hold.
+                let start=timing.previous.map_or(now,|_|elapsed);
+                if timing.previous.is_none(){
+                    timing.start=Some(start);
+                    println!("ALL_TOOL_TIMING start mode={:?} native_frame={native} window={window:?} actual_foot={chunk:?} source={} area={} body={motion_body:?} look={motion_look:?}",b.mode,actual.source,actual.area);
+                }
+                let (gap,step,turn)=timing.previous.map_or((0,0.,0.),|(prev,_,pos,look)|(now.duration_since(prev).as_nanos(),motion_body.distance(pos),motion_look.angle_between(look)));
+                if timing.samples.len()>=TIMING_ROW_LIMIT||timing.previous.is_some_and(|(_,last,..)|native!=last.wrapping_add(1)){
+                    heat_finish(world,&mut p,false,"bounded timing stream incomplete/noncontiguous");return;
+                }
+                let consumed=count.saturating_sub(timing.consumed_count);
+                timing.samples.push(format!("{native}\t{}\t{gap}\t{phase:?}\t{tool}\t{}\t{}\t{consumed}\t{}\t{}\t{}\t{step}\t{turn}\t{}\t{focused}\t{camera}\t{layer}\t{visible}\t{}\t{}\t{pending}\t{}\n",
+                    now.duration_since(start).as_nanos(),b.held_button,timing.offered,!source_ready,actual.source,actual.area,timing.screenshot,timing.queue_dt,staged,b.mode==BurstMode::Control));
+                timing.previous=Some((now,native,motion_body,motion_look));timing.consumed_count=count;
+                timing.offered=false;timing.queue_dt=0.;timing.screenshot=false;
             }
         }
         if hidden&&!matches!(p.phase,HeatPhase::Release|HeatPhase::Shop|HeatPhase::Purchase){
@@ -1160,7 +1242,7 @@ fn heat_observe(world:&mut World){
                 if p.impact_captured==0&&!p.impacts.is_empty()&&p.captures.requested<HEAT_MAX_SHOTS-2{
                     if heat_shot(world,&mut p,"burst-first-receipt").is_some(){p.impact_captured=1;}
                 }
-                if p.burst.as_ref().is_some_and(|b|b.enough(p.impacts.len())&&(!b.remote||b.hits.iter().any(|id|*id!=chunk))){
+                if p.burst.as_ref().is_some_and(|b|if b.mode!=BurstMode::Quick{b.timing.complete_wall()}else{b.enough(p.impacts.len())&&(!b.remote||b.hits.iter().any(|id|*id!=chunk))}){
                     println!("ALL_TOOL_PROOF trigger_release tool={} frame={} receipts={} source={} area={}",p.tool,p.frames,p.impacts.len(),actual.source,actual.area);
                     p.set(HeatPhase::Drain);
                 }
@@ -1169,14 +1251,14 @@ fn heat_observe(world:&mut World){
                 let b=p.burst.as_ref().unwrap();
                 // Each witnessed center row must actually publish a newer
                 // drawable mesh (or exact all-clear resident without mesh).
-                let quiet=healthy&&replacements&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
+                let quiet=healthy&&(replacements||b.mode==BurstMode::Control)&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
                 let current=(actual.source,actual.area.to_bits());
                 let same=p.burst.as_ref().is_some_and(|b|b.last_release==Some(current));
                 p.healthy=if quiet&&same{p.healthy+1}else{0};
                 p.burst.as_mut().unwrap().last_release=Some(current);
                 if p.healthy>=30{
                     let ok=p.blank==0&&p.burst.as_ref().is_some_and(|b|b.enough(p.impacts.len())&&(!b.remote||b.remote_dirty>0));
-                    heat_finish(world,&mut p,ok,if ok{"actual sustained tool receipts and motion; drawable center rows recovered; released trigger stable"}else{"all-tool burst failed optical continuity or required remote-only dirty witness"});
+                    heat_finish(world,&mut p,ok,if ok{"actual sustained tool receipts/motion or no-heat comparator; drawable scene recovered; released trigger stable"}else{"all-tool burst failed optical continuity or required remote-only dirty witness"});
                 }
             },
             HeatPhase::Recover=>{
