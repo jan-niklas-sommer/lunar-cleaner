@@ -1903,6 +1903,14 @@
       "text": "Actual headless Cloud CPU evidence now in docs/world-design/worldpack-linux-pilot-20270101.md. W1 84 exact comparisons, W2 fixture all 3; exact index commit 8577083c rebuilt with 31 matching original inputs, two new tests passed, controlled actual 256-page file same payload and warm index open 110.46->66.01us. W1 region read/decode/Near32 mesh 0.72-3.94ms vs 14.89-58.68ms original, not FPS. Linux/platform-bound only. W3 source first road section ongoing. Keep grouped Windows finalized/same-pin gates; no duplicate GPU.",
       "commit": "8577083c5510071993aa45f12538e5ae8983c1b1",
       "at": "2027-01-01T16:58:18+00:00"
+    },
+    {
+      "id": "doti-9009779c8850",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "W3a feature/doti-worldpack-w3-20270101 exact source 83986d2a actual Cloud Linux compile and 3/3 true road graph roundtrips (5978 roads + endpoint refs, 84 cross-face). W2 21/21 each, full Large four-cell fixture disk readback green too. Full proof docs/world-design/worldpack-linux-pilot-20270101.md. W3b stacked source 3ba1d431 actual test underway; do not activate nonshipping fixture; production adapter/finalized and Windows gates remain.",
+      "commit": "83986d2a1d2bd2e6abbf7542d2f33ee28528e715",
+      "at": "2027-01-01T17:12:34+00:00"
     }
   ],
   "claims": [
@@ -2798,8 +2806,8 @@
         "src/forest_planet/worldpack_placement.rs",
         "src/forest_planet/worldpack_layout.rs"
       ],
-      "note": "Actual reduced locked Linux CPU proof: W1 84 exact comparisons and 8 baseline tests; W2 nonshipping fixtures all 3; index candidate exact build, W1 disk parity and 2 directory tests green. W3 road-only source underway. No Windows/finalized/runtime claim.",
-      "updated": "2027-01-01T16:58:17+00:00"
+      "note": "Linux W1/W2 21/21 CLI runs each variant, W3a 3/3 actual road graph pilots total 5978 roads and corresponding references, 84 cross-face, codec test. W3b source pushed, real pilot underway. Windows/finalized/runtime gates still open.",
+      "updated": "2027-01-01T17:12:33+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2937,5 +2945,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:58:19+00:00"
+  "reported_at": "2027-01-01T17:12:35+00:00"
 }

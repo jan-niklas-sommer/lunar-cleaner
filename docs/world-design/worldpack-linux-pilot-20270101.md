@@ -31,3 +31,19 @@ Controlled index-only A/B: baseline 60716d14 vs baseline with **only** candidate
 Evidence retained on cloud scratch: baseline `worldpack-cpu-harness/proofs/results.json` (per-run exit, monotonic runtime, stdout/pack hashes); `proofs/{small,medium,large}_v1_{pilot,bake,verify,read}.log`, `proofs/{small,medium,large}_v2_fixture_{pilot,bake,verify}.log`, `tests-output.log`, `proofs/homebase_planning_only.log`. Controlled candidate `worldpack-index-harness/proofs/real256_ab.json` individual timings and hashes, `index_tests.log`, `proofs/results.json`; exact full commit `worldpack-exact-harness/{build.log,index_tests.log,proofs/{small,medium,large}_v1_{pilot,verify}.log}`. Original commands: `pilot <assets> SIZE`, `bake <assets> SIZE FILE --pilot`, `verify <assets> SIZE FILE`, `vegetation-pilot <assets> SIZE`, `bake-vegetation-fixture <assets> SIZE FILE --region 5 10 10 2 2`, `verify-vegetation-fixture <assets> SIZE FILE`. 256-page region: `medium --region 5 10 10 16 16`. Build/fixture is development-only, not a feature-complete acceptance.
 
 Next: W3 first isolated canonical road graph section in the same container, after genuine W1/W2 fixture gate; finalized W2 and Windows cooker/reader pair with real same-pin source, platform and profile, actual native terrain/road/vegetation and field/game controls. Keep existing original runtime, save and co-op authority. See `curated-worldpack-pass-20270101.md` for the curated actual station routes, fixed-map content and separate release gates. No duplicate GPU run requested.
+
+## Completed W2 regional readback and W3a road proof (18:10 CET)
+
+Both baseline and isolated directory candidate each completed 21/21 actual CLI runs. Large W2 four-cell fixture file 196337 bytes, 184 admitted original vegetation records (61+42+43+38); baseline bake 284.947s and independent verify 280.518s, candidate bake 278.028s and verify 294.042s, each includes full original layout per command, not page streaming or gameplay. Exact payload/directory bytes after identity header match SHA256 c82b06a21a2e6a3fe4042ce9d46a4a4632e4868c1362b56373f127afbfa27484. Candidate one-cell Large pilot 276.543s. All W2 cases explicitly nonshipping fixtures.
+
+Optional offline compression probe of 256 actual W1 pages: libzstd 1.5.7 level 3 per page, all byte-exact on decode; 9,581,888 bytes including original directory vs 12,002,812 (20.17% smaller), 15.76ms pure decompression together. No new dep, format decision or production integration. Nonrepresentative regional mean extrapolates only W1 to about 210/841 MiB/4.29 GiB; not full-world measured sizes. Evidence `worldpack-index-harness/proofs/offline_compression_probe.json`.
+
+W3a exact feature 83986d2a1d2bd2e6abbf7542d2f33ee28528e715, 32 original input blobs verified, pinned headless build 10.57s; codec duplicate/trailing/foreign/face guard test passed. `road-pilot assets SIZE` exact in-memory original graph roundtrip, complete roads and one terrain/vegetation page each plus explicit empty and sparse missing owner distinction:
+
+| Size | Canonical road rows | Gegenend references | Cross-face | Selected pages | Whole test pack B | Seconds incl original layout |
+|---|---:|---:|---:|---:|---:|---:|
+| Small |182|182|9|181|72220|8.094|
+| Medium |939|939|22|934|180246|42.367|
+| Large |4857|4857|53|4825|742678|258.106|
+
+Actual 3/3 pass. Evidence `worldpack-w3-harness/{codec_tests.log,proofs/timing.json,proofs/{small,medium,large}_road_pilot.log}`. This is endpoint graph, not spatial cap queries, actual road mesh or production. W3b source 3ba1d4319bc26850ad9f46d01287f7c2c6850922 extends same container with original village anchor and selected true `place_village_v2` composition (building/entry/footprint/plaza/decor); static checks passed, actual Linux compile and pilot in progress. No finalized station or product cache activation.
