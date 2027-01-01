@@ -3149,16 +3149,6 @@
       "updated": "2027-01-01T10:26:08+00:00"
     },
     {
-      "task": "E353-THAW-CANONICAL-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/thaw.rs"
-      ],
-      "note": "Exact rollback CPU32 and new normal Plasma pass 7326f290; query optimization retained. Scope retained for later.",
-      "updated": "2027-01-01T15:56:21+00:00"
-    },
-    {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
       "slot": null,
       "state": "ready",
@@ -3167,16 +3157,6 @@
       ],
       "note": "d7f142d4 exact opt-in actual runtime subspans, behavior unchanged",
       "updated": "2027-01-01T11:56:23+00:00"
-    },
-    {
-      "task": "E353-RECEIPT-REGION-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/receipt_regions.rs"
-      ],
-      "note": "b52a868a exact post tile read and compensated ordered uniform region sum; parity test authored, native pending",
-      "updated": "2027-01-01T12:00:50+00:00"
     },
     {
       "task": "E353-TOOL-FX-CORE",
@@ -3260,6 +3240,17 @@
       ],
       "note": "Bounded GPU procedural contour sidewall material prototype exact original Earth/top interpolation, positive/zero only, no production activation.",
       "updated": "2027-01-01T16:28:58+00:00"
+    },
+    {
+      "task": "E353-STORY-EXACT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/receipt_regions.rs",
+        "src/forest_planet/thaw.rs"
+      ],
+      "note": "Reuses verified E353 canonical/region prior scopes; exact per-tile predecessor accessor and bit-identical TileAreaTerms cache for story publication. Actual 14-27ms main story measured; no semantics or owner changes. Isolated branch from current Main.",
+      "updated": "2027-01-01T16:54:02+00:00"
     }
   ],
   "acks": [
@@ -3497,9 +3488,11 @@
     "doti-ef7d3a611fca",
     "doti-f5afe1508e75",
     "doti-e4ee11ee5fcc",
-    "doti-336d97d7d4fa"
+    "doti-336d97d7d4fa",
+    "doti-8a37d1b6ce37",
+    "doti-b82bfae7e45d"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:49:01+00:00"
+  "reported_at": "2027-01-01T16:54:04+00:00"
 }
