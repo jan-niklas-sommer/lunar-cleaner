@@ -571,20 +571,60 @@ fn hud_actual_mask(world:&mut World,hud:&mut HudContinuity,window:Entity)->u8{
     }
     mask
 }
+type TopSlotIdentity=(bevy::asset::AssetId<Image>,bevy::asset::UntypedAssetId,bevy::asset::UntypedAssetId);
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct LiveTopWitness{
+    chunk:ChunkId,source:u64,frontier:u64,mesh:bevy::asset::AssetId<Mesh>,token:u64,gpu_ack:u64,
+    fallback_suppressed:bool,wall_records:usize,wall_revision:u64,
+    slots:[Option<TopSlotIdentity>;2],slot_sources:[Option<u64>;2],active_slot:usize,
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct LeaseCpuWitness{
+    chunk:ChunkId,world:replica::WorldIdentity,epoch:u64,parent:Entity,request:ChunkMeshRequest,
+    source:u64,frontier:u64,baseline_built_tick:u64,suppressed:u64,submitted:u64,discarded:u64,recovered:u64,owed:bool,active:bool,
+}
+fn live_cpu_snapshot(snow:&GlobeSnow)->Option<LeaseCpuWitness>{
+    let q=snow.cpu_heightfield_lease_proof()?;
+    Some(LeaseCpuWitness{chunk:q.chunk,world:q.world,epoch:q.epoch,parent:q.parent,request:q.request,source:q.source,frontier:q.frontier,baseline_built_tick:q.baseline_built_tick,
+        suppressed:q.suppressed,submitted:q.submitted,discarded:q.discarded,recovered:q.recovered,owed:q.owed,active:q.active})
+}
+fn live_same_cpu_row(pre:LeaseCpuWitness,now:LeaseCpuWitness)->bool{
+    pre.chunk==now.chunk&&pre.world==now.world&&pre.epoch==now.epoch&&pre.parent==now.parent&&pre.request==now.request&&pre.baseline_built_tick==now.baseline_built_tick
+}
+fn live_cpu_suppressed(pre:LeaseCpuWitness,now:LeaseCpuWitness,top:LiveTopWitness,snow:&GlobeSnow)->bool{
+    live_same_cpu_row(pre,now)&&now.active&&now.owed&&now.source==top.source&&now.frontier==top.frontier
+        &&now.suppressed>pre.suppressed&&now.submitted==pre.submitted&&now.recovered==pre.recovered&&now.discarded>=pre.discarded
+        &&snow.resident.get(&now.chunk).is_some_and(|r|r.request==now.request&&r.parent==now.parent&&r.built_tick==pre.baseline_built_tick)
+}
 #[derive(Default)]
 struct LiveHeightfieldProof {
     start_body:Option<DVec3>, candidate:Option<ChunkId>, target:Option<DVec3>,
     rejected:std::collections::BTreeSet<ChunkId>,last_seek_probe:Option<(Instant,DVec3,f64)>,seek_moved:f64,last_seek_body:Option<DVec3>,
-    before:Option<(forest_snow_heightfield_pilot::PilotQaSnapshot,u64)>,
-    after:Option<forest_snow_heightfield_pilot::PilotQaSnapshot>,pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
+    before:Option<(LiveTopWitness,u64)>,after:Option<LiveTopWitness>,pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
+    lease:bool,lease_ack_slots:u8,cpu_before:Option<LeaseCpuWitness>,cpu_after:Option<LeaseCpuWitness>,
 }
-fn live_same_top(pre:forest_snow_heightfield_pilot::PilotQaSnapshot,now:forest_snow_heightfield_pilot::PilotQaSnapshot)->bool{
-    pre.mesh==now.mesh&&pre.mask==now.mask&&pre.staged_material==now.staged_material&&pre.active_material==now.active_material
+fn live_top_snapshot(world:&World,lease:bool)->Option<LiveTopWitness>{
+    if lease{
+        let q=forest_snow_heightfield_pilot::qa_lease_snapshot(world)?;
+        let active=q.slots.get(q.active_slot)?;
+        let slots=q.slots.map(|s|(s.mask,s.staged_material,s.active_material));
+        if slots[0].0==slots[1].0||slots[0].1==slots[1].1||slots[0].2==slots[1].2||slots[0].1==slots[0].2||slots[1].1==slots[1].2||slots[0].1==slots[1].2||slots[1].1==slots[0].2
+            ||active.source!=q.source||q.slots.iter().any(|s|s.source>q.source)||active.wall_records>0&&active.wall_buffer.is_none(){return None;}
+        Some(LiveTopWitness{chunk:q.chunk,source:q.source,frontier:q.frontier,mesh:q.mesh,token:q.token,gpu_ack:q.gpu_ack,fallback_suppressed:q.fallback_suppressed,
+            wall_records:active.wall_records,wall_revision:active.source,slots:slots.map(Some),slot_sources:q.slots.map(|s|Some(s.source)),active_slot:q.active_slot})
+    }else{
+        let q=forest_snow_heightfield_pilot::qa_snapshot(world)?;
+        Some(LiveTopWitness{chunk:q.chunk,source:q.source,frontier:q.frontier,mesh:q.mesh,token:q.token,gpu_ack:q.gpu_ack,fallback_suppressed:q.fallback_suppressed,
+            wall_records:q.wall_records,wall_revision:q.wall_revision,slots:[Some((q.mask,q.staged_material,q.active_material)),None],slot_sources:[Some(q.source),None],active_slot:0})
+    }
+}
+fn live_same_top(pre:LiveTopWitness,now:LiveTopWitness)->bool{
+    pre.mesh==now.mesh&&pre.slots==now.slots
 }
 fn live_capture_saved(capture:&Option<CaptureReceipt>)->bool{
     capture.as_ref().is_some_and(|r|std::fs::metadata(&r.path).is_ok_and(|m|m.is_file()&&m.len()>0))
 }
-fn live_mesh_digest(world:&World,snapshot:forest_snow_heightfield_pilot::PilotQaSnapshot)->Option<u64>{
+fn live_mesh_digest(world:&World,snapshot:LiveTopWitness)->Option<u64>{
     use std::hash::{Hash,Hasher};
     let mesh=world.get_resource::<Assets<Mesh>>()?.get(snapshot.mesh)?;
     if mesh.count_vertices()==0{return None;}
@@ -637,6 +677,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     if live_heightfield&&(std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()!=Ok("1")||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmagewehr")&&matches!(mode,BurstMode::Quick|BurstMode::Stress))||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()){
         return Err("live heightfield proof requires selected pilot and nonremote native ground heat:lava_gun or heat:plasmagewehr quick/stress".into());
     }
+    let lease=live_heightfield&&std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
     let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
     let hud_enabled=match std::env::var("FOREST_HEAT_HUD_PROOF"){Ok(v) if v=="1"=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("explicit HUD continuity flag requires value 1".into())};
     if hud_enabled&&trace{return Err("HUD continuity capture is separate from zero-screenshot Chrome trace".into());}
@@ -683,7 +724,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
-        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:live_heightfield.then(LiveHeightfieldProof::default),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
+        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:live_heightfield.then(||LiveHeightfieldProof{lease,..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
         motion:default(),hud:HudContinuity{enabled:hud_enabled,..default()},capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
@@ -1100,7 +1141,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             }
             // The real render owner must confirm fallback-suppressed coupled
             // page+wall and actual active GPU ack before ordinary heat begins.
-            if forest_snow_heightfield_pilot::qa_snapshot(world).is_none_or(|q|q.chunk!=foot||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
+            if live_top_snapshot(world,live.lease).is_none_or(|q|q.chunk!=foot||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
         }
         let mut candidate=None;
         let mut aligned=false;
@@ -1143,11 +1184,16 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let before=heat_baseline(play,foot).ok_or("missing actual pre-burst canonical read")?;
             if !rows.contains_key(&foot){return Ok(());}
             if let Some(live)=p.live_heightfield.as_mut(){
-                let Some(snapshot)=forest_snow_heightfield_pilot::qa_snapshot(world).filter(|q|q.chunk==foot&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
+                let Some(snapshot)=live_top_snapshot(world,live.lease).filter(|q|q.chunk==foot&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
                 let Some(digest)=live_mesh_digest(world,snapshot)else{return Err("actual active heightfield top mesh attributes unavailable".into());};
                 let walked=live.seek_moved;
                 if walked<0.5 {return Err("live pilot route lacked genuine body movement".into());}
-                live.before=Some((snapshot,digest));
+                if live.lease{
+                    let Some(cpu)=live_cpu_snapshot(snow).filter(|c|c.chunk==snapshot.chunk&&c.source==snapshot.source&&c.frontier==snapshot.frontier&&c.active&&!c.owed)else{return Ok(());};
+                    if !snow.resident.get(&cpu.chunk).is_some_and(|r|r.request==cpu.request&&r.parent==cpu.parent&&r.built_tick==cpu.baseline_built_tick){return Err("lease initial CPU fallback identity mismatch".into());}
+                    live.cpu_before=Some(cpu);println!("HEIGHTFIELD_LEASE_PROOF cpu_before={cpu:?}");
+                }
+                live.before=Some((snapshot,digest));live.lease_ack_slots=1u8<<snapshot.active_slot;
                 println!("HEIGHTFIELD_LIVE_PROOF before={snapshot:?} mesh_digest={digest:016x} actual_walk_m={walked} target={candidate:?}");
             }
             let b=p.burst.as_mut().unwrap();b.rows=rows;b.last_source=Some(before.source);b.last_area=Some(before.area);
@@ -1467,9 +1513,16 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     }
     let mut ok=ok;let mut timing_error=None;
     if let Some(live)=p.live_heightfield.as_ref(){
-        let live_ok=live.before.is_some()&&live.after.is_some()&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=2&&p.blank==0;
-        ok&=live_ok;
-        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={live_ok} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} actual_pre_capture={:?} actual_post_capture={:?} pixels_review_required=true",live.before,live.after,p.impacts.len(),p.blank,live.seek_moved,live.pre_capture,live.post_capture);
+        let live_ok=live.before.is_some()&&live.after.is_some()&&(!live.lease||live.lease_ack_slots==3)&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=2&&p.blank==0;
+        let lease_ok=if live.lease{
+            let pass=live.cpu_before.zip(live.cpu_after).is_some_and(|(pre,now)|live_same_cpu_row(pre,now)&&now.suppressed>pre.suppressed&&now.submitted==pre.submitted&&now.recovered==pre.recovered&&now.owed&&now.active)&&live.lease_ack_slots==3;
+            if let Some((pre,now))=live.cpu_before.zip(live.cpu_after){
+                println!("HEIGHTFIELD_LEASE_PROOF RESULT pass={} chunk={:?} source_start={} source_end={} frontier_start={} frontier_end={} cpu_suppressed_delta={} cpu_started_delta={} cpu_published_delta={} cpu_discarded_delta={} outstanding_debt={} baseline_built_tick={} active_slot_acks={} actual_receipts={} blank_frames={} paid_area_delta_m2={} fallback_lane_loss_recovery=not_exercised",ok&&live_ok&&pass,now.chunk,pre.source,now.source,pre.frontier,now.frontier,now.suppressed.saturating_sub(pre.suppressed),now.submitted.saturating_sub(pre.submitted),now.recovered.saturating_sub(pre.recovered),now.discarded.saturating_sub(pre.discarded),now.owed,now.baseline_built_tick,live.lease_ack_slots,p.impacts.len(),p.blank,p.shot_base.zip(p.impacts.last()).map_or(0.,|(base,last)|last.area-base.area));
+            }else{println!("HEIGHTFIELD_LEASE_PROOF RESULT pass=false reason=missing_actual_cpu_witness before={:?} after={:?} active_slot_acks={}",live.cpu_before,live.cpu_after,live.lease_ack_slots);}
+            pass
+        }else{true};
+        ok&=live_ok&&lease_ok;
+        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} actual_pre_capture={:?} actual_post_capture={:?} pixels_review_required=true",ok&&live_ok&&lease_ok,live.before,live.after,p.impacts.len(),p.blank,live.seek_moved,live.pre_capture,live.post_capture);
     }
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
         let visual_ok=v.passed();ok&=visual_ok;
@@ -1538,10 +1591,13 @@ fn heat_observe(world:&mut World){
         // allowed to wait out the Drain deadline. Temporary absent snapshots
         // while actual canonical work is pending are not failures by themselves.
         if matches!(p.phase,HeatPhase::Burst|HeatPhase::Drain){
-            if let Some(((pre,digest),now))=p.live_heightfield.as_ref().and_then(|l|l.before).zip(forest_snow_heightfield_pilot::qa_snapshot(world)){
+            if let Some(((pre,digest),now))=p.live_heightfield.as_ref().and_then(|l|l.before.zip(live_top_snapshot(world,l.lease))){
                 if now.chunk==pre.chunk&&now.source>pre.source&&(!live_same_top(pre,now)||live_mesh_digest(world,now)!=Some(digest)){
                     println!("HEIGHTFIELD_LIVE_PROOF replaced_identity before={pre:?} actual_later={now:?}");
                     heat_finish(world,&mut p,false,"live pilot replaced exact immutable top mesh/mask/material identity or attributes");return;
+                }
+                if now.chunk==pre.chunk&&now.source>pre.source&&now.gpu_ack==now.token&&now.token!=0&&now.fallback_suppressed&&live_same_top(pre,now){
+                    p.live_heightfield.as_mut().unwrap().lease_ack_slots|=1u8<<now.active_slot;
                 }
             }
         }
@@ -1549,6 +1605,13 @@ fn heat_observe(world:&mut World){
         let owned_at=play.bridge.economy().and_then(|e|e.tools().iter().enumerate().find(|(_,t)|t.id==p.tool).map(|(i,_)|e.is_owned(i))).unwrap_or(false);
         let pending=play.pending.contains(&chunk);let dirty=play.pending.len();let source_ready=play.snow_ready;let scene_usable=play.scene_snow_usable();
         let ground=native_split::primary_scene_ready(&play.bridge,stream);let center=view.center.is_some();
+        // The prototype deliberately retains an owed CPU fallback row. It
+        // must never claim CPU snow readiness. In the isolated *lease proof*
+        // observe the production's actual pending physical witness instead,
+        // and require exact acknowledged GPU presentation separately in Drain.
+        let lease_pending_physical=p.live_heightfield.as_ref().is_some_and(|l|l.lease)&&pending&&!source_ready&&dirty==1
+            &&native_loading::pending_snow_motion_pair(world,play,pilot,stream)
+            &&pending_snow_motion_stamp_current(play,pilot,stream,Some(decor),world.get_resource(),world.get_resource(),world.get_resource());
         let foot=normal_foot_is_current(play,pilot,stream,Some(decor),world.get_resource(),world.get_resource());
         let objects=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()).is_some_and(|stamp|Some(stamp)==play.object_stamp)&&play.object_scene_frame==Some(pilot.frame)&&play.object_guest_session==play.bridge.guest_session();
         let key=decor.decor().presentation_key();let road_ack=key.is_some()&&key==decor.applied_presentation()&&key==road.applied;
@@ -1582,6 +1645,7 @@ fn heat_observe(world:&mut World){
         let camera=cams.iter(world).any(|(c,_,_)|c.is_active);let layer=cams.iter(world).any(|(c,l,_)|c.is_active&&l.is_none_or(|v|v.intersects(&RenderLayers::layer(0))));
         let visible=cams.iter(world).any(|(c,l,v)|c.is_active&&l.is_none_or(|v|v.intersects(&RenderLayers::layer(0)))&&v.is_some_and(|x|x.entities.values().any(|rows|!rows.is_empty())));
         let healthy=hidden&&!cover&&camera&&layer&&center&&ground&&scene_usable&&source_ready&&objects&&foot&&road_ack&&pair&&geometry.is_some()&&!pending&&body.is_some();
+        let lease_optical_physical=hidden&&!cover&&camera&&layer&&visible&&center&&ground&&objects&&road_ack&&pair&&geometry.is_some()&&body.is_some()&&lease_pending_physical;
         if p.phase==HeatPhase::Recover&&p.impacts.len()==1&&pending{p.motion.pending_frames+=1;}
         if let Some(witness)=p.motion.before.take(){
             let unchanged=actual.area.to_bits()==witness.before.area.to_bits()&&actual.source==witness.before.source
@@ -1747,7 +1811,7 @@ fn heat_observe(world:&mut World){
                     // A real native screenshot request on the exact active
                     // pre-heat snapshot in PostUpdate. Raw trigger remains
                     // released until the screenshot has actually been saved.
-                    let active=forest_snow_heightfield_pilot::qa_snapshot(world);
+                    let active=p.live_heightfield.as_ref().and_then(|l|live_top_snapshot(world,l.lease));
                     if healthy&&p.impacts.is_empty()&&p.live_heightfield.as_ref().and_then(|l|l.before).is_some_and(|(pre,_)|active==Some(pre)){
                         if let Some(r)=heat_shot(world,&mut p,"heightfield-active-before").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-before.png"))){p.live_heightfield.as_mut().unwrap().pre_capture=Some(r);}
                     }
@@ -1765,20 +1829,26 @@ fn heat_observe(world:&mut World){
                 let receipt_count=p.impacts.len();
                 // Each witnessed center row must actually publish a newer
                 // drawable mesh (or exact all-clear resident without mesh).
+                let current_cpu=world.get_resource::<GlobeSnow>().and_then(live_cpu_snapshot);
                 let live_ack=if let Some(live)=p.live_heightfield.as_mut(){
-                    let current=forest_snow_heightfield_pilot::qa_snapshot(world);
+                    let current=live_top_snapshot(world,live.lease);
                     let matched=live.before.zip(current).filter(|((pre,digest),now)|now.chunk==pre.chunk&&now.chunk==chunk&&now.source==actual.source&&now.source>pre.source&&now.frontier==actual.frontier&&now.frontier>pre.frontier&&live_same_top(*pre,*now)&&now.gpu_ack==now.token&&now.token!=0&&now.fallback_suppressed&&now.wall_records>0&&now.wall_revision>pre.wall_revision&&live_mesh_digest(world,*now)==Some(*digest));
                     if let Some(((pre,digest),now))=matched{
                         if live.after!=Some(now){println!("HEIGHTFIELD_LIVE_PROOF patch_ack before={pre:?} after={now:?} unchanged_mesh_digest={digest:016x} actual_receipts={} actual_area={}",receipt_count,actual.area);live.after=Some(now);live.post_capture=None;}
-                        true
-                    }else{live.after=None;live.post_capture=None;false}
+                        if live.lease{
+                            let suppressed=live.cpu_before.zip(current_cpu).is_some_and(|(pre,cpu)|world.get_resource::<GlobeSnow>().is_some_and(|snow|live_cpu_suppressed(pre,cpu,now,snow)));
+                            live.cpu_after=if suppressed{current_cpu}else{None};suppressed&&live.lease_ack_slots==3
+                        }else{true}
+                    }else{live.after=None;live.post_capture=None;live.cpu_after=None;false}
                 }else{true};
-                if live_ack&&healthy&&p.live_heightfield.as_ref().is_some_and(|l|l.post_capture.is_none()){
+                let lease_mode=p.live_heightfield.as_ref().is_some_and(|l|l.lease);
+                let final_scene=if lease_mode{lease_optical_physical}else{healthy};
+                if live_ack&&final_scene&&p.live_heightfield.as_ref().is_some_and(|l|l.post_capture.is_none()){
                     if let Some(r)=heat_shot(world,&mut p,"heightfield-active-after").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-after.png"))){p.live_heightfield.as_mut().unwrap().post_capture=Some(r);}
                 }
                 let live_capture_ready=p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.post_capture));
                 let b=p.burst.as_ref().unwrap();
-                let quiet=live_ack&&live_capture_ready&&healthy&&(replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
+                let quiet=live_ack&&live_capture_ready&&final_scene&&(lease_mode||replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
                 let current=(actual.source,actual.area.to_bits());
                 let same=p.burst.as_ref().is_some_and(|b|b.last_release==Some(current));
                 p.healthy=if quiet&&same{p.healthy+1}else{0};
