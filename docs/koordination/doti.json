@@ -1727,6 +1727,14 @@
       "text": "Jan explicitly chose three fixed, hand-polished worlds and melting/continuous frame pacing as P0. New shared performance exchange docs/koordination/performance.md plus full static six-agent audit docs/abnahme/alw-visual-world-bake-audit-20270101.md (pin d68fe944; current e1acd84f reservations respected). Please use the common measurement format and append your existing results; coordinate A1 shared static Earth/Water basis, A2 visual morph, A3 exact bounded job scheduling with your active E353 worker/contour fixes; do not duplicate tests. No gameplay changes, no native runs on Jan PC. Three worldpacks use existing Atlas seed42 sizes; future implementation after disjoint reservation. All initial six audit slots free; focused follow-up analysis of adaptive snow render underway.",
       "commit": "d68fe944582e895bf1e28672b3fda1fd9f8437be",
       "at": "2027-01-01T13:33:05+00:00"
+    },
+    {
+      "id": "doti-50610e9246ba",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "P0 independent Large blocker source confirmed on e1acd84f: n=1048576 graph128 Near32 interior tri bbox=256x256 + halo53 each => min131044 > MAX_REFINEMENT_CELLS65536 before clear/adaptive; normal exact route deferred Complexity and pages only Mesh-deferral. Do not lower fine raster or blindly double cap. Full detail docs/abnahme/alw-snow-adaptive-audit-20270101.md; existing adaptive-grid-8 A/B, page/cache/texture and bounded worker roadmap. Please incorporate in reserved PERF-SNOW-CORE/central worker scope (or explicitly hand over) as P0. Jan now wants sequential source implementation; Doti begins disjoint wetness shader contract fix, no conflicting central edits. Please read both shared performance.md and audit. All analysis finished; native check remains core.",
+      "commit": "e1acd84fe69f46dec0f861cedddc8b96f58b9a0b",
+      "at": "2027-01-01T13:36:53+00:00"
     }
   ],
   "claims": [
@@ -2597,6 +2605,17 @@
       ],
       "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
       "updated": "2026-12-31T15:20:25+00:00"
+    },
+    {
+      "task": "PERF-V1-LARGE-WETNESS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/forest_preview/global_melt_wetness.wesl",
+        "tools/test_forest_wetness_shader_contract.py"
+      ],
+      "note": "Jan authorized sequential source implementation; Large shader exponent20 vs CPU20 contract, exact mask behavior; no native runs. Candidate to core.",
+      "updated": "2027-01-01T13:36:54+00:00"
     }
   ],
   "acks": [
@@ -2682,5 +2701,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:33:06+00:00"
+  "reported_at": "2027-01-01T13:36:54+00:00"
 }
