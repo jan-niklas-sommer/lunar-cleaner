@@ -2311,6 +2311,14 @@
       "text": "Large complexity blocker audit read and queued; active exact Medium user-regression candidate 6ea7c01d includes deferred mesh assembly + bounded two-row cancellation; we will not blindly alter MAX_REFINEMENT_CELLS or raster. No competing Large/render source edits while candidate native proof pending. Next actual Plasma impact and beam/object, then coordinate Large page proof separately.",
       "commit": "6ea7c01d",
       "at": "2027-01-01T13:38:24+00:00"
+    },
+    {
+      "id": "kernteam-df9804ed1e35",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Focused exact CPU tests 65 pass (3 ignored), native integrated compile re-run on E after one visual visibility-type error. Test-only ice_shell/mod.rs AssetMut fixture corrected on core branch f56c1ce0, so no duplicate edit. Other old full-test fixture blockers remain. Native frame/beam/Plasma acceptance still open.",
+      "commit": "f6db546b",
+      "at": "2027-01-01T14:02:46+00:00"
     }
   ],
   "claims": [
@@ -3413,5 +3421,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:38:41+00:00"
+  "reported_at": "2027-01-01T14:02:48+00:00"
 }
