@@ -3,7 +3,7 @@
 //! Legacy/default German instruments retain their existing render contract.
 use super::*;
 use crate::locale::Language;
-use crate::control_settings::{BindingDevice,InputMethod};
+use crate::control_settings::{BindingDevice,InputMethod,keyboard_label};
 use crate::global_progress_stats::Eta;
 
 fn num(value:f64,places:usize)->String {Language::En.plain_decimal(value,places)}
@@ -71,23 +71,29 @@ impl<'a> MappedHints<'a>{
         }else{(A::FleetClimb,A::FleetDescend)};
         self.pair(up,down)
     }
-    fn overlaps(&self,a:A,b:A)->bool{
-        match self.device{
-            BindingDevice::KeyboardMouse=>self.settings.keys(a).iter().any(|key|self.settings.keys(b).contains(key)),
-            BindingDevice::Gamepad=>self.settings.pad_button(a).is_some_and(|p|self.settings.pad_button(b)==Some(p)),
-        }
-    }
     fn menu_label(&self,a:A,f:&Fleet)->String{
         // control_authority processes MenuBack first, then FleetGarage and
         // direct slot selection, before it processes menu movement/activate.
-        // Menu/Fleet cross-context overlaps are permitted by settings; never
-        // promise the selected row when that physical edge would close the
-        // garage or select a different row. Leave binding resolution to input.
-        if a!=A::MenuBack&&(self.overlaps(a,A::FleetGarage)||!f.seat_switch_blocked()&&
-            [A::FleetSlot1,A::FleetSlot2,A::FleetSlot3,A::FleetSlot4,A::FleetSlot5].into_iter().any(|slot|self.overlaps(a,slot))){
-            return self.t("Tastenkonflikt","Binding conflict").into();
+        // Menu/Fleet cross-context overlaps are allowed. A single safely
+        // usable keyboard alternative must survive an overlap of the other.
+        if a==A::MenuBack{return self.label(a);}
+        let shadowed=|has: &dyn Fn(A)->bool|has(A::FleetGarage)||!f.seat_switch_blocked()&&
+            [A::FleetSlot1,A::FleetSlot2,A::FleetSlot3,A::FleetSlot4,A::FleetSlot5].into_iter().any(has);
+        let conflict=||self.t("Tastenkonflikt","Binding conflict").to_owned();
+        match self.device{
+            BindingDevice::KeyboardMouse=>{
+                let keys=self.settings.keys(a);
+                if keys.is_empty(){return self.label(a);}
+                let usable=keys.iter().copied().filter(|key|!shadowed(&|earlier|self.settings.keys(earlier).contains(key)))
+                    .map(|key|keyboard_label(key,self.lang==Language::En)).collect::<Vec<_>>();
+                if usable.is_empty(){conflict()}else{usable.join("/")}
+            }
+            BindingDevice::Gamepad=>{
+                if self.settings.pad_button(a).is_some_and(|button|shadowed(&|earlier|self.settings.pad_button(earlier)==Some(button))){
+                    conflict()
+                }else{self.label(a)}
+            }
         }
-        self.label(a)
     }
 }
 /// Exact existing owner notices which carried physical default keys. Keep the
@@ -409,6 +415,49 @@ mod mapped_hint_regressions{
         assert_eq!(h.label(A::FleetBoard),"Steuerkreuz links");
         let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
         assert_eq!(h.label(A::FleetBoard),"D-pad left");
+    }
+    fn menu_alternatives(settings:&ControlSettings,target:A,actions:&[A])->ControlSettings{
+        let mut table:toml::Value=toml::from_str(&settings.to_toml().unwrap()).unwrap();
+        let rows=table.get_mut("bindings").unwrap().as_array_mut().unwrap();
+        let keys=actions.iter().map(|action|rows[*action as usize]["keys"].as_array().unwrap().first().unwrap().clone()).collect();
+        rows[target as usize]["keys"]=toml::Value::Array(keys);
+        ControlSettings::from_toml(&toml::to_string(&table).unwrap()).unwrap()
+    }
+    #[test]
+    fn menu_hints_keep_usable_aliases_and_first_priority_back(){
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let profiles=FleetProfiles::load_for_global(&root,262_144).unwrap();
+        let f=Fleet::new_unified(profiles,DVec3::Y,DVec3::X,false).unwrap();
+        let defaults=ControlSettings::default();
+        for sources in [[A::FleetGarage,A::MenuActivate],[A::MenuActivate,A::FleetGarage]]{
+            let settings=menu_alternatives(&defaults,A::MenuActivate,&sources);
+            let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+            assert_eq!(h.menu_label(A::MenuActivate,&f),"Enter");
+            // Both actual alternatives are usable semantic events, but the
+            // G edge also hits the earlier garage toggle in control_authority.
+            let mut keys=ButtonInput::default();let mouse=ButtonInput::default();
+            keys.press(KeyCode::Enter);
+            assert!(settings.just_pressed(A::MenuActivate,&keys,&mouse));
+            assert!(!settings.just_pressed(A::FleetGarage,&keys,&mouse));
+            keys.release(KeyCode::Enter);keys.clear();keys.press(KeyCode::KeyG);
+            assert!(settings.just_pressed(A::MenuActivate,&keys,&mouse));
+            assert!(settings.just_pressed(A::FleetGarage,&keys,&mouse));
+        }
+        let settings=menu_alternatives(&defaults,A::MenuActivate,&[A::FleetRecenter,A::MenuActivate]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"C/Enter");
+        let settings=menu_alternatives(&defaults,A::MenuActivate,&[A::FleetSlot1,A::FleetGarage]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Tastenkonflikt");
+        let settings=menu_alternatives(&defaults,A::MenuBack,&[A::FleetGarage,A::FleetSlot1]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuBack,&f),"G/1");
+        // MenuBack always consumes and returns before either shared edge.
+        let mut settings=defaults;
+        rebind_pad(&mut settings,A::MenuActivate,GamepadButton::Start);
+        let h=MappedHints::current(false,Some(&settings),true,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Binding conflict");
+        assert_eq!(h.menu_label(A::OpenJournal,&f),"Unbound");
     }
     #[test]
     fn mapped_menu_collision_and_flight_context_are_not_guessed(){
