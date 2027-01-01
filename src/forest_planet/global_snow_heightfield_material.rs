@@ -5,6 +5,7 @@
 use bevy::{
     asset::{AssetId, RenderAssetUsages},
     camera::primitives::Aabb,
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler},
     material::OpaqueRendererMethod,
     math::Vec3A,
     mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
@@ -68,6 +69,12 @@ pub struct SnowHeightfieldExtension {
     // material tint after StandardMaterial's vertex-color multiplication.
     #[uniform(114)]
     snow_tint: Vec4,
+    // Static authored packed-road pigment. Never used for frost coverage.
+    // core_and_visible.w admits this optional immutable page; otherwise this
+    // binding aliases the existing canonical mask without another allocation.
+    #[texture(116)]
+    #[sampler(117)]
+    road_tint: Handle<Image>,
 }
 
 impl MaterialExtension for SnowHeightfieldExtension {
@@ -258,6 +265,55 @@ impl SnowContourWallRecord {
         ];
         rows[9] = outward.normalize().extend(0.).to_array();
         Some(Self { rows })
+    }
+
+    /// Same simplified run, with each top endpoint reconstructed from the
+    /// actual three displaced static support vertices of its source triangle.
+    /// Both tops must be recomputed against the exact admitted current mask;
+    /// the owner retains the original runs and validates the whole atomic slot.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_merged_run_with_top(
+        support_a: Vec3,
+        support_b: Vec3,
+        uv_a: Vec2,
+        uv_b: Vec2,
+        oct_a: Vec2,
+        oct_b: Vec2,
+        positive_texel: UVec2,
+        zero_texel: UVec2,
+        step: IVec2,
+        length: u32,
+        outward: Vec3,
+        top_a: Vec3,
+        top_b: Vec3,
+    ) -> Option<Self> {
+        // Barycentric displacement of a source triangle cannot exceed nominal
+        // max snow thickness (plus conservative f32 rounding); never accept
+        // arbitrary top endpoints from a mismatched release/cell.
+        if !top_a.is_finite()
+            || !top_b.is_finite()
+            || (top_a - support_a).length() > MAX_THICKNESS_M + 0.001
+            || (top_b - support_b).length() > MAX_THICKNESS_M + 0.001
+        {
+            return None;
+        }
+        let mut result = Self::new_merged_run(
+            support_a,
+            support_b,
+            uv_a,
+            uv_b,
+            oct_a,
+            oct_b,
+            positive_texel,
+            zero_texel,
+            step,
+            length,
+            outward,
+        )?;
+        result.rows[0][3] = 2.;
+        result.rows[2] = top_a.extend(0.).to_array();
+        result.rows[5] = top_b.extend(0.).to_array();
+        Some(result)
     }
 }
 /// A compact storage buffer for the exact active contour records only. Use a
@@ -463,9 +519,50 @@ pub fn snow_heightfield_rebind(
         return None;
     }
     let mut result = material.clone();
+    if result.extension.core_and_visible.w == 0 {
+        result.extension.road_tint = mask.clone();
+    }
     result.extension.mask = mask;
     result.extension.core_and_visible.z = u32::from(pilot_visible);
     Some(result)
+}
+/// Admit only the real bounded static page pigment, with exactly the chart
+/// sampling convention used for its worker generation (cell-centred, no gutter).
+/// This does not certify frost or render preparation; the owner checks the
+/// actual selected image identity and prepared bindings before publication.
+pub fn exact_road_tint_image(image: &Image) -> bool {
+    let d = &image.texture_descriptor;
+    d.format == TextureFormat::R8Unorm
+        && d.dimension == TextureDimension::D2
+        && d.size.width > 0
+        && d.size.width <= 1024
+        && d.size.height > 0
+        && d.size.height <= 1024
+        && d.size.depth_or_array_layers == 1
+        && d.mip_level_count == 1
+        && d.sample_count == 1
+        && image
+            .data
+            .as_ref()
+            .is_some_and(|bytes| bytes.len() == d.size.width as usize * d.size.height as usize)
+        && matches!(&image.sampler, ImageSampler::Descriptor(s)
+            if s.address_mode_u == ImageAddressMode::ClampToEdge
+                && s.address_mode_v == ImageAddressMode::ClampToEdge
+                && s.min_filter == ImageFilterMode::Linear && s.mag_filter == ImageFilterMode::Linear)
+}
+pub fn snow_heightfield_with_road_tint(
+    material: &SnowHeightfieldMaterial,
+    road: Handle<Image>,
+) -> SnowHeightfieldMaterial {
+    let mut result = material.clone();
+    result.extension.road_tint = road;
+    result.extension.core_and_visible.w = 1;
+    result
+}
+pub fn snow_heightfield_road_tint_binding(
+    material: &SnowHeightfieldMaterial,
+) -> Option<AssetId<Image>> {
+    (material.extension.core_and_visible.w == 1).then(|| material.extension.road_tint.id())
 }
 fn valid_core(core: UVec2) -> bool {
     core.min_element() > 0
@@ -566,6 +663,7 @@ pub fn snow_heightfield_material(
             corners_low: corner_pair(corner_texels[0], corner_texels[1]),
             corners_high: corner_pair(corner_texels[2], corner_texels[3]),
             center_and_depth: planet_center_local.extend(thickness_m),
+            road_tint: mask.clone(),
             mask,
             snow_color,
             snow_normal,
@@ -882,6 +980,19 @@ mod tests {
         assert_eq!(a.extension.origin_body, b.extension.origin_body);
         assert_eq!(a.extension.snow_tint, b.extension.snow_tint);
         assert_eq!(a.extension.snow_color, b.extension.snow_color);
+        assert_eq!(a.extension.road_tint.id(), mask_a.id());
+        assert_eq!(b.extension.road_tint.id(), mask_b.id());
+        assert!(snow_heightfield_road_tint_binding(&a).is_none());
+        let road = images.add(image(core, TextureFormat::R8Unorm));
+        let tinted = snow_heightfield_with_road_tint(&a, road.clone());
+        let rebound = snow_heightfield_rebind(&tinted, mask_b.clone(), core, true).unwrap();
+        assert_eq!(
+            snow_heightfield_road_tint_binding(&rebound),
+            Some(road.id())
+        );
+        let shader = include_str!("../../assets/forest_preview/global_snow_heightfield.wesl");
+        assert!(shader.contains("vec3<f32>(0.17,0.23,0.29)"));
+        assert!(shader.contains("textureSampleLevel(road_tint,road_tint_sampler"));
         assert!(snow_heightfield_rebind(&a, mask_b, UVec2::new(5, 3), true).is_none());
         let mut buffers = Assets::<ShaderBuffer>::default();
         let buffer = buffers.add(snow_contour_wall_buffer_with_capacity(&[], 256).unwrap());

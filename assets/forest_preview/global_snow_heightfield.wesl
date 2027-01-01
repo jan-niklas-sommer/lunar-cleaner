@@ -30,6 +30,8 @@ import bevy_pbr::decal::clustered::apply_decals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var<uniform> body_from_local: mat3x3<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var<uniform> origin_body: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var<uniform> snow_tint: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(116) var road_tint: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(117) var road_tint_sampler: sampler;
 const SHELL_BIAS_M: f32 = 0.003;
 @if(SNOW_CONTOUR_WALL)
 struct ContourWallRecord {
@@ -91,7 +93,7 @@ fn displaced(p:vec3<f32>,uv:vec2<f32>,normal:vec3<f32>)->vec3<f32> {
     return p+normal*depth;
 }
 @if(SNOW_CONTOUR_WALL)
-struct ContourVertex { position:vec3<f32>, normal:vec3<f32>, id:f32, along:f32, }
+struct ContourVertex { position:vec3<f32>, normal:vec3<f32>, id:f32, along:f32, page_uv:vec2<f32>, }
 @if(SNOW_CONTOUR_WALL)
 fn wall_texels_live(record:ContourWallRecord,along:f32)->bool {
     // Record contains exact positive/zero neighboring texels (may be gutters)
@@ -101,7 +103,7 @@ fn wall_texels_live(record:ContourWallRecord,along:f32)->bool {
     // Simple runs preserve all canonical cell adjacency. The local raster
     // along-coordinate picks the positive/zero pair for THIS fragment, not
     // merely the first pair of an entire merged wall. Legacy rows remain exact.
-    if record.support0.w==1.0 {
+    if record.support0.w>=1.0 {
         let length=i32(record.bary_a.z);
         if length<=0 || length>8192 {return false;}
         let step=vec2<i32>(record.bary_a.xy);
@@ -125,7 +127,7 @@ fn wall_texels_live(record:ContourWallRecord,along:f32)->bool {
 fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     let index=u32(slot.x);
     if index>=arrayLength(&contour_walls) {
-        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0);
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0,vec2<f32>(0.0));
     }
     let record=contour_walls[index];
     // Fixed-capacity lease padding is a zero record. Its equal texel pair
@@ -134,9 +136,9 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     // zero barycentric/support/outward vector. Keep the fragment's exact
     // positive/zero texture guard even for these non-rasterizing slots.
     if all(record.edge_texels.xy==record.edge_texels.zw) {
-        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0);
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0,vec2<f32>(0.0));
     }
-    if record.support0.w==1.0 {
+    if record.support0.w>=1.0 {
         let corner=u32(slot.y);
         let at_b=corner==1u || corner==3u;
         let bottom=select(record.support0.xyz,record.support1.xyz,at_b);
@@ -145,10 +147,14 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
         // Straight vertical chord: no per-cell support triangle splitting.
         // Height/lighting use the same authored Earth normals and frost mask,
         // but internal kinks are deliberately only a visual approximation.
-        let point=select(bottom,displaced(bottom,endpoint.xy,support_normal),corner>=2u);
+        var top=displaced(bottom,endpoint.xy,support_normal);
+        if record.support0.w==2.0 {
+            top=select(record.support2.xyz,record.uv_oct2.xyz,at_b);
+        }
+        let point=select(bottom,top,corner>=2u);
         let scatter_normal=normalize(record.outward.xyz*0.35+support_normal*0.65);
         let along=select(endpoint.y,endpoint.x,record.bary_a.x!=0.0);
-        return ContourVertex(point,scatter_normal,slot.x,along);
+        return ContourVertex(point,scatter_normal,slot.x,along,endpoint.xy);
     }
     let p0=record.support0.xyz;let p1=record.support1.xyz;let p2=record.support2.xyz;
     // DO NOT evaluate a new height at the boundary point: the actual top is
@@ -183,7 +189,8 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     let support_normal=normalize(decode_normal(record.uv_oct0.zw)*weights.x
         +decode_normal(record.uv_oct1.zw)*weights.y+decode_normal(record.uv_oct2.zw)*weights.z);
     let scatter_normal=normalize(n*0.35+support_normal*0.65);
-    return ContourVertex(point,scatter_normal,slot.x,0.0);
+    let page_uv=record.uv_oct0.xy*weights.x+record.uv_oct1.xy*weights.y+record.uv_oct2.xy*weights.z;
+    return ContourVertex(point,scatter_normal,slot.x,0.0,page_uv);
 }
 @vertex
 fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
@@ -211,6 +218,9 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     @if(VERTEX_TANGENTS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
     out.world_tangent=mesh_functions::mesh_tangent_local_to_world(model,raw.tangent,v.instance_index);
     out.uv=raw.uv;
+    @if(SNOW_CONTOUR_WALL)
+    out.uv_b=wall.page_uv;
+    @if(!SNOW_CONTOUR_WALL)
     out.uv_b=raw.uv_b;
     @if(SNOW_CONTOUR_WALL)
     out.color=vec4<f32>(wall.id,wall.along,1.0,1.0);
@@ -293,7 +303,21 @@ fn fragment(in:pass_io::VertexOutput,@builtin(front_facing) is_front:bool)->pass
     var input=pbr_input_from_standard_material(in,is_front);
     require_visible_frost(in.color);
     // COLOR contains chart coordinates and must not tint the PBR material.
-    input.material.base_color=snow_tint;
+    var base_tint=snow_tint;
+    if core_and_visible.w==1u {
+        @if(SNOW_CONTOUR_WALL)
+        let road_uv=in.uv_b;
+        @if(!SNOW_CONTOUR_WALL)
+        let road_uv=in.color.xy/in.color.z;
+        // Static road packing authored by the same layout classifier as CPU
+        // snow. The scalar is pigment ONLY; exact frost coverage above is
+        // unchanged in every pass. Explicit LOD zero uses bounded no-mip page.
+        let packed=textureSampleLevel(road_tint,road_tint_sampler,clamp(road_uv,vec2<f32>(0.0),vec2<f32>(1.0)),0.0).r;
+        let shade=0.5+0.5*sin(p.x*0.43+sin(p.z*0.73)+p.y*0.31);
+        let procedural=vec3<f32>(0.83+0.12*shade,0.90+0.08*shade,0.96+0.03*shade);
+        base_tint=vec4<f32>(snow_tint.rgb*procedural*(vec3<f32>(1.0)-packed*vec3<f32>(0.17,0.23,0.29)),1.0);
+    }
+    input.material.base_color=base_tint;
     let strength=1.0-smoothstep(0.035,0.16,span);
     if strength>0.0 {
         let n=normalize(body_from_world*input.N);
@@ -307,7 +331,7 @@ fn fragment(in:pass_io::VertexOutput,@builtin(front_facing) is_front:bool)->pass
         let albedo=a.albedo*w.x+b.albedo*w.y+c.albedo*w.z;
         let orm=a.orm*w.x+b.orm*w.y+c.orm*w.z;
         let tint=clamp(vec3<f32>(0.58)+0.52*albedo,vec3<f32>(0.65),vec3<f32>(1.06));
-        input.material.base_color=vec4<f32>(snow_tint.rgb*mix(vec3<f32>(1.0),tint,0.68*strength),1.0);
+        input.material.base_color=vec4<f32>(base_tint.rgb*mix(vec3<f32>(1.0),tint,0.68*strength),1.0);
         input.material.perceptual_roughness=mix(input.material.perceptual_roughness,clamp(orm.g,0.35,1.0),0.62*strength);
         input.diffuse_occlusion*=vec3<f32>(mix(1.0,clamp(orm.r,0.45,1.0),0.60*strength));
         let slope=vec3<f32>(0.0,a.slope.y,-sign_n.x*a.slope.x)*w.x+vec3<f32>(b.slope.x,0.0,-sign_n.y*b.slope.y)*w.y+vec3<f32>(sign_n.z*c.slope.x,c.slope.y,0.0)*w.z;
