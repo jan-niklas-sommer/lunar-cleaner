@@ -183,7 +183,24 @@ def matched_visual(directory:Path)->dict:
         frozen_white=(np.max(f,axis=2)-np.min(f,axis=2)<25)&(f.mean(axis=2)>100)&support
         mixed_white=(np.max(m,axis=2)-np.min(m,axis=2)<25)&(m.mean(axis=2)>100)&support
         need(frozen_white.sum()>1000 and mixed_white.sum()>300,'no meaningful visible positive shell')
-        results.append({'pose':pose,'support_pixels':int(support.sum()),'reference_repeat_diff_gt3':int(((baseline>3)&support).sum()),'all_zero_excess_difference_pixels':int(zero_bad.sum()),'all_zero_max_difference':int(zero[support].max()),'mixed_interior_sky_slits':int(slits.sum()),'frozen_interior_sky_slits':int(frozen_slits.sum()),'deep_green_core_pixels':int(core.sum()),'deep_core_extra_dark_pixels':int(extra_dark.sum()),'deep_core_extra_dark_p99':float(np.percentile(extra[core],99)),'frozen_white_pixels':int(frozen_white.sum()),'mixed_white_pixels':int(mixed_white.sum()),'capture_sha256':{n:loaded[n][1] for n in names}})
+        walls={}
+        wall_names=['mixed-wall-shadow','mixed-wall-no-shadow','zero-wall-shadow','frozen-wall-shadow']
+        present=[(directory/f'matched-{pose}-{n}.png').is_file() for n in wall_names]
+        if any(present):
+            need(all(present),'incomplete real wall comparison captures')
+            wall_data={n:load(pose,n) for n in wall_names};need(all(v[0].shape==e.shape for v in wall_data.values()),'unmatched wall image dimensions')
+            w,wn,wz,wf=[wall_data[n][0] for n in wall_names]
+            wall_extra=(wn.astype('float32')-w).mean(axis=2)-(mn.astype('float32')-m).mean(axis=2)
+            # Exact same top and canonical bytes; no-shadow difference is a
+            # direct optical wall witness rather than merely changed shadows.
+            visible_change=(diff(wn,mn)>np.maximum(3,baseline+2))&support
+            zero_extra=(diff(wz,z)>np.maximum(3,baseline+2))&support
+            frozen_extra=(diff(wf,f)>np.maximum(3,baseline+2))&support
+            walls={'visible_wall_changed_pixels_no_shadow':int(visible_change.sum()),'zero_wall_excess_difference_pixels':int(zero_extra.sum()),'frozen_wall_excess_difference_pixels':int(frozen_extra.sum()),'wall_mixed_interior_sky_slits':int((sky(w)&support).sum()),'deep_core_added_shadow_pixels':int(((wall_extra>8)&core).sum()),'wall_capture_sha256':{n:wall_data[n][1] for n in wall_names}}
+        elif pose==1 and results[0].get('wall_diagnostic'):
+            raise ValueError('wall captures missing second matched pose')
+        results.append({'pose':pose,'support_pixels':int(support.sum()),'reference_repeat_diff_gt3':int(((baseline>3)&support).sum()),'all_zero_excess_difference_pixels':int(zero_bad.sum()),'all_zero_max_difference':int(zero[support].max()),'mixed_interior_sky_slits':int(slits.sum()),'frozen_interior_sky_slits':int(frozen_slits.sum()),'deep_green_core_pixels':int(core.sum()),'deep_core_extra_dark_pixels':int(extra_dark.sum()),'deep_core_extra_dark_p99':float(np.percentile(extra[core],99)),'frozen_white_pixels':int(frozen_white.sum()),'mixed_white_pixels':int(mixed_white.sum()),'capture_sha256':{n:loaded[n][1] for n in names},'wall_diagnostic':walls})
+    need(bool(results[0]['wall_diagnostic'])==bool(results[1]['wall_diagnostic']),'mismatched wall pose evidence')
     return {'matched_diagnostic':results,'release_acceptance':False,'note':'Uniform zero controls are synthetic shader inputs; mixed footprint is actual canonical fixture. All-zero excess difference and true interior sky slits should be near zero. Mixed extra shadow is diagnostic, not geometrically conclusive: remaining adjacent shell can cast real shadows. Inspect masks and edge silhouette before approval.'}
 
 def main()->int:
