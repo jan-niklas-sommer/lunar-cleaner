@@ -574,6 +574,7 @@ fn hud_actual_mask(world:&mut World,hud:&mut HudContinuity,window:Entity)->u8{
 #[derive(Default)]
 struct LiveHeightfieldProof {
     start_body:Option<DVec3>, candidate:Option<ChunkId>, target:Option<DVec3>,
+    rejected:std::collections::BTreeSet<ChunkId>,last_seek_probe:Option<(Instant,DVec3,f64)>,seek_moved:f64,last_seek_body:Option<DVec3>,
     before:Option<(forest_snow_heightfield_pilot::PilotQaSnapshot,u64)>,
     after:Option<forest_snow_heightfield_pilot::PilotQaSnapshot>,
 }
@@ -586,21 +587,24 @@ fn live_mesh_digest(world:&World,snapshot:forest_snow_heightfield_pilot::PilotQa
     for index in mesh.indices()?.iter(){index.hash(&mut hash);}
     Some(hash.finish())
 }
-fn live_candidate(world:&World,foot:ChunkId,dir:DVec3)->Option<(ChunkId,DVec3)>{
+fn live_candidate(world:&World,foot:ChunkId,dir:DVec3,start:DVec3,rejected:&std::collections::BTreeSet<ChunkId>)->Option<(ChunkId,DVec3)>{
     let stream=world.get_resource::<GlobalStreamRender>()?;let grid=stream.state().grid();
     let view=world.get_resource::<WorldView>()?;let radius=view.terrain.radius_m();
     let mut candidates=std::collections::BTreeSet::from([foot]);
     for _ in 0..2{let old=candidates.clone();for id in old{if let Some(neighbors)=grid.neighbors(id){candidates.extend(neighbors);}}}
-    let face=grid.cell_coords(foot)?.0;
+    let face=grid.cell_coords(foot)?.0;let start=start.try_normalize()?;let outbound=start.distance(dir)*radius;
     candidates.into_iter().filter_map(|id|{
-        if grid.cell_coords(id)?.0!=face||!forest_snow_heightfield_pilot::qa_route_candidate(world,id){return None;}
+        if rejected.contains(&id)||grid.cell_coords(id)?.0!=face||!forest_snow_heightfield_pilot::qa_route_candidate(world,id){return None;}
         let d=grid.center(id)?;let angle=dir.dot(d).clamp(-1.,1.).acos();let distance=angle*radius;
-        if !distance.is_finite()||distance>110.{return None;}
+        if !distance.is_finite()||distance>110.||start.distance(d)*radius<outbound-5.{return None;}
         let tangent=(d-dir*d.dot(dir)).try_normalize().unwrap_or(DVec3::ZERO);
         let steps=((distance/2.).ceil() as usize).max(1);
         for i in 0..=steps{
             let a=angle*i as f64/steps as f64;
-            let sample=view.terrain.sample((dir*a.cos()+tangent*a.sin()).normalize())?;
+            let ray=(dir*a.cos()+tangent*a.sin()).normalize();
+            // Do not retrace the route toward the actual Homebase spawn.
+            if start.distance(ray)*radius<outbound-7.||view.support.walkable_ground(&view.terrain,ray).is_none(){return None;}
+            let sample=view.terrain.sample(ray)?;
             if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians(){return None;}
         }
         Some((id,d,distance))
@@ -1055,18 +1059,31 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             // availability. Production support/collision remains the owner.
             let b=p.burst.as_mut().unwrap();
             while b.route.get(b.at).is_some_and(|target|target.normalize().distance(dir)*body.length()<0.65){b.at+=1;}
-            let access_clear=b.at>=b.route.len().min(4);
+            let access_clear=!b.route.is_empty()&&b.at>=b.route.len();
             let access_target=b.route.get(b.at).copied();
             let live=p.live_heightfield.as_mut().unwrap();
-            live.start_body.get_or_insert(body);
+            let start=*live.start_body.get_or_insert(body);
+            if let Some(last)=live.last_seek_body.replace(body){let step=body.distance(last);if !step.is_finite()||step>2.{return Err("nonordinary live route body step".into());}live.seek_moved+=step;}
             if access_clear&&live.candidate.is_none(){
-                if let Some((id,d))=live_candidate(world,foot,dir){
-                    live.candidate=Some(id);live.target=Some(d);
+                if let Some((id,d))=live_candidate(world,foot,dir,start,&live.rejected){
+                    live.candidate=Some(id);live.target=Some(d);live.last_seek_probe=None;
                     println!("HEIGHTFIELD_LIVE_PROOF route_candidate={id:?} current_foot={foot:?} target_dir={d:?} actual_body={body:?}");
                 }
             }
             let target=live.target.or(access_target);
             let at_center=live.candidate==Some(foot)&&live.target.is_some_and(|d|d.distance(dir)*body.length()<3.0);
+            let remaining=target.map_or(f64::INFINITY,|t|t.normalize().distance(dir)*body.length());
+            if live.last_seek_probe.is_none_or(|(at,_,_)|at.elapsed()>=Duration::from_secs(3)){
+                let progress=live.last_seek_probe.map_or(0.,|(_,old,_)|body.distance(old));
+                let approach=live.last_seek_probe.map_or(0.,|(_,_,previous)|previous-remaining);
+                println!("HEIGHTFIELD_LIVE_PROOF seek body={body:?} foot={foot:?} route_at={}/{} candidate={:?} remaining_m={remaining} step_last_3s_m={progress} approach_last_3s_m={approach} seek_walk_m={} at_center={at_center}",b.at,b.route.len(),live.candidate,live.seek_moved);
+                if !at_center&&live.candidate.is_some()&&remaining>3.&&live.last_seek_probe.is_some()&&progress<0.10&&approach<0.10 {
+                    let blocked=live.candidate.take().unwrap();live.rejected.insert(blocked);live.target=None;live.last_seek_probe=None;
+                    println!("HEIGHTFIELD_LIVE_PROOF candidate_blocked={blocked:?} real_collision_or_no_motion=true");
+                    return Ok(());
+                }
+                live.last_seek_probe=Some((Instant::now(),body,remaining));
+            }
             if !at_center {
                 if let Some(target)=target&&let Some(to)=(target-dir*target.dot(dir)).try_normalize(){
                     let off=heading.cross(to).dot(-dir).atan2(heading.dot(to));
@@ -1122,7 +1139,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             if let Some(live)=p.live_heightfield.as_mut(){
                 let Some(snapshot)=forest_snow_heightfield_pilot::qa_snapshot(world).filter(|q|q.chunk==foot&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
                 let Some(digest)=live_mesh_digest(world,snapshot)else{return Err("actual active heightfield top mesh attributes unavailable".into());};
-                let walked=live.start_body.map_or(0.,|start|body.distance(start));
+                let walked=live.seek_moved;
                 if walked<0.5 {return Err("live pilot route lacked genuine body movement".into());}
                 live.before=Some((snapshot,digest));
                 println!("HEIGHTFIELD_LIVE_PROOF before={snapshot:?} mesh_digest={digest:016x} actual_walk_m={walked} target={candidate:?}");
@@ -1446,7 +1463,7 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     if let Some(live)=p.live_heightfield.as_ref(){
         let live_ok=live.before.is_some()&&live.after.is_some()&&p.impacts.len()>=2&&p.blank==0;
         ok&=live_ok;
-        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={live_ok} before={:?} after={:?} receipts={} blank_frames={} pixels_review_required=true",live.before,live.after,p.impacts.len(),p.blank);
+        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={live_ok} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} pixels_review_required=true",live.before,live.after,p.impacts.len(),p.blank,live.seek_moved);
     }
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
         let visual_ok=v.passed();ok&=visual_ok;
