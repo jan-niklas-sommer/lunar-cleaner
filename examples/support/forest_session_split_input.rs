@@ -19,7 +19,7 @@ struct PendingMembership{world:replica::WorldIdentity,binding:Option<SessionBind
 /// No optimistic debit, purchase authority, or independent wallet.
 #[derive(Clone,Debug,PartialEq)]
 pub(super) struct SplitPartnerShopRead{
-    pub tool_name:String,pub price_euros:f64,pub owned:bool,pub can_purchase:bool,pub confirm_purchase:bool,
+    pub tool_id:String,pub tool_name:String,pub price_euros:f64,pub owned:bool,pub can_purchase:bool,pub confirm_purchase:bool,
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct ShopQuote{binding:SessionBinding,index:usize,generation:u64,price_bits:u64}
@@ -170,9 +170,15 @@ fn shop_action(input:&mut NativeSplitInput,play:&NativeSessionPlay,binding:Sessi
         input.close_shop();input.partner_gate.disarm();
         return Some(RuntimeInput{controls_enabled:false,shop_open:true,shop_allowed:true,shop:Some(command),..default()});
     }
-    input.partner_shop_read=Some(SplitPartnerShopRead{tool_name:tool.name.clone(),price_euros:offer.price,owned,can_purchase,
+    input.partner_shop_read=Some(SplitPartnerShopRead{tool_id:tool.id.clone(),tool_name:tool.name.clone(),price_euros:offer.price,owned,can_purchase,
         confirm_purchase:input.partner_quote==Some(quote)});
     None
+}
+/// The same actual local binding snapshot for input and read-only P2 hints.
+/// P2 has its own explicit device assignment, independent of P1's selected
+/// input method. Both paths use the identical default when no owner exists.
+pub(super) fn split_controls_read(world:&World)->ControlSettings{
+    world.get_resource::<ControlSettings>().cloned().unwrap_or_default()
 }
 /// Sample once after the central primary input/map sample. The selected
 /// partner ID cannot be stolen by primary activity or silently reassigned.
@@ -194,7 +200,7 @@ pub(super) fn sample(world:&mut World){
             else{world.insert_resource(read);}
         }else{world.remove_resource::<ForestLocalSplitRead>();}
         let Some(assignment)=input.assignment else{return;};
-        let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
+        let settings=split_controls_read(world);
         let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
         let now_connected=world.get::<Gamepad>(assignment.partner).is_some();
         if !now_connected&&input.partner_connected{

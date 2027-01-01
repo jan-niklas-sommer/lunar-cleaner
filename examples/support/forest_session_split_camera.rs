@@ -9,6 +9,8 @@ use bevy::{
 };
 use global_player_avatar::{GlobalPlayerAvatar,HOST_BODY_ASSET,GUEST_BODY_ASSET};
 use cozy_hud::brand;
+use control_settings::{BindingDevice,ControlAction as A,ControlSettings};
+use crate::locale::Language;
 use std::collections::{BTreeMap,BTreeSet};
 
 const HOST_BODY_LAYER:usize=51;    // visible only to P2
@@ -26,6 +28,9 @@ pub(super) struct SplitPartnerView<'a>{
     pub source:u64,
     pub pose:transport::BodyPose,
     pub host_pose:Option<transport::BodyPose>,
+    /// Stable actual catalogue ID, for presentation-only localization. An
+    /// unknown/missing translation must not change the body/equipment proof.
+    pub tool_id:&'a str,
     pub tool_name:&'a str,
     pub shared_balance:f64,
     pub shared_area_m2:f64,
@@ -216,6 +221,66 @@ fn camera_transform(frame:LocalFrame,body:transport::BodyPose)->Result<Transform
     if !pos.is_finite()||!f.is_finite()||!u.is_finite(){return Err("local split rebase is invalid".into());}
     Ok(Transform::from_translation(pos).looking_to(f,u))
 }
+fn pad_hint(settings:&ControlSettings,lang:Language,action:A)->String{
+    if lang==Language::En{settings.label_en(action,BindingDevice::Gamepad)}
+    else{settings.label(action,BindingDevice::Gamepad)}
+}
+/// The shop accepts MenuUp/MenuDown and the ordinary previous/next tool
+/// bindings. Prefer the latter only if their single physical button really
+/// cycles in this context. MenuActivate/Back and opposite MenuUp/Down
+/// override foot bindings; membership/pause/shop toggles also take priority
+/// unless the desired menu direction owns that same button. No second input
+/// reader is involved: these are only labels of existing semantic actions.
+fn shop_cycle_action(settings:&ControlSettings,previous:bool)->A{
+    let (foot,menu,opposite)=if previous{(A::PreviousTool,A::MenuUp,A::MenuDown)}
+        else{(A::NextTool,A::MenuDown,A::MenuUp)};
+    if let Some(button)=settings.pad_button(foot){
+        let matches=|action|settings.pad_button(action)==Some(button);
+        if !matches(A::MenuActivate)&&!matches(A::MenuBack)&&!matches(opposite)
+            &&(matches(menu)||![A::SplitJoinLeave,A::Pause,A::OpenShop].into_iter().any(matches)){
+            return foot;
+        }
+    }
+    menu
+}
+fn shop_hints(settings:&ControlSettings,lang:Language)->String{
+    let previous=pad_hint(settings,lang,shop_cycle_action(settings,true));
+    let next=pad_hint(settings,lang,shop_cycle_action(settings,false));
+    let activate=pad_hint(settings,lang,A::MenuActivate);
+    let back=pad_hint(settings,lang,A::MenuBack);
+    format!("{previous}: {} · {next}: {} · {activate}: {} · {back}: {}",
+        lang.text("zurück","prev"),lang.text("weiter","next"),
+        lang.text("wählen/bestätigen","select/confirm"),lang.text("schließen","close"))
+}
+fn foot_hints(settings:&ControlSettings,lang:Language,paused:bool,ready:bool)->String{
+    let pause=pad_hint(settings,lang,A::Pause);
+    let leave=pad_hint(settings,lang,A::SplitJoinLeave);
+    // This viewport exists only for an already bound partner. The same
+    // membership action leaves here; joining uses the existing owner path.
+    let mut hints=format!("{pause}: {} · {leave}: {}",
+        if paused{lang.text("Fortsetzen","Resume")}else{lang.text("Pause","Pause")},
+        lang.text("verlassen","leave"));
+    // The existing split dispatcher only opens the personal shop from a
+    // current, unpaused actor. Do not promise that edge while it is blocked.
+    if ready&&!paused&&!settings.blocked(){
+        let shop=pad_hint(settings,lang,A::OpenShop);
+        hints.push_str(&format!(" · {shop}: {}",lang.text("Werkzeuge","tools")));
+    }
+    hints
+}
+fn partner_quote_label(row:&native_split_input::SplitPartnerShopRead,settings:&ControlSettings,lang:Language,can_act:bool)->String{
+    if !row.price_euros.is_finite()||row.price_euros<0.{
+        return lang.text("Kein gültiges Angebot","No valid offer").into();
+    }
+    let activate=pad_hint(settings,lang,A::MenuActivate);
+    let status=if !can_act{lang.text("Eingabe gesperrt","Controls locked").into()}
+        else if row.owned{format!("{} · {activate}: {}",lang.text("Im Besitz","Owned"),lang.text("ausrüsten","equip"))}
+        else if !row.can_purchase{lang.text("Kauf nicht bereit","Purchase unavailable").into()}
+        else if row.confirm_purchase{format!("{activate} {}: {}",lang.text("erneut","again"),lang.text("Kauf bestätigen","confirm purchase"))}
+        else{format!("{activate}: {}",lang.text("Kauf vorbereiten","prepare purchase"))};
+    let name=lang.equipment_name(&row.tool_id,&row.tool_name);
+    format!("{name} · {} € · {status}",lang.plain_decimal(row.price_euros,2))
+}
 struct SplitHud{root:Entity,label:Entity,metrics:Entity,status:Entity,reticle:Entity}
 impl SplitHud{
     fn spawn(world:&mut World,camera:Entity)->Result<Self,String>{
@@ -266,9 +331,10 @@ impl SplitHud{
     fn update(&self,world:&mut World,view:&SplitPartnerView<'_>)->Result<(),String>{
         if world.get_entity(self.root).is_err(){return Err("local partner HUD no longer exists".into());}
         let lang=native_language::selected(world);
+        let settings=native_split_input::split_controls_read(world);
         let input=world.get_resource::<native_split_input::NativeSplitInput>();
         let shop_open=input.is_some_and(|input|input.partner_shop_open());
-        let title=format!("{} · {}",lang.text("Spieler 2","Player 2"),view.tool_name);
+        let title=format!("{} · {}",lang.text("Spieler 2","Player 2"),lang.equipment_name(view.tool_id,view.tool_name));
         let activity=if view.paused{lang.text("Pausiert","Paused")}else if view.controls_ready{lang.text("Bereit","Ready")}
             else{lang.text("Eingabe gesperrt","Controls locked")};
         let metrics=format!("{} {}\n{} {} m²",
@@ -276,20 +342,15 @@ impl SplitHud{
             lang.text("Aufgetaut","Thawed"),lang.plain_decimal(view.shared_area_m2,2));
         let near=lang.text("Lokaler Koop · zu Fuß","Local co-op · on foot");
         let text=if shop_open{
+            let can_act=view.controls_ready&&!view.paused&&!settings.blocked();
             let quote=input.and_then(|i|i.partner_shop_read()).map_or_else(
                 ||lang.text("Werkzeugangebot wird bestätigt …","Awaiting confirmed tool offer …").to_owned(),
-                |row|{
-                    let status=if row.owned{lang.text("Im Besitz · A: ausrüsten","Owned · A: equip")}
-                        else if !row.can_purchase{lang.text("Kauf nicht bereit","Purchase unavailable")}
-                        else if row.confirm_purchase{lang.text("A erneut: Kauf bestätigen","A again: confirm purchase")}
-                        else{lang.text("A: Kauf vorbereiten","A: prepare purchase")};
-                    if row.price_euros.is_finite()&&row.price_euros>=0.{
-                        format!("{} · {:.2} € · {}",row.tool_name,row.price_euros,status)
-                    }else{lang.text("Kein gültiges Angebot","No valid offer").to_owned()}
-                });
-            format!("{}\n{}\n{}",quote,lang.text("LB/RB: Werkzeug · A: wählen/bestätigen · B: schließen","LB/RB: tool · A: select/confirm · B: close"),near)
+                |row|partner_quote_label(row,&settings,lang,can_act));
+            let hints=if can_act{shop_hints(&settings,lang)}
+                else{lang.text("Eingabe gesperrt","Controls locked").into()};
+            format!("{}\n{}\n{}",quote,hints,near)
         }else{
-            format!("{} · {}\n{}",activity,lang.text("Start: Pause · Select: beitreten/verlassen · DPad rechts: Werkzeuge","Start: pause · Select: join/leave · DPad right: tools"),near)
+            format!("{} · {}\n{}",activity,foot_hints(&settings,lang,view.paused,view.controls_ready),near)
         };
         for (entity,next) in [(self.label,title),(self.metrics,metrics),(self.status,text)]{
             let mut label=world.get_mut::<Text>(entity).ok_or("local partner HUD text unavailable")?;
@@ -779,7 +840,7 @@ mod tests{
             camera_forward:heading.to_array(),camera_up:DVec3::Y.to_array(),camera_right:heading.cross(DVec3::Y).to_array(),grounded:true,crouched:false};
         // Fixture uses the waiting HUD without any spawned GLB assets. It
         // exercises the actual reconcile, not paired gameplay acceptance.
-        let view=||SplitPartnerView{identity,binding,source:1,pose:body,host_pose:None,tool_name:"Atem",
+        let view=||SplitPartnerView{identity,binding,source:1,pose:body,host_pose:None,tool_id:"atem",tool_name:"Atem",
             shared_balance:0.,shared_area_m2:0.,paused:false,controls_ready:false};
         state.reconcile(&mut world,view()).unwrap();
         world.clear_trackers();
@@ -837,6 +898,134 @@ mod tests{
         assert!(changed::<SceneContactTag>(&world,mesh));
         assert_eq!(world.get::<SceneContactTag>(mesh),Some(&SceneContactTag::Ignore));
         assert!(!changed::<SceneContactTag>(&world,late));
+    }
+
+    fn rebind(settings:&mut ControlSettings,action:A,button:GamepadButton){
+        use control_settings::{ControlCommand,CaptureOutcome};
+        let keys=ButtonInput::<KeyCode>::default();
+        let mouse=ButtonInput::<MouseButton>::default();
+        let mut pad=Gamepad::default();
+        settings.apply(ControlCommand::BeginCapture{action,device:BindingDevice::Gamepad}).unwrap();
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        pad.digital_mut().press(button);
+        assert_eq!(settings.observe_capture(&keys,&mouse,Some(&pad),true),CaptureOutcome::Applied);
+        pad.digital_mut().release(button);
+        pad.digital_mut().clear();
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        assert!(!settings.blocked());
+        assert_eq!(settings.pad_button(action),Some(button));
+    }
+    // Real mapped sampler under isolated neutral-gated ECS input, not a
+    // synthetic UI label-to-action table and not a native hardware proof.
+    fn physical_frame(settings:&ControlSettings,action:A,shop:bool)->global_pad_input::NativePadFrame{
+        let mut world=World::new();
+        let entity=world.spawn_empty().id();
+        let mut pad=Gamepad::default();
+        let mut gate=global_pad_input::NativePadInput::default();
+        assert!(gate.sample_split_mapped(Some((entity,&pad)),true,true,false,shop,0.016,settings).is_none());
+        pad.digital_mut().press(settings.pad_button(action).unwrap());
+        gate.sample_split_mapped(Some((entity,&pad)),true,true,false,shop,0.016,settings).unwrap()
+    }
+    #[test]
+    fn partner_hints_follow_rebound_semantic_edges_and_shadowed_shop_keys(){
+        use GamepadButton as B;
+        let mut world=World::new();
+        let defaults=native_split_input::split_controls_read(&world);
+        assert_eq!(pad_hint(&defaults,Language::En,A::OpenJournal),"Unbound");
+        assert_eq!(pad_hint(&defaults,Language::De,A::OpenJournal),"Nicht belegt");
+        assert_eq!(shop_cycle_action(&defaults,true),A::PreviousTool);
+        assert_eq!(shop_cycle_action(&defaults,false),A::NextTool);
+        let mut settings=defaults.clone();
+        rebind(&mut settings,A::PreviousTool,B::DPadDown); // MenuDown shadows previous tool in shop
+        rebind(&mut settings,A::MenuUp,B::DPadLeft);
+        rebind(&mut settings,A::NextTool,B::Mode);
+        rebind(&mut settings,A::MenuActivate,B::C);
+        rebind(&mut settings,A::MenuBack,B::Z);
+        rebind(&mut settings,A::SplitJoinLeave,B::C); // allowed menu/foot overlap
+        rebind(&mut settings,A::Pause,B::DPadLeft);
+        rebind(&mut settings,A::OpenShop,B::North);
+        // P2 must still display the assigned gamepad when P1 selects
+        // keyboard/mouse. A replaced same-revision settings resource is read
+        // again; no revision-only label cache can hide this change.
+        settings.apply(control_settings::ControlCommand::SetInputMethod(control_settings::InputMethod::KeyboardMouse)).unwrap();
+        let reloaded=ControlSettings::from_toml(&settings.to_toml().unwrap()).unwrap();
+        assert_eq!(reloaded.revision(),defaults.revision());
+        world.insert_resource(reloaded);
+        let actual=native_split_input::split_controls_read(&world);
+        assert_eq!(shop_cycle_action(&actual,true),A::MenuUp);
+        assert_eq!(shop_cycle_action(&actual,false),A::NextTool);
+        let menu=shop_hints(&actual,Language::En);
+        assert!(menu.contains("D-pad left: prev")&&menu.contains("Mode: next"));
+        assert!(menu.contains("C: select/confirm")&&menu.contains("Z: close"));
+        assert_ne!(menu,shop_hints(&defaults,Language::En));
+        assert!(physical_frame(&actual,shop_cycle_action(&actual,true),true).previous_tool);
+        assert!(physical_frame(&actual,shop_cycle_action(&actual,false),true).next_tool);
+        assert!(physical_frame(&actual,A::MenuActivate,true).menu_activate);
+        assert!(physical_frame(&actual,A::MenuBack,true).menu_back);
+        assert!(physical_frame(&actual,A::Pause,false).pause);
+        assert!(physical_frame(&actual,A::SplitJoinLeave,false).split_join_leave);
+        assert!(physical_frame(&actual,A::OpenShop,false).open_shop);
+        // The rejected display alternative is indeed the opposite action.
+        let shadowed=physical_frame(&actual,A::PreviousTool,true);
+        assert!(shadowed.next_tool&&!shadowed.previous_tool);
+        let foot=foot_hints(&actual,Language::En,false,true);
+        assert!(foot.contains("D-pad left: Pause")&&foot.contains("C: leave")&&foot.contains("Y / Triangle: tools"));
+        assert!(!foot_hints(&actual,Language::En,true,true).contains(": tools"));
+        assert!(foot_hints(&actual,Language::En,true,true).contains(": Resume"));
+        assert!(!foot_hints(&actual,Language::En,false,false).contains(": tools"));
+    }
+
+    #[test]
+    fn partner_equipment_id_and_offer_are_localized_without_changing_canonical_values(){
+        let mut world=World::new();
+        world.insert_resource(cozy_menu::ForestBookLanguage(Language::De));
+        let root=world.spawn_empty().id();
+        let label=world.spawn((ChildOf(root),Text::new(""))).id();
+        let metrics=world.spawn((ChildOf(root),Text::new(""))).id();
+        let status=world.spawn((ChildOf(root),Text::new(""))).id();
+        let reticle=world.spawn((ChildOf(root),Visibility::Hidden)).id();
+        let hud=SplitHud{root,label,metrics,status,reticle};
+        let identity=replica::WorldIdentity{epoch:1,profile:2};
+        let binding=transport::SessionBinding::new(identity,3,4).unwrap();
+        let foot=DVec3::Y*2000.; let heading=-DVec3::Z;
+        let body=transport::BodyPose{foot_body:foot.to_array(),heading:heading.to_array(),camera_origin:(foot+DVec3::Y*1.68).to_array(),
+            camera_forward:heading.to_array(),camera_up:DVec3::Y.to_array(),camera_right:heading.cross(DVec3::Y).to_array(),grounded:true,crouched:false};
+        let mut view=SplitPartnerView{identity,binding,source:1,pose:body,host_pose:None,tool_id:"atem",tool_name:"Atem",
+            shared_balance:12.5,shared_area_m2:3.25,paused:false,controls_ready:true};
+        hud.update(&mut world,&view).unwrap();
+        assert_eq!(world.get::<Text>(label).unwrap().0,"Spieler 2 · Atem");
+        world.resource_mut::<cozy_menu::ForestBookLanguage>().0=Language::En;
+        hud.update(&mut world,&view).unwrap();
+        assert_eq!(world.get::<Text>(label).unwrap().0,"Player 2 · Breath");
+        assert_eq!(view.tool_name,"Atem");
+        for id in ["future-tool-id",""]{
+            view.tool_id=id;
+            hud.update(&mut world,&view).unwrap();
+            assert_eq!(world.get::<Text>(label).unwrap().0,"Player 2 · Atem");
+        }
+
+        let mut settings=ControlSettings::default();
+        rebind(&mut settings,A::MenuActivate,GamepadButton::C);
+        let mut row=native_split_input::SplitPartnerShopRead{tool_id:"atem".into(),tool_name:"Atem".into(),price_euros:12.5,
+            owned:true,can_purchase:false,confirm_purchase:false};
+        assert_eq!(partner_quote_label(&row,&settings,Language::De,true),"Atem · 12,50 € · Im Besitz · C: ausrüsten");
+        assert_eq!(partner_quote_label(&row,&settings,Language::En,true),"Breath · 12.50 € · Owned · C: equip");
+        row.owned=false;
+        assert!(partner_quote_label(&row,&settings,Language::En,true).ends_with("Purchase unavailable"));
+        row.can_purchase=true;
+        assert!(partner_quote_label(&row,&settings,Language::En,true).ends_with("C: prepare purchase"));
+        row.confirm_purchase=true;
+        assert!(partner_quote_label(&row,&settings,Language::En,true).ends_with("C again: confirm purchase"));
+        assert!(partner_quote_label(&row,&settings,Language::En,false).ends_with("Controls locked"));
+        row.tool_id="unknown".into();
+        assert!(partner_quote_label(&row,&settings,Language::En,true).starts_with("Atem · 12.50"));
+        row.tool_id.clear();
+        assert!(partner_quote_label(&row,&settings,Language::En,true).starts_with("Atem · 12.50"));
+        assert_eq!(row.price_euros,12.5);
+        assert_eq!(row.tool_name,"Atem");
+        row.price_euros=f64::NAN;
+        assert_eq!(partner_quote_label(&row,&settings,Language::En,true),"No valid offer");
     }
 
     #[test]

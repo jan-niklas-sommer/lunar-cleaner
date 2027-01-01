@@ -187,15 +187,15 @@ pub(super) fn sync_camera(world:&mut World){
         let p=world.get_resource::<NativeSessionPlay>()?;
         let pose=p.controls.local_partner_observer_pose(&p.bridge)?;
         let eq=p.bridge.local_partner_equipment_snapshot()?;
-        let tool=p.bridge.economy()?.tools().get(usize::from(eq.equipped.index))?.name.clone();
+        let tool=p.bridge.economy()?.tools().get(usize::from(eq.equipped.index))?;
         let hud=p.controls.hud(&p.bridge).ok()?;
         let actor=world.get_resource::<native_split_input::NativeSplitInput>()?;
         let ready=partner_scene_ready(world,p)&&p.bridge.local_partner_controls_ready()&&actor.partner_connected();
         Some((p.bridge.extended_world_identity()?,p.bridge.local_partner_binding()?,p.bridge.source_sequence()?,
-            pose,hud.confirmed_local_pose,tool,hud.confirmed_balance?,hud.confirmed_area_m2?,actor.partner_paused(),ready))
+            pose,hud.confirmed_local_pose,tool.id.clone(),tool.name.clone(),hud.confirmed_balance?,hud.confirmed_area_m2?,actor.partner_paused(),ready))
     })();
-    let view=data.as_ref().map(|(identity,binding,source,pose,host_pose,name,balance,area,paused,ready)|native_split_camera::SplitPartnerView{
-        identity:*identity,binding:*binding,source:*source,pose:*pose,host_pose:*host_pose,tool_name:name,shared_balance:*balance,shared_area_m2:*area,paused:*paused,controls_ready:*ready,
+    let view=data.as_ref().map(|(identity,binding,source,pose,host_pose,id,name,balance,area,paused,ready)|native_split_camera::SplitPartnerView{
+        identity:*identity,binding:*binding,source:*source,pose:*pose,host_pose:*host_pose,tool_id:id,tool_name:name,shared_balance:*balance,shared_area_m2:*area,paused:*paused,controls_ready:*ready,
     });
     if view.is_none(){
         native_split_camera::clear(world);
