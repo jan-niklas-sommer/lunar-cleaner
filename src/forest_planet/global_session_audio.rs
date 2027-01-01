@@ -301,6 +301,13 @@ impl SessionMenuCues {
     }
 }
 
+/// Native session voice owners must run after Bevy AudioPlugin's private
+/// PostUpdate playback/cleanup set. Its queued sink insertion is strict;
+/// ordinary manual replacement/stop in the same schedule can otherwise
+/// despawn the entity before the deferred insertion is applied. Last is an
+/// actual schedule barrier, not reliance on system insertion or flush order.
+pub(crate) const SESSION_AUDIO_PRESENT_SCHEDULE:Last=Last;
+
 /// Actual UI navigation or accepted/rejected command results only.
 /// Same priority/62ms focus debounce as the established menu audio;
 /// at most one short Foley voice. No sound per visual frame or guessed purchase.
@@ -330,5 +337,66 @@ impl SessionMenuAudio {
             AudioPlayer(cues.0[cue.index()].clone()),
             PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cue.gain()*ui_gain)),
         )).id());
+    }
+}
+
+#[cfg(test)]
+mod session_audio_retirement_tests {
+    use super::*;
+
+    // No output device or fake audio cue playback. Model the engine's exact
+    // lifecycle: a strict deferred insert on queued (no sink) audio entities,
+    // plus a normal automatic cleanup once that sink has been attached.
+    #[derive(Component)]
+    struct AttachedSink;
+    #[derive(Resource)]
+    struct Fixture {
+        action:Option<MenuCue>,now:f64,finished:bool,stop:bool,voice:Option<Entity>,
+        attached_before_retire:bool,
+    }
+    fn engine_attach(mut commands:Commands,players:Query<Entity,(With<AudioPlayer<PcmClip>>,Without<AttachedSink>)>){
+        for entity in &players{commands.entity(entity).insert(AttachedSink);}
+    }
+    fn engine_auto_finish(mut commands:Commands,fixture:Res<Fixture>,players:Query<Entity,(With<AudioPlayer<PcmClip>>,With<AttachedSink>)>){
+        if fixture.finished{for entity in &players{commands.entity(entity).try_despawn();}}
+    }
+    fn actual_menu_owner(mut commands:Commands,mut audio:Local<SessionMenuAudio>,mut fixture:ResMut<Fixture>,
+        cues:Res<SessionMenuCues>,sinks:Query<&AttachedSink>){
+        fixture.attached_before_retire=audio.voice.is_some_and(|e|sinks.get(e).is_ok());
+        if fixture.stop{audio.stop(&mut commands);}else if let Some(cue)=fixture.action{
+            audio.present(&mut commands,&cues,&[cue],fixture.now,1.0);
+        }
+        fixture.voice=audio.voice;
+    }
+    fn actual_voice(app:&App)->Entity{app.world().resource::<Fixture>().voice.unwrap()}
+
+    #[test]
+    fn queued_menu_replacement_and_auto_finished_voice_retire_after_strict_sink_insert(){
+        let mut app=App::new();
+        app.insert_resource(SessionMenuCues(std::array::from_fn(|_|Handle::<PcmClip>::default())))
+            .insert_resource(Fixture{action:Some(MenuCue::Focus),now:1.,finished:false,stop:false,voice:None,attached_before_retire:false})
+            .add_systems(PostUpdate,(engine_attach,engine_auto_finish).chain())
+            .add_systems(SESSION_AUDIO_PRESENT_SCHEDULE,actual_menu_owner);
+        app.update();
+        let focus=actual_voice(&app);
+        assert!(app.world().get::<AudioPlayer<PcmClip>>(focus).is_some());
+        assert!(app.world().get::<AttachedSink>(focus).is_none());
+        // Purchase arrives before the first sound has an attached sink.
+        // Strict insert must be applied BEFORE our actual owner retires it.
+        {let mut f=app.world_mut().resource_mut::<Fixture>();f.action=Some(MenuCue::Purchase);f.now=1.01;}
+        app.update();
+        let purchase=actual_voice(&app);
+        assert_ne!(focus,purchase);
+        assert!(app.world().resource::<Fixture>().attached_before_retire);
+        assert!(app.world().get_entity(focus).is_err());
+        assert!(app.world().get::<AudioPlayer<PcmClip>>(purchase).is_some());
+        assert!(app.world().get::<AttachedSink>(purchase).is_none());
+        // A one-shot already ended via engine cleanup. The stale exact
+        // entity generation must not panic or despawn another current voice.
+        {let mut f=app.world_mut().resource_mut::<Fixture>();f.action=None;f.finished=true;f.stop=true;}
+        app.update();
+        assert!(app.world().get_entity(purchase).is_err());
+        assert!(app.world().resource::<Fixture>().voice.is_none());
+        assert!(!app.world().resource::<Fixture>().attached_before_retire);
     }
 }

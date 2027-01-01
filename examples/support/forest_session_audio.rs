@@ -2,7 +2,7 @@
 //! movement, new receipt authority, external audio or generated background music.
 use super::*;
 use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},input_focus::InputFocus,ui::InteractionDisabled,ui_widgets::Activate};
-use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues};
+use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues,SESSION_AUDIO_PRESENT_SCHEDULE};
 #[path="forest_session_robot_audio.rs"]
 mod robot_audio;
 #[path="forest_session_supply_audio.rs"]
@@ -412,16 +412,24 @@ fn register(app:&mut App,root:PathBuf,fieldbook:bool) {
         .add_systems(Startup,load_audio)
         // Always run, including no active owner. A removed world must not
         // leave its old wind/action/melt/foot entities in the actual game.
-        .add_systems(PostUpdate,present_audio.after(native_object_scene).after(global_living_nature::LivingNatureReady));
+        // Last observes all completed PostUpdate scene/life/visibility data
+        // and, crucially, all Bevy audio sink insertions and auto-cleanups.
+        // The entire existing owner (including nested preview/controller
+        // voices, weather and robots) replaces/stops only in this schedule.
+        .add_systems(SESSION_AUDIO_PRESENT_SCHEDULE,present_audio);
     if fieldbook {
         app.init_resource::<MenuQueue>().init_resource::<supply_audio::SupplyAudioMix>()
+            // Retained source rebasing stays before propagation, hence also
+            // before Bevy's playback set; it may retire invalid old entities.
             .add_systems(PostUpdate,supply_audio::rebase_existing.before(bevy::transform::TransformSystems::Propagate))
-            // Same current session read and existing real camera, after
-            // propagated paid originals and actual loading visibility.
-            .add_systems(PostUpdate,supply_audio::present.after(native_book::NativeBookVisibilityReady)
-                .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(present_audio))
+            // Same actual camera/paid originals/loading visibility, now all
+            // completed before manual spatial voice replacement or stop.
+            .add_systems(SESSION_AUDIO_PRESENT_SCHEDULE,supply_audio::present.before(present_audio))
             .add_observer(navigation_action)
-            .add_systems(PostUpdate,(focus_cue,present_menu_audio).chain().after(native_object_scene));
+            // Focus detection remains after the real object scene; actual
+            // menu playback consumes the same bounded queue after the barrier.
+            .add_systems(PostUpdate,focus_cue.after(native_object_scene))
+            .add_systems(SESSION_AUDIO_PRESENT_SCHEDULE,present_menu_audio);
     }
 }
 fn load_audio(mut commands:Commands,root:Res<AudioSourceRoot>,mut clips:ResMut<Assets<pcm::PcmClip>>,visuals:Option<Res<native_visuals::NativeVisualSession>>) {
