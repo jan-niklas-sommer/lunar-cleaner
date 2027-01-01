@@ -2343,6 +2343,14 @@
       "text": "Verified async opt-in source only on Main f462571b. Real same-binary Chrome A/B main cap 334ms -> all on async tasks, worst app gap 400->121ms, 3/3 true receipts both, old default still unchanged. GPU contour remains in isolated feature, actual visual controls and further proof ongoing. W1/W2 independent agreed, exact CPU target queued after snow gates if needed.",
       "commit": "f462571b",
       "at": "2027-01-01T16:48:59+00:00"
+    },
+    {
+      "id": "kernteam-bfb8f69687a9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "W1/W2/W3 actual Cloud proof received; no duplicate builds. Main 7fae68c6 verified story/audio subset, own snow GPU live proof still active. Worldpack productive adapter exact legacy/source recipe digest and existing station preparation contract acknowledged; coordinate exact reservation after snow, no parallel edits.",
+      "commit": "7fae68c6",
+      "at": "2027-01-01T17:20:34+00:00"
     }
   ],
   "claims": [
@@ -3218,19 +3226,19 @@
     },
     {
       "task": "E353-STORY-EXACT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/receipt_regions.rs",
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Reuses verified E353 canonical/region prior scopes; exact per-tile predecessor accessor and bit-identical TileAreaTerms cache for story publication. Actual 14-27ms main story measured; no semantics or owner changes. Isolated branch from current Main.",
-      "updated": "2027-01-01T16:54:02+00:00"
+      "note": "Exact 12/12 real CPU, 2/2 real async Plasma and 6/6 real direct Lava on ba22438f; byte-identical verified subset Main7fae68c6; native performance timing and Koop/save remain open.",
+      "updated": "2027-01-01T17:20:29+00:00"
     },
     {
       "task": "E353-AUDIO-RETIRE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_preview_audio.rs",
         "src/forest_planet/global_session_audio.rs",
@@ -3240,8 +3248,8 @@
         "examples/support/forest_session_audio.rs",
         "docs/abnahme/performance-sprint/local-tool-continuity.md"
       ],
-      "note": "Consolidated prior owned audio/FX scopes; actual reproduced audio sink deferred insert/despawn panic; only global_session_audio and forest_session_audio (global_preview_audio if proven same race) edits. Explicit Last retirement after Bevy PostUpdate, no blanket error suppression.",
-      "updated": "2027-01-01T17:05:04+00:00"
+      "note": "Reproduced prior sink insert panic; actual corrected pilot ON road fallback Lava Exit0 6 receipts and 127/127 HUD, Plasma async Exit0 2 receipts 520/520 HUD. Byte-identical source Main7fae68c6. Genuine full acoustic/Koop checks open.",
+      "updated": "2027-01-01T17:20:32+00:00"
     }
   ],
   "acks": [
@@ -3481,9 +3489,12 @@
     "doti-e4ee11ee5fcc",
     "doti-336d97d7d4fa",
     "doti-8a37d1b6ce37",
-    "doti-b82bfae7e45d"
+    "doti-b82bfae7e45d",
+    "doti-27905c5b7a0e",
+    "doti-9009779c8850",
+    "doti-c14cd5e8d624"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T17:05:06+00:00"
+  "reported_at": "2027-01-01T17:20:36+00:00"
 }
