@@ -129,7 +129,7 @@ pub struct SurfaceVertex {
     pub water_kind: WaterKind,
 }
 impl SurfaceVertex {
-    fn earth(g: TerrainSample, uv0: [f32; 2]) -> Self {
+    pub(crate) fn earth(g: TerrainSample, uv0: [f32; 2]) -> Self {
         Self {
             body_position: g.ground_position(),
             body_normal: g.normal,
@@ -292,30 +292,53 @@ pub fn build_chunk_mesh(
     spec: ChunkMeshSpec,
 ) -> Result<ChunkGeometry, &'static str> {
     spec.validate(grid)?;
+    let center = grid.center(spec.id).ok_or("invalid chunk center")?;
+    let chunk_origin_body = terrain
+        .ground_position(center)
+        .ok_or("invalid chunk origin")?;
+    build_chunk_mesh_from_samples(
+        grid, spec, terrain.radius_m(), terrain.settings().lake_level_m,
+        chunk_origin_body,
+        |p| {
+            let q = grid.vertex_direction(spec.id, p[0], p[1], spec.segments)
+                .ok_or("invalid grid vertex")?;
+            let g = terrain.sample(q).ok_or("invalid earth sample")?;
+            let uv = [p[0] as f32 / spec.segments as f32, p[1] as f32 / spec.segments as f32];
+            Ok(SurfaceVertex::earth(g, uv))
+        },
+        |_, _, a, b| Ok(shore_vertex(terrain, a, b)),
+    )
+}
+
+/// Same topology and water clipping for a validated immutable sample source.
+/// No second generator; the caller must supply exact samples/shore vertices.
+pub(crate) fn build_chunk_mesh_from_samples(
+    grid: ChunkGrid,
+    spec: ChunkMeshSpec,
+    radius_m: f64,
+    lake_level_m: f64,
+    chunk_origin_body: DVec3,
+    mut earth_vertex: impl FnMut([u16; 2]) -> Result<SurfaceVertex, &'static str>,
+    shore: impl FnMut([u16; 2], [u16; 2], SurfaceVertex, SurfaceVertex)
+        -> Result<SurfaceVertex, &'static str>,
+) -> Result<ChunkGeometry, &'static str> {
+    spec.validate(grid)?;
+    if !chunk_origin_body.is_finite() {
+        return Err("invalid static chunk origin");
+    }
     let topology = build_topology(spec);
     let mut earth = SurfaceMeshData {
         vertices: Vec::with_capacity(topology.points.len()),
         indices: topology.indices,
     };
     for &p in &topology.points {
-        let q = grid
-            .vertex_direction(spec.id, p[0], p[1], spec.segments)
-            .ok_or("invalid grid vertex")?;
-        let g = terrain.sample(q).ok_or("invalid earth sample")?;
-        let uv = [
-            p[0] as f32 / spec.segments as f32,
-            p[1] as f32 / spec.segments as f32,
-        ];
-        earth.vertices.push(SurfaceVertex::earth(g, uv));
+        earth.vertices.push(earth_vertex(p)?);
     }
-    // Cube face conventions differ in orientation. Every actual 3D triangle
-    // must face outward, preserving the manifold parametric topology.
+    // Preserve the original sampler's orientation and shoreline clipping.
     orient_outward(&earth.vertices, &mut earth.indices)?;
-    let (water, water_sources) = build_water(terrain, &earth);
-    let center = grid.center(spec.id).ok_or("invalid chunk center")?;
-    let chunk_origin_body = terrain
-        .ground_position(center)
-        .ok_or("invalid chunk origin")?;
+    let (water, water_sources) = build_water(
+        radius_m, lake_level_m, &earth, &topology.points, shore,
+    )?;
     Ok(ChunkGeometry {
         spec,
         chunk_origin_body,
@@ -326,6 +349,15 @@ pub fn build_chunk_mesh(
         earth_lattice: topology.points,
     })
 }
+
+/// The terrain sampler normalizes an already grid-normalized direction once
+/// more using this exact max-component recipe. Baking checks this equivalence.
+pub(crate) fn lattice_sample_direction(
+    grid: ChunkGrid, id: ChunkId, p: [u16; 2], n: u16,
+) -> Option<DVec3> {
+    unit(grid.vertex_direction(id, p[0], p[1], n)?)
+}
+
 fn unit(v: DVec3) -> Option<DVec3> {
     if !v.is_finite() {
         return None;
@@ -477,18 +509,91 @@ fn build_topology(spec: ChunkMeshSpec) -> Topology {
     b.finish(spec.edge_segments)
 }
 
+/// All edges that can occur in current 8/16/32 segment chunks, expressed
+/// once in the highest 32-segment lattice (row-major). The topology builder
+/// has one invariant interior and four independent zipper strips; the union
+/// of the baseline and each single-strip variation is therefore complete,
+/// including arbitrary combinations of four allowable edge subdivisions.
+/// No per-variant meshes need to be stored by an offline cooker.
+pub(crate) fn worldpack_lattice_edges() -> &'static [(u16, u16)] {
+    use std::{collections::BTreeSet, sync::OnceLock};
+    static EDGES: OnceLock<Vec<(u16, u16)>> = OnceLock::new();
+    EDGES.get_or_init(|| {
+        let grid = ChunkGrid::new(12).expect("constant valid grid");
+        let mut edges = BTreeSet::new();
+        for n in [8u16, 16, 32] {
+            for strip in 0..4 {
+                let mut edge_count = 2;
+                while edge_count <= n {
+                    let mut counts = [n; 4];
+                    counts[strip] = edge_count;
+                    let spec = ChunkMeshSpec::new(ChunkId(0), grid, ChunkLod::Near, n, counts)
+                        .expect("constant valid edge recipe");
+                    let topology = build_topology(spec);
+                    let lattice = |i: u32| {
+                        let p = topology.points[i as usize];
+                        (p[1] * (32 / n)) * 33 + p[0] * (32 / n)
+                    };
+                    for t in topology.indices.chunks_exact(3) {
+                        for i in 0..3 {
+                            let a = lattice(t[i]);
+                            let b = lattice(t[(i + 1) % 3]);
+                            edges.insert((a.min(b), a.max(b)));
+                        }
+                    }
+                    edge_count *= 2;
+                }
+            }
+        }
+        edges.into_iter().collect()
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn worldpack_assert_union_contains_all_supported_mixed_zipper_edges() {
+    // Independent exhaustive topology-only guard. If strip dependencies
+    // change, the offline shoreline union must be expanded before baking.
+    let g = ChunkGrid::new(12).unwrap();
+    let union = worldpack_lattice_edges();
+    for n in [8u16, 16, 32] {
+        let options: Vec<u16> = [2, 4, 8, 16, 32].into_iter().filter(|v| *v <= n).collect();
+        for &a in &options {
+            for &b in &options {
+                for &c in &options {
+                    for &d in &options {
+                        let spec = ChunkMeshSpec::new(ChunkId(0), g, ChunkLod::Near, n, [a,b,c,d]).unwrap();
+                        let topology = build_topology(spec);
+                        let lattice = |i: u32| {
+                            let p=topology.points[i as usize];
+                            (p[1] * 33 + p[0]) * (32 / n)
+                        };
+                        for t in topology.indices.chunks_exact(3) {
+                            for i in 0..3 {
+                                let a=lattice(t[i]);
+                                let b=lattice(t[(i+1)%3]);
+                                assert!(union.binary_search(&(a.min(b),a.max(b))).is_ok());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn body_order(a: DVec3, b: DVec3) -> std::cmp::Ordering {
     a.x.total_cmp(&b.x)
         .then_with(|| a.y.total_cmp(&b.y))
         .then_with(|| a.z.total_cmp(&b.z))
 }
+pub(crate) const SHORE_ENDPOINT_EPS_M: f64 = 1e-10;
 fn water_source_for_crossing(earth: &SurfaceMeshData, a: u32, b: u32, level: f64) -> WaterSource {
     // Exact shoreline endpoint is a single shared source rather than a tiny
     // duplicate edge; the tolerance is sub-nanometre at metre scale.
-    if (earth.vertices[a as usize].support_elevation_m - level).abs() <= 1e-10 {
+    if (earth.vertices[a as usize].support_elevation_m - level).abs() <= SHORE_ENDPOINT_EPS_M {
         return WaterSource::EarthVertex(a);
     }
-    if (earth.vertices[b as usize].support_elevation_m - level).abs() <= 1e-10 {
+    if (earth.vertices[b as usize].support_elevation_m - level).abs() <= SHORE_ENDPOINT_EPS_M {
         return WaterSource::EarthVertex(b);
     }
     WaterSource::ShoreEdge {
@@ -501,7 +606,7 @@ fn water_source_for_crossing(earth: &SurfaceMeshData, a: u32, b: u32, level: f64
 /// shoreline even across cube seams and opposite edge orientation. The result
 /// solves the actual immutable height sampler on the spherical edge, rather
 /// than silently flattening earth or inventing a separate water collision mesh.
-fn shore_vertex(terrain: &ForestTerrain, a: SurfaceVertex, b: SurfaceVertex) -> SurfaceVertex {
+pub(crate) fn shore_vertex(terrain: &ForestTerrain, a: SurfaceVertex, b: SurfaceVertex) -> SurfaceVertex {
     let (mut a, mut b) = (a, b);
     if body_order(a.direction, b.direction).is_gt() {
         std::mem::swap(&mut a, &mut b);
@@ -539,56 +644,60 @@ fn shore_vertex(terrain: &ForestTerrain, a: SurfaceVertex, b: SurfaceVertex) -> 
         water_kind: g.water,
     }
 }
-struct WaterBuilder<'a> {
-    terrain: &'a ForestTerrain,
+struct WaterBuilder<'a, F> {
+    radius_m: f64,
+    lake_level_m: f64,
     earth: &'a SurfaceMeshData,
+    lattice: &'a [[u16; 2]],
+    shore: F,
     mesh: SurfaceMeshData,
     sources: Vec<WaterSource>,
     lookup: BTreeMap<WaterSource, u32>,
 }
-impl WaterBuilder<'_> {
-    fn vertex(&mut self, source: WaterSource) -> u32 {
+impl<F> WaterBuilder<'_, F>
+where F: FnMut([u16; 2], [u16; 2], SurfaceVertex, SurfaceVertex) -> Result<SurfaceVertex, &'static str>,
+{
+    fn vertex(&mut self, source: WaterSource) -> Result<u32, &'static str> {
         if let Some(&id) = self.lookup.get(&source) {
-            return id;
+            return Ok(id);
         }
         let v = match source {
             WaterSource::EarthVertex(i) => {
                 let mut v = self.earth.vertices[i as usize];
                 v.body_position =
-                    v.direction * (self.terrain.radius_m() + self.terrain.settings().lake_level_m);
+                    v.direction * (self.radius_m + self.lake_level_m);
                 v.body_normal = v.direction;
                 v
             }
-            WaterSource::ShoreEdge { first, second } => shore_vertex(
-                self.terrain,
-                self.earth.vertices[first as usize],
-                self.earth.vertices[second as usize],
-            ),
+            WaterSource::ShoreEdge { first, second } => (self.shore)(
+                self.lattice[first as usize], self.lattice[second as usize],
+                self.earth.vertices[first as usize], self.earth.vertices[second as usize],
+            )?,
         };
         let id = self.mesh.vertices.len() as u32;
         self.mesh.vertices.push(v);
         self.sources.push(source);
         self.lookup.insert(source, id);
-        id
+        Ok(id)
     }
-    fn clip_triangle(&mut self, tri: [u32; 3]) {
-        let level = self.terrain.settings().lake_level_m;
+    fn clip_triangle(&mut self, tri: [u32; 3]) -> Result<(), &'static str> {
+        let level = self.lake_level_m;
         let wet = tri.map(|a| self.earth.vertices[a as usize].support_elevation_m < level);
         if wet.iter().all(|&b| !b) {
-            return;
+            return Ok(());
         }
         let mut polygon = Vec::<u32>::with_capacity(4);
         for i in 0..3 {
             let prev = (i + 2) % 3;
             if wet[i] != wet[prev] {
                 let source = water_source_for_crossing(self.earth, tri[prev], tri[i], level);
-                let id = self.vertex(source);
+                let id = self.vertex(source)?;
                 if polygon.last() != Some(&id) {
                     polygon.push(id);
                 }
             }
             if wet[i] {
-                let id = self.vertex(WaterSource::EarthVertex(tri[i]));
+                let id = self.vertex(WaterSource::EarthVertex(tri[i]))?;
                 if polygon.last() != Some(&id) {
                     polygon.push(id);
                 }
@@ -598,7 +707,7 @@ impl WaterBuilder<'_> {
             polygon.pop();
         }
         if polygon.len() < 3 {
-            return;
+            return Ok(());
         }
         for i in 1..polygon.len() - 1 {
             let mut ids = [polygon[0], polygon[i], polygon[i + 1]];
@@ -611,21 +720,25 @@ impl WaterBuilder<'_> {
             }
             self.mesh.indices.extend(ids);
         }
+        Ok(())
     }
 }
 fn build_water(
-    terrain: &ForestTerrain,
+    radius_m: f64,
+    lake_level_m: f64,
     earth: &SurfaceMeshData,
-) -> (SurfaceMeshData, Vec<WaterSource>) {
+    lattice: &[[u16; 2]],
+    shore: impl FnMut([u16; 2], [u16; 2], SurfaceVertex, SurfaceVertex) -> Result<SurfaceVertex, &'static str>,
+) -> Result<(SurfaceMeshData, Vec<WaterSource>), &'static str> {
     let mut b = WaterBuilder {
-        terrain,
-        earth,
+        radius_m, lake_level_m,
+        earth, lattice, shore,
         mesh: SurfaceMeshData::default(),
         sources: Vec::new(),
         lookup: BTreeMap::new(),
     };
     for tri in earth.indices.chunks_exact(3) {
-        b.clip_triangle([tri[0], tri[1], tri[2]]);
+        b.clip_triangle([tri[0], tri[1], tri[2]])?;
     }
     // A sub-triangle zero-area shoreline touch can create a vertex without a
     // drawable triangle. Remove those references; never upload phantom water.
@@ -650,7 +763,7 @@ fn build_water(
         b.mesh.vertices = kept;
         b.sources = sources;
     }
-    (b.mesh, b.sources)
+    Ok((b.mesh, b.sources))
 }
 
 #[cfg(test)]
