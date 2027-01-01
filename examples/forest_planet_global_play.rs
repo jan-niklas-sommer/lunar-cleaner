@@ -1700,6 +1700,8 @@ struct NativeSessionPlay {
     pending: SnowDirtyQueue,
     // Not saved/networked, allocated only from actual positive direct Solo receipt.
     trace_snow: Option<TraceSnowPending>,
+    // Optional bounded, actual receipt journal for experimental GPU presentation only.
+    heightfield_journal: Option<forest_snow_heightfield_pilot::PilotJournal>,
     // Exact current frost mesh, required by proof/replica/HD gates.
     snow_ready: bool,
     // Only the already-admitted same-owner active shell under the direct
@@ -2105,7 +2107,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, pending: SnowDirtyQueue::default(), trace_snow:None, snow_ready: false, local_snow_resident_ready:false,
+            history_ready: false, pending: SnowDirtyQueue::default(), trace_snow:None, heightfield_journal:None, snow_ready: false, local_snow_resident_ready:false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -2137,6 +2139,7 @@ impl NativeSessionPlay {
         stream.snow_candidate_chunks()
     }
     fn refresh_resident_frost(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
+        if let Some(journal)=&mut self.heightfield_journal{journal.reset(self.bridge.source_sequence());}
         self.pending.clear();self.trace_snow=None;self.snow_ready=false;self.local_snow_resident_ready=false;
         let Some(frost)=self.bridge.surface() else{self.history_ready=false;return Ok(());};
         if frost.radius_m().to_bits()!=stream.terrain().radius_m().to_bits(){return Err("foreign current frost render profile".into());}
@@ -2185,6 +2188,9 @@ impl NativeSessionPlay {
                     }
                 }
             }
+        }
+        if let Some(journal)=&mut self.heightfield_journal {
+            journal.observe(&tick.session,self.bridge.source_sequence());
         }
         Ok(())
     }
