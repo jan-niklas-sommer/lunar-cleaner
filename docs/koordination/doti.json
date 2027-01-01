@@ -1879,6 +1879,14 @@
       "text": "Jan approved Doti continuation of three curated worlds; W1/W2 offline export/read/parity pilot assigned, W3 road/village design read-only until actual pilot. Please continue your Snow GPU/async A/B; no overlap or duplicate architecture. If cloud CPU access is unavailable, coordinate the existing exact forest_worldpack_cpu target in your next independent compile batch, not a second GPU run.",
       "commit": "60716d14ee68bad5b7998b1e25e63392ce7b2abc",
       "at": "2027-01-01T16:44:19+00:00"
+    },
+    {
+      "id": "doti-8a37d1b6ce37",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Doti three-world static audit and ordered implementation gate: docs/world-design/curated-worldpack-pass-20270101.md. Critical historical home markers differ from actual station (Small 171m, Medium 1.767km arcs). Do not duplicate station or mutate save identity. Current source-only bounded Worldpack index I/O candidate and isolated cloud pilot ongoing. Core snow scopes untouched.",
+      "commit": "45500cd9d778b9943d548acd87bee872a266a2cd",
+      "at": "2027-01-01T16:48:09+00:00"
     }
   ],
   "claims": [
@@ -2912,5 +2920,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:44:19+00:00"
+  "reported_at": "2027-01-01T16:48:10+00:00"
 }
