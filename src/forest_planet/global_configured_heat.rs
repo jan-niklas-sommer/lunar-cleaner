@@ -225,6 +225,16 @@ impl ConfiguredHeatQueue {
             .then(a.owner.cmp(&b.owner)).then(a.serial.cmp(&b.serial)));
         Ok(due.into_iter().map(DueConfiguredHeat).collect())
     }
+    /// Async owner admission removes at most one exact earliest due event.
+    /// Remaining events keep their original deadline and accepted serial.
+    /// The caller must commit or explicitly cancel the one in-flight token.
+    pub(crate) fn take_due_one(&mut self,epoch:u64,now:f64)->Result<Option<DueConfiguredHeat>,QueueError>{
+        self.check_clock(epoch,now)?;
+        let index=self.pending.iter().enumerate().filter(|(_,e)|e.due_s<=now)
+            .min_by(|(_,a),(_,b)|a.due_s.total_cmp(&b.due_s)
+                .then(a.owner.cmp(&b.owner)).then(a.serial.cmp(&b.serial))).map(|(i,_)|i);
+        Ok(index.map(|i|DueConfiguredHeat(self.pending.remove(i))))
+    }
     /// Explicit scene/owner/equipment readiness invalidation. Retain the
     /// frontier: even a cancelled heat effect cannot replay that action ID.
     pub fn cancel_actor(&mut self,actor:u64) {self.cancel_where(|p|p.owner.actor==actor);}
@@ -312,6 +322,23 @@ mod tests {
         let due=queue.take_due(1,3.5).unwrap();
         assert_eq!(due.len(),1);assert_eq!(due[0].observed_path_m(),100.);
         assert_eq!(due[0].pulse(),pulse);assert!(queue.take_due(1,3.5).unwrap().is_empty());
+    }
+    #[test]
+    fn async_due_admission_preserves_exact_order_and_remaining_events() {
+        let mut queue=ConfiguredHeatQueue::default();
+        queue.begin_epoch(1,0.).unwrap();
+        for e in [event(1,2,1.),event(2,1,1.),event(2,2,2.)] {
+            queue.claim(e.owner,e.serial).unwrap(); queue.store(e).unwrap();
+        }
+        assert!(queue.take_due_one(1,0.5).unwrap().is_none());
+        let a=queue.take_due_one(1,1.).unwrap().unwrap();
+        assert_eq!((a.owner().actor,a.serial()),(1,2));
+        assert_eq!(queue.pending_count(),2);
+        assert_eq!(queue.take_due_one(1,1.).unwrap().unwrap().owner().actor,2);
+        assert!(queue.take_due_one(1,1.).unwrap().is_none());
+        assert_eq!(queue.pending_count(),1);
+        queue.cancel_actor(2);
+        assert!(queue.take_due_one(1,3.).unwrap().is_none());
     }
     #[test]
     fn overflow_and_cancel_consume_action_serial() {
