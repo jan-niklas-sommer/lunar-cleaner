@@ -2557,8 +2557,8 @@
         "src/forest_planet/global_heat_lighting.rs",
         "docs/abnahme/performance-sprint/audio.md"
       ],
-      "note": "Read-only audio continuous-loop restart analysis for real user and native Lava test; no pinned source changes.",
-      "updated": "2027-01-01T10:19:18+00:00"
+      "note": "Preserve only already-committed loop across actual transient local held input, no synthetic receipt; coordinated native session audio adapter under PERF-LOCAL-TOOL-CONTINUITY-CORE.",
+      "updated": "2027-01-01T10:22:21+00:00"
     },
     {
       "task": "PERF-SNOW-SCHEDULE-AUDIT",
@@ -2572,15 +2572,15 @@
     },
     {
       "task": "PERF-BUILDING-FROST-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_building_frost_deform.rs",
         "docs/abnahme/performance-sprint/building-frost.md"
       ],
-      "note": "Read-only audit actual 40-41ms building coatings spike; propose exact bounded reuse or scheduling fixes; no pinned source changes.",
-      "updated": "2027-01-01T10:19:09+00:00"
+      "note": "Exact prior coating trace 41ms, actual no-heat winter vegetation churn; precise bounded ice-shell template cache planned in separate path.",
+      "updated": "2027-01-01T10:22:06+00:00"
     },
     {
       "task": "PERF-ASSET-COST-AUDIT",
@@ -2610,8 +2610,8 @@
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Read-only analysis of remaining stutters, actual trace and native heat frame timing plan; no pinned source changes.",
-      "updated": "2027-01-01T10:19:07+00:00"
+      "note": "New bounded all-tool timing analyzer and strict comparator shape; existing pinned executable unchanged.",
+      "updated": "2027-01-01T10:22:12+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2885,8 +2885,8 @@
         "examples/support/forest_session_audio.rs",
         "docs/abnahme/performance-sprint/local-tool-continuity.md"
       ],
-      "note": "02706b0e pushed, 3/3 focused predicates, direct Solo resident presentation only; native build now running integrated 8b9432e7",
-      "updated": "2026-12-31T19:31:06+00:00"
+      "note": "Reserved native adapter coordinated in PERF-AUDIO-FX-CORE slot5; local-only actual held continuation, no new audio starts or false action evidence.",
+      "updated": "2027-01-01T10:22:24+00:00"
     },
     {
       "task": "WORLD-STATION-NATIVE-QA-CORE",
@@ -2921,8 +2921,8 @@
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "Read-only audit actual 38ms road patch cost and existing async feasibility; no pinned source changes.",
-      "updated": "2027-01-01T10:19:12+00:00"
+      "note": "Source optimization of actual road mesh lookup-only structures; exact deterministic traversal and geometry parity.",
+      "updated": "2027-01-01T10:22:15+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
@@ -2963,8 +2963,8 @@
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Read-only root/central physical tick and presentation cadence audit during all-tool acceptance; no pinned source changes.",
-      "updated": "2027-01-01T10:19:21+00:00"
+      "note": "Minimal central native authority/presentation cadence improvement only after exact current physics witness and source safety proof; coordinate raw audio intent.",
+      "updated": "2027-01-01T10:22:27+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -2992,8 +2992,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Read-only audit sustained heat pending work and real motion cadence, no pinned source changes.",
-      "updated": "2027-01-01T10:19:15+00:00"
+      "note": "Correct false crouch-manual proof rejection, add optional stress input cadence and finite app-time metrics; existing pinned binary unchanged.",
+      "updated": "2027-01-01T10:22:18+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3014,6 +3014,16 @@
       ],
       "note": "Read-only audit complete, exact prefix preserved, local actual stream epoch and current pose validated; source unchanged.",
       "updated": "2027-01-01T10:08:17+00:00"
+    },
+    {
+      "task": "PERF-ICE-SHELL-TEMPLATE-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/ice_shell/mod.rs"
+      ],
+      "note": "Source candidate: bounded verified immutable inactive coating template reuse; actual equality witness and no stale source/session. Separate from pinned d611af3c native run.",
+      "updated": "2027-01-01T10:22:09+00:00"
     }
   ],
   "acks": [
@@ -3235,5 +3245,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:19:23+00:00"
+  "reported_at": "2027-01-01T10:22:29+00:00"
 }
