@@ -174,7 +174,9 @@ fn tangent(v: DVec3, up: DVec3) -> Option<DVec3> {
     unit(v - up * v.dot(up))
 }
 fn dry_support(terrain:&ForestTerrain,support:&WorldSupport,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
-    if terrain.sample(dir)?.water != WaterKind::Dry {
+    // Movement needs the exact water classification, not the four extra
+    // elevation probes in a complete terrain normal.
+    if terrain.water_kind(dir)? != WaterKind::Dry {
         return None;
     }
     support
@@ -195,7 +197,10 @@ fn ground(
     if settings.swim.is_none() {
         return Some((dry_support(terrain, support, dir, foot_radius, max_step_m)?, None));
     }
-    let water = terrain.sample(dir)?.water_surface_radius_m;
+    // Same classification and lake-surface expression as TerrainSample;
+    // keep the actual floor and the strict above-floor water test unchanged.
+    let water = (terrain.water_kind(dir)? == WaterKind::Lake)
+        .then_some(terrain.radius_m() + terrain.settings().lake_level_m);
     let floor = support
         .support_radius_for_foot(terrain, dir, foot_radius, max_step_m)
         .filter(|r| r.is_finite() && *r > 0.)?;
@@ -266,7 +271,7 @@ impl GlobalMovement {
         if !pitch.is_finite() || !retained_radius_m.is_finite()
             || retained_radius_m <= 0. || !tolerance_m.is_finite()
             || tolerance_m < 0. || tolerance_m > 0.35
-            || terrain.sample(direction).is_none_or(|s| s.water != WaterKind::Dry) {
+            || terrain.water_kind(direction) != Some(WaterKind::Dry) {
             return Err("invalid retained grounded checkpoint");
         }
         let foot_radius_m = support
@@ -1092,6 +1097,121 @@ mod tests {
             ..settings()
         }
     }
+    // Keep the old full-sample classification in this independent reference,
+    // while continuing to query precisely the same stepped physical support.
+    fn full_sample_ground_reference(
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        cfg: &MovementSettings,
+        dir: DVec3,
+        foot_radius: f64,
+        max_step_m: f64,
+    ) -> Option<(u64, Option<u64>)> {
+        let sample = terrain.sample(dir)?;
+        if cfg.swim.is_none() && sample.water != WaterKind::Dry {
+            return None;
+        }
+        let floor = support
+            .support_radius_for_foot(terrain, dir, foot_radius, max_step_m)
+            .filter(|r| r.is_finite() && *r > 0.)?;
+        let water = if cfg.swim.is_some() {
+            sample.water_surface_radius_m.filter(|w| *w > floor)
+        } else {
+            None
+        };
+        Some((floor.to_bits(), water.map(f64::to_bits)))
+    }
+
+    fn assert_ground_reference(
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        dir: DVec3,
+        foot_radius: f64,
+    ) {
+        for cfg in [settings(), swim_settings()] {
+            for max_step_m in [0., EPS, cfg.step_height_m] {
+                let actual = ground(terrain, support, &cfg, dir, foot_radius, max_step_m)
+                    .map(|(floor, water)| (floor.to_bits(), water.map(f64::to_bits)));
+                let expected = full_sample_ground_reference(
+                    terrain, support, &cfg, dir, foot_radius, max_step_m,
+                );
+                assert_eq!(
+                    actual, expected,
+                    "seed={} radius={} dir={dir:?} swim={} cap={max_step_m}",
+                    terrain.seed(), terrain.radius_m(), cfg.swim.is_some(),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn lightweight_movement_ground_has_bit_exact_full_sample_parity() {
+        use crate::terrain::{biome::BIOME_RECIPE_VERSION, SelectedPlanetRecipe};
+        let support = WorldSupport::default();
+        for (size_id, radius, face_resolution, side, villages, links, subdivisions) in [
+            (0, 1000., 131_072, 28, 6, 2, 8),
+            (1, 2000., 262_144, 56, 24, 5, 8),
+            (2, 6250., 1_048_576, 128, 120, 16, 11),
+        ] {
+            for (seed, version) in [(42, 0), (95, 1), (237, 2)] {
+                let cfg = ForestTerrainSettings::default();
+                let terrain = if version == 0 {
+                    ForestTerrain::with_settings(seed, radius, cfg)
+                } else {
+                    ForestTerrain::with_selected_recipe(seed, radius, cfg, SelectedPlanetRecipe {
+                        size_id, version, face_resolution, graph_face_side: side,
+                        village_count: villages, additional_links: links,
+                        vegetation_subdivisions: subdivisions, biome_version: BIOME_RECIPE_VERSION,
+                    })
+                }.unwrap();
+                // Include cube seams, poles, a real range of globe positions,
+                // non-unit inputs and invalid directions, not only flat earth.
+                for dir in (0..32).map(|i| {
+                    let y = 1. - 2. * (f64::from(i) + 0.5) / 32.;
+                    let angle = f64::from(i) * 2.399_963_229_728_653;
+                    let r = (1. - y * y).sqrt();
+                    DVec3::new(r * angle.cos(), y, r * angle.sin())
+                }).chain([
+                    DVec3::X, DVec3::Y, -DVec3::Y,
+                    DVec3::new(1., 1., 0.), DVec3::new(-1., 1., 1.),
+                    DVec3::new(3., -4., 5.), DVec3::ZERO,
+                    DVec3::new(f64::NAN, 1., 2.), DVec3::new(1., f64::INFINITY, 2.),
+                ]) {
+                    assert_ground_reference(&terrain, &support, dir, radius);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lightweight_movement_ground_keeps_exact_water_boundaries_and_retention() {
+        let support = WorldSupport::default();
+        for (elevation, expected_kind) in [
+            (-0.01, WaterKind::Lake),
+            (0., WaterKind::Wetland),
+            (2.4, WaterKind::Wetland),
+            (2.4_f64.next_up(), WaterKind::Dry),
+            (8., WaterKind::Dry),
+        ] {
+            let terrain = ForestTerrain::with_settings(42, 2000., ForestTerrainSettings {
+                broad_amplitude_m: 0., hill_amplitude_m: 0., detail_amplitude_m: 0.,
+                mean_elevation_m: elevation, lake_level_m: 0., wetland_height_m: 2.4,
+                wetland_min_moisture: 0., ..Default::default()
+            }).unwrap();
+            let dir = DVec3::Y;
+            let sample = terrain.sample(dir).unwrap();
+            assert_eq!(sample.water, expected_kind);
+            assert_ground_reference(&terrain, &support, dir, sample.ground_radius_m);
+            let restored = GlobalMovement::new_at_retained_support(
+                &terrain, &support, dir, DVec3::Z, 0., sample.ground_radius_m, 0.01, &settings(),
+            );
+            assert_eq!(restored.is_ok(), expected_kind == WaterKind::Dry);
+            if let Ok(restored) = restored {
+                assert_eq!(restored.foot_radius_m.to_bits(), sample.ground_radius_m.to_bits());
+            }
+        }
+    }
+
     /// A real shore of the seeded planet: dry start, straight way into depth.
     fn shore(t: &ForestTerrain) -> (DVec3, DVec3) {
         let depth = |d: DVec3| {

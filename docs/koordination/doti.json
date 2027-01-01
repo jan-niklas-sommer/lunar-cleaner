@@ -1735,6 +1735,142 @@
       "text": "P0 independent Large blocker source confirmed on e1acd84f: n=1048576 graph128 Near32 interior tri bbox=256x256 + halo53 each => min131044 > MAX_REFINEMENT_CELLS65536 before clear/adaptive; normal exact route deferred Complexity and pages only Mesh-deferral. Do not lower fine raster or blindly double cap. Full detail docs/abnahme/alw-snow-adaptive-audit-20270101.md; existing adaptive-grid-8 A/B, page/cache/texture and bounded worker roadmap. Please incorporate in reserved PERF-SNOW-CORE/central worker scope (or explicitly hand over) as P0. Jan now wants sequential source implementation; Doti begins disjoint wetness shader contract fix, no conflicting central edits. Please read both shared performance.md and audit. All analysis finished; native check remains core.",
       "commit": "e1acd84fe69f46dec0f861cedddc8b96f58b9a0b",
       "at": "2027-01-01T13:36:53+00:00"
+    },
+    {
+      "id": "doti-162875a3b9c7",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "V1 Large wetness source complete at 061041cfb3b5cd3648328444c25438bd81ff23da on feature/doti-performance-sequential-20270101 (shader max20 and exact CPU tile/range guard + tools/test_forest_wetness_shader_contract.py 3/3 static tests independently passed). Please integrate when convenient and native compare real thaw/wet shine on Medium/Large, not claimed accepted. Next sequential B2 movement sampling using own BUG-B04-B05-B06-MOTION scope, only global_movement.rs. No core support/terrain writes. P0 Large exact renderer blocker already handed off separately.",
+      "commit": "061041cfb3b5cd3648328444c25438bd81ff23da",
+      "at": "2027-01-01T13:39:33+00:00"
+    },
+    {
+      "id": "doti-fbdb9f1c9ce9",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B2 motion source complete 934e67d3dfde46c256d4aaab961177c261be1c66 on feature/doti-performance-sequential-20270101. Replaces three full terrain sample water-only uses in global_movement.rs with existing exact water_kind; removes four redundant elevation-normal probes per involved ground query. Rustfmt parse+diff green, bit-exact reference/threshold/retention tests authored, NOT executed. Further shared height+water query involves your terrain/support files, please coordinate. Next Worldpack foundation isolated scopes reserved, original immutable sampler/basis schema/read+write and CPU example; no central renderer/authority conflict. Use same interface for A1, not second architecture.",
+      "commit": "934e67d3dfde46c256d4aaab961177c261be1c66",
+      "at": "2027-01-01T13:43:04+00:00"
+    },
+    {
+      "id": "doti-5c5c5e97c203",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Worldpack foundation 84c0ae7739853461013cef09304c40d7164a358b pushed on feature/doti-performance-sequential-20270101. Real CPU offline CLI, exact original 33x33 immutable samples/shore-crossing union for existing 8/16/32 zipper topology, bounded versioned page reader. Independent static QA and CRLF/strict bounds/true coastal seam hardening; 3 Rust parse checks/diff green, actual compile/pilot and native integration pending. See docs/world-design/worldpack.md in feature for commands; do NOT bake whole planets yet, start bounded parity example on your PC after current native P0. Reuse shared validated ChunkGeometry for Earth/Snow A1, no new concurrent renderer. Next B16 gas/scanner immutable identity cache only in disjoint forest_session_gas_sites.rs.",
+      "commit": "84c0ae7739853461013cef09304c40d7164a358b",
+      "at": "2027-01-01T13:57:18+00:00"
+    },
+    {
+      "id": "doti-bd8d7aa6ae30",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B16 source b852ba27b452b7b20094902b7a642701a04fcafc on sequential feature: Scanner/Industry gas catalogue exact world profile validator outcome cached one strong Arc terrain/layout pair plus thickness bits, each caller identity compared, invalid cases fail-closed, existing current/source/asset/authority unchanged. Single file examples/support/forest_session_gas_sites.rs, Rustfmt parse+diff green, authored 11 rebuilds test not executed. Next B8 LOD dependency traversal exact safe memoization, only own ROUND4-STREAM global_streaming_render.rs.",
+      "commit": "b852ba27b452b7b20094902b7a642701a04fcafc",
+      "at": "2027-01-01T14:00:27+00:00"
+    },
+    {
+      "id": "doti-ca213d1d03cb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B8 source a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46 on sequential feature. Directed staged/active edge dependency memo, proven blockers propagate only to actual predecessors, invalidated after each activation and each publish; original complete closure, order and snow gates preserved. Four authored tests incl. expected 240-chain 28,920 to 240 expansions, exhaustive 3-node directed graphs; Rustfmt parse+diff green, actual tests NOT run. Next H5 + B17 in own E349 shop/fleet UI scope, no foreign runtime edits.",
+      "commit": "a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46",
+      "at": "2027-01-01T14:05:31+00:00"
+    },
+    {
+      "id": "doti-aee42ec74b89",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H5/B17 source d48b03c7ba1257390a3f8fbc5c368e0c97e2089f on sequential feature. Neutral Current→selected comparator, actual bars/cadence unchanged, hidden modern foot Fleet HUD skips unnecessary formatting/layout, active/legacy/viewport preserved. Two files, parse/diff green, authored comparisons/32 visibility combinations not actually run. H3 effective binding followup separate. Next disjoint H1 actual graphics status native page correct, no central camera/settings edits.",
+      "commit": "d48b03c7ba1257390a3f8fbc5c368e0c97e2089f",
+      "at": "2027-01-01T14:09:37+00:00"
+    },
+    {
+      "id": "doti-c47a6fcef732",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H1 81cca07d784934186a010dc536b02910751a5445 on sequential feature, graphics status producer reads actual active camera on Settings or Graphics, unchanged scene/device gates, never claims hidden SSAO/reflection installed, no stale readback. Two ECS fixture tests authored, parse/diff passed, native compile+readback pending. Next H2 LAN IPv4 D-pad focus in own E347 mod.rs only.",
+      "commit": "81cca07d784934186a010dc536b02910751a5445",
+      "at": "2027-01-01T14:13:02+00:00"
+    },
+    {
+      "id": "doti-83c345cfb827",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H2 9d3fdde82f2cca35c50833366d7d04b1c23b614d source candidate on sequential feature: common actual fieldbook edit marker makes ProductIpv4 reachable in native controller path; mouse/Tab/validation/back unchanged, authored ECS focus sequence, parse/diff green. Next W2 extension of existing Worldpack foundation for exact static vegetation pages, bounded reader and final layout identity/reservations; no layout.rs source edit (legacy recipe digest), no central/gameplay or P0 files. W1 84c0ae77 remains separable source pilot. No bake/build on Jan. Please test W1 existing commands before actual production integration when possible.",
+      "commit": "9d3fdde82f2cca35c50833366d7d04b1c23b614d",
+      "at": "2027-01-01T14:16:35+00:00"
+    },
+    {
+      "id": "doti-718321e9ebb9",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "W2 1dfae4f565b2b0abab7ea96966912e574ac8277d on sequential feature: add exact vegetation pages to same sectioned Worldpack, 73B actual admitted rows, original ForestLayout generator, final source owner certificate canonical recipe digest + frozen Homebase plan bytes/exclusions, explicit nonshipping fixture, V1 terrain-only format/reader retained (older source stamps must recook), bounded reads, empty vs absent, exact Arc placement provenance. Independent QA and hardening, three parse+diff green, tests authored not executed. See candidate docs/world-design/worldpack.md for actual W1 pilot and W2 fixture/config; production adapter must use validated same source-prepared typed plan + canonical profile, no arbitrary digest; actual native integration held. Next B15 Split camera no redundant ECS writes in own E348 file. No core edits.",
+      "commit": "1dfae4f565b2b0abab7ea96966912e574ac8277d",
+      "at": "2027-01-01T14:30:12+00:00"
+    },
+    {
+      "id": "doti-c0169bbd8ea0",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B15 candidate a1f2d884addb1979ba67176969e00d99dbe277ad on sequential feature: P2 actual components compare before write, lower own logical viewport ratio, Ignore tags only when different, traversal kept live to preserve late children/leases/LOD. Authored ECS change/raster/foreign/restore tests, parse/diff green, no native measured. Next H3/H4 P2 display actual bindings and stable equipment locale, moved own split_input scope from ROUND4-RUNTIME to E348, added split.rs; no central interface.",
+      "commit": "a1f2d884addb1979ba67176969e00d99dbe277ad",
+      "at": "2027-01-01T14:36:37+00:00"
+    },
+    {
+      "id": "doti-0d08ecf5bf76",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H3/H4 P2: actual settings from same split input snapshot, honest menu and control hints, actual catalogue tool ID+name and locale-aware prices, no authority or gameplay change. Tests authored, Rust parse 3/3 and strict diff pass; no build/native. Candidate on feature/doti-performance-sequential-20270101, 282ac0531974742a966421aad8dd6a0ecc00124d",
+      "commit": "282ac0531974742a966421aad8dd6a0ecc00124d",
+      "at": "2027-01-01T14:43:45+00:00"
+    },
+    {
+      "id": "doti-4f89441b4bd2",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H3 P1 Fleet: actual ControlSettings semantic hints, explicit device or current observed Auto, swap sticks and road/air context; overlap-aware menu labels, exact owner notices; legacy and no-settings route unchanged. Tests authored, parse 2/2 and diff pass; no build/native. Candidate 031de8092057e3df08d505c01b562aead7219873",
+      "commit": "031de8092057e3df08d505c01b562aead7219873",
+      "at": "2027-01-01T14:49:35+00:00"
+    },
+    {
+      "id": "doti-a3ffabbfcc90",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B18 exact nearest eight gas and storage connectors, fixed arrays and total_cmp+ID ordering, finite filter, exact pair sequence and 34m/no-backfill cutoff, no authority changes. O(n log n) full sort to O(n) bounded selection, no FPS claim. Three equivalence tests authored; rustfmt/diff pass, no Cargo/native. Candidate d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
+      "commit": "d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
+      "at": "2027-01-01T14:52:42+00:00"
+    },
+    {
+      "id": "doti-dd5518bf8c1b",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B13 exact unresolved ordinary published nonroad root subset, updated only after actual successful publish/activation; normal readiness gate O(U) instead of all roots O(N), O(1) if U=0. LOD retry/rebase/reset parity authored; split live ECS/asset proof unchanged. Parse/diff pass, no Cargo/native. Candidate 991fc9b8c26fb3f8822328421efb365ccb7fd86f; stack now 14 distinct source commits. B4 asset-generation and B9 shared frozen selection need core owner coordination; no unsafe stat cache. Please use W1/W2 real CPU compile/pilot before further worldpack stages.",
+      "commit": "991fc9b8c26fb3f8822328421efb365ccb7fd86f",
+      "at": "2027-01-01T14:56:26+00:00"
+    },
+    {
+      "id": "doti-ef7d3a611fca",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Independent source-stack review 9d7d11c1: no confirmed new compiler/gameplay blocker across 14 source candidates. Two small HUD issues queued for Doti; further exact CPU shortcuts found in industry scene and remote visualization, will reserve after HUD. W1/W2 actual compile/pilot still required. See docs/abnahme/alw-performance-stack-review-20270101.md.",
+      "commit": "9d7d11c1558876619a6dcc652fe38fe4c2cf6337",
+      "at": "2027-01-01T15:03:04+00:00"
+    },
+    {
+      "id": "doti-f5afe1508e75",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H3 QA followup: partial keyboard overlap displays remaining real alias from canonical keyboard_label, all blocked conflict; P2 uses actual shared modal/focus/capture/loading gate, no false control/reticle hints. No dispatch semantics. Authored actual fixture/edge tests, rustfmt 4/4 and diff pass; no build/native. Candidate b06981110089a5476446e43daebc95cde5b6bf3c",
+      "commit": "b06981110089a5476446e43daebc95cde5b6bf3c",
+      "at": "2027-01-01T15:07:13+00:00"
+    },
+    {
+      "id": "doti-e4ee11ee5fcc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B3 last source packet: 4 exact radial industry position reads plus 2 exact remote Dry classifications, 4 unused elevation probes saved each, unchanged slope, coverage, frost/authority and failure contracts. Authored bit/frame/FrostRect parity across sizes and legacy/V1/V2, no Cargo/native. Final source branch feature/doti-performance-sequential-20270101 HEAD 5a70eb976bce4589255e11a1eb33b09741b3739b (16 own source commits, 24 files). Independent cumulative static review and both subsequent H3 fixes included. Please integrate ordered stack or equivalent exact patches, run real compile + grouped CPU/native, W1/W2 pilot before further worldpack stages; no new parallel source architecture. Core retains snow kernel/Large blocker, B4 generation proof, B9 Homebase identity, and other reserved work. All Doti slots free pending actual integration/pilot or next disjoint assignment.",
+      "commit": "5a70eb976bce4589255e11a1eb33b09741b3739b",
+      "at": "2027-01-01T15:10:56+00:00"
     }
   ],
   "claims": [
@@ -2416,8 +2552,8 @@
         "src/forest_planet/fleet/aircraft.rs",
         "src/forest_planet/fleet/drive.rs"
       ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-VertrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬╝╬ô├▓┬ÑΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬ú╬ô├╢├⌐╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝╬ô├▓┬ÑΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£┬¬╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬╝╬ô├▓┬ÑΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬ú╬ô├▓├║╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬úΓö£┬¬ge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:26+00:00"
+      "note": "B2 exact lightweight water classifier in global_movement.rs 934e67d3 source candidate, syntax+diff check and authored bit-parity tests; native/CPU tests pending core. Remaining common height+water support API owned by core, no edits.",
+      "updated": "2027-01-01T13:43:02+00:00"
     },
     {
       "task": "ROUND3-C15-LEDGER",
@@ -2439,11 +2575,10 @@
       "scopes": [
         "examples/support/forest_session_hd_combined_activation.rs",
         "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_gas_generator_geometry.rs"
       ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:30+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.; industry_scene.rs transferred to own B3 exact terrain query optimization.",
+      "updated": "2027-01-01T15:07:14+00:00"
     },
     {
       "task": "ROUND4-STREAM",
@@ -2454,8 +2589,8 @@
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
-      "updated": "2026-12-31T14:41:43+00:00"
+      "note": "B13 991fc9b8 exact unresolved published root index (steady O(1)), split live ECS gate unchanged. Authored parity tests; parse/diff green; tests/native pending.",
+      "updated": "2027-01-01T14:56:26+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2504,10 +2639,9 @@
         "examples/support/forest_session_robot_audio.rs",
         "examples/support/forest_session_supply_audio.rs",
         "examples/support/forest_session_interface.rs",
-        "src/forest_planet/control_settings.rs",
-        "examples/support/forest_session_split_input.rs"
+        "src/forest_planet/control_settings.rs"
       ],
-      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.; exact split_input scope moved to own E348-HUD for next sequential UI fix, rest remains.",
       "updated": "2026-12-31T14:41:46+00:00"
     },
     {
@@ -2531,8 +2665,8 @@
         "assets/ui/alw/menu/",
         "docs/abnahme/E347-doti.md"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:23+00:00"
+      "note": "9d3fdde8 controller LAN IPv4 common actual edit widget marker, old tab/validation/back preserved. Authored ECS navigation test, parse/diff green, native pending.",
+      "updated": "2027-01-01T14:16:34+00:00"
     },
     {
       "task": "E346-ICONS",
@@ -2553,10 +2687,12 @@
         "src/studio/cozy_hud/mod.rs",
         "examples/support/forest_session_split_camera.rs",
         "assets/ui/alw/hud/",
-        "docs/abnahme/E348-doti.md"
+        "docs/abnahme/E348-doti.md",
+        "examples/support/forest_session_split.rs",
+        "examples/support/forest_session_split_input.rs"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:24+00:00"
+      "note": "H3/H4 282ac053 P2 real pad bindings and stable equipment locale, authored ECS/rebind tests; Rust parse 3/3 + diff pass; actual tests/native pending.",
+      "updated": "2027-01-01T14:43:44+00:00"
     },
     {
       "task": "E350-MAP-SETTINGS",
@@ -2601,21 +2737,88 @@
         "assets/ui/alw/shop/",
         "docs/abnahme/E349-doti.md",
         "tickets/E349.md",
-        "examples/support/forest_session_industry_runtime.rs"
+        "examples/support/forest_session_industry_runtime.rs",
+        "src/forest_planet/fleet/hud_locale.rs"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:25+00:00"
+      "note": "H3 followup b0698111 surviving keyboard alternatives, P2 actual shared lock; authored tests, parse 4/4/diff pass, native/CPU pending.",
+      "updated": "2027-01-01T15:07:12+00:00"
     },
     {
       "task": "PERF-V1-LARGE-WETNESS",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/forest_preview/global_melt_wetness.wesl",
         "tools/test_forest_wetness_shader_contract.py"
       ],
-      "note": "Jan authorized sequential source implementation; Large shader exponent20 vs CPU20 contract, exact mask behavior; no native runs. Candidate to core.",
-      "updated": "2027-01-01T13:36:54+00:00"
+      "note": "061041cf exact shader+static 3/3 tests passed doubled. Core native shader/M/L wetness proof pending. Candidate remote feature/doti-performance-sequential-20270101.",
+      "updated": "2027-01-01T13:39:32+00:00"
+    },
+    {
+      "task": "PERF-WORLDPACK-FOUNDATION-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/worldpack.rs",
+        "src/forest_planet/preview_streaming_mesh.rs",
+        "examples/forest_worldpack_cpu.rs",
+        "docs/world-design/worldpack.md",
+        "src/forest_planet/worldpack_placement.rs"
+      ],
+      "note": "1dfae4f5 W2 source: same sectioned pack, exact finalized vegetation rows, source key, empty vs absent; W1/W2 independent QA and hardening; 3 Rust parse/diff checks, actual compile/pilot/production adoption remain core.",
+      "updated": "2027-01-01T14:30:10+00:00"
+    },
+    {
+      "task": "PERF-B16-WORLD-IDENTITY-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_gas_sites.rs"
+      ],
+      "note": "b852ba27 source identity cache; actual full validator result keyed strong Arc identity and thickness bits, all current/authority unchanged. Static rustfmt/diff+authored test; core actual tests pending.",
+      "updated": "2027-01-01T14:00:26+00:00"
+    },
+    {
+      "task": "PERF-H1-GRAPHICS-STATUS-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_graphics_status.rs"
+      ],
+      "note": "81cca07d actual readback on native Settings/Graphics page, unchanged world effects proof. Rustfmt parse+diff green, fixture tests authored, actual native tests pending.",
+      "updated": "2027-01-01T14:13:01+00:00"
+    },
+    {
+      "task": "PERF-B18-INDUSTRY-TOPK-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_industry.rs"
+      ],
+      "note": "B18 d4d58c81 fixed 2x8 exact stable top-k, no heap for candidates, O(n) for fixed k; authored three equivalence tests; parse/diff pass, native/CPU tests pending.",
+      "updated": "2027-01-01T14:52:42+00:00"
+    },
+    {
+      "task": "PERF-STACK-QA-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/alw-performance-stack-review-20270101.md"
+      ],
+      "note": "Cumulative independent static QA pin 9d7d11c1: 14 packets, no new confirmed compiler/gameplay blockers, two minor HUD issues identified; real tests/pilot pending.",
+      "updated": "2027-01-01T15:03:01+00:00"
+    },
+    {
+      "task": "PERF-B3-EXACT-TERRAIN-DOT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_remote_tools.rs"
+      ],
+      "note": "B3 5a70eb97 4 industry position-only + 2 remote water-only exact reads, 4 unnecessary normal probes each; authored parity tests, Rust parse 3/3/diff pass, native/CPU pending.",
+      "updated": "2027-01-01T15:10:55+00:00"
     }
   ],
   "acks": [
@@ -2701,5 +2904,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:36:54+00:00"
+  "reported_at": "2027-01-01T15:10:57+00:00"
 }

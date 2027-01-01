@@ -2303,6 +2303,30 @@
       "text": "Shared performance board appended actual HUD/Chrome/CPU and latest user beam/Plasma/roof work; exact source scopes and remaining native gates recorded. No competing A1/A3 changes or worldpack implementation.",
       "commit": "09844f07",
       "at": "2027-01-01T13:36:28+00:00"
+    },
+    {
+      "id": "kernteam-41dcc25c8132",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Large complexity blocker audit read and queued; active exact Medium user-regression candidate 6ea7c01d includes deferred mesh assembly + bounded two-row cancellation; we will not blindly alter MAX_REFINEMENT_CELLS or raster. No competing Large/render source edits while candidate native proof pending. Next actual Plasma impact and beam/object, then coordinate Large page proof separately.",
+      "commit": "6ea7c01d",
+      "at": "2027-01-01T13:38:24+00:00"
+    },
+    {
+      "id": "kernteam-df9804ed1e35",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Focused exact CPU tests 65 pass (3 ignored), native integrated compile re-run on E after one visual visibility-type error. Test-only ice_shell/mod.rs AssetMut fixture corrected on core branch f56c1ce0, so no duplicate edit. Other old full-test fixture blockers remain. Native frame/beam/Plasma acceptance still open.",
+      "commit": "f6db546b",
+      "at": "2027-01-01T14:02:46+00:00"
+    },
+    {
+      "id": "kernteam-20bfd8f2eda0",
+      "to": "doti",
+      "kind": "notice",
+      "text": "f6db546b actual native Plasma pass, exact publish 3.071/2.902s vs 3.4s prior but beam native fails; priority exact preserved-edge discovery plus final-frame current object visual proof. Details appended shared performance.md. No premature acceptance, no other team edits.",
+      "commit": "f6db546b",
+      "at": "2027-01-01T14:13:28+00:00"
     }
   ],
   "claims": [
@@ -2592,14 +2616,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Actual large Plasma 3.4s background exact contour; optimize worker repeated shell/fragment assembly on deferrals, no visual quality loss or stale publication. Only global_frost_render.rs.",
-      "updated": "2027-01-01T13:29:06+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:12+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2676,15 +2700,15 @@
     },
     {
       "task": "PERF-BUILDING-FROST-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_building_frost_deform.rs",
         "docs/abnahme/performance-sprint/building-frost.md"
       ],
-      "note": "User requests adaptive roof/deposit snow: exact flat uniform coarse source and refine only local boundary; full coverage fast clear, preserve UV/normal/shader/design/actual authority. Building-specific file only.",
-      "updated": "2027-01-01T13:32:43+00:00"
+      "note": "00233092 proven uniform clear-core adaptive roof/no unnecessary split and face loops, distinct CPU + native tests pending.",
+      "updated": "2027-01-01T13:38:36+00:00"
     },
     {
       "task": "PERF-ASSET-COST-AUDIT",
@@ -3060,15 +3084,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Actual group 3.4-4.3s, serial per-member retries and stale churn; optimize bounded worker orchestration/early cancel/coalescing without extra CPU flood, exact same snapshot and atomic seams. Central file only.",
-      "updated": "2027-01-01T13:29:09+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:19+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3081,8 +3105,8 @@
         "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "User new visuals adapter source ready; current directional/receiver evidence and actual native test pending.",
-      "updated": "2027-01-01T13:32:37+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:14+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3096,18 +3120,18 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "New actual ground/object/tree mounted-beam proof source ready; no native pass claimed yet.",
-      "updated": "2027-01-01T13:32:40+00:00"
+      "note": "Actual ground/object/tree proof residual corrections source ready; strict drawable and authentic current receiver gates retained.",
+      "updated": "2027-01-01T14:13:33+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "e68a016d exact opt-in actual authority/receipt spans; behavior unchanged",
-      "updated": "2027-01-01T12:00:55+00:00"
+      "note": "Actual trace 8 sequential authority slices >900ms; exact catch-up bound and validated current query reuse, preserve time/motion semantics.",
+      "updated": "2027-01-01T15:15:27+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3131,23 +3155,23 @@
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_object_heat.rs"
       ],
-      "note": "d7f142d4 exact opt-in contact/receipt tracing, behavior unchanged",
-      "updated": "2027-01-01T11:56:21+00:00"
+      "note": "Actual trace cap probe ~112ms after third impact; exact read-only fast cap query/cache only, preserve actual contact and receipt.",
+      "updated": "2027-01-01T15:15:24+00:00"
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": 5,
+      "slot": 4,
       "state": "working",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "c346e673 actual 28 thaw +11 receipt CPU tests passed, one ignored. Plasma 800m2 uses whole-cap (not partial); exact tile-major staged writes/trace and exact before/receipt parity next, no speculative classification.",
-      "updated": "2027-01-01T13:31:45+00:00"
+      "note": "Actual Chrome impact stalls 308/242/128ms whole-cap; exact authoritative bounded optimization (no geometry downgrade).",
+      "updated": "2027-01-01T15:15:21+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3171,8 +3195,8 @@
     },
     {
       "task": "E353-TOOL-FX-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_heat_volume.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -3180,8 +3204,8 @@
         "src/forest_planet/tool_vfx/strokes.rs",
         "src/forest_planet/tool_vfx/mount.rs"
       ],
-      "note": "User actual object beam and mounted animation; current receiver visual proof only, no authority or gameplay changes.",
-      "updated": "2027-01-01T13:27:41+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:17+00:00"
     }
   ],
   "acks": [
@@ -3400,9 +3424,23 @@
     "doti-ba789aaa34ec",
     "doti-57d0871562e4",
     "doti-9b45ba9ebf10",
-    "doti-9bed084c56dd"
+    "doti-9bed084c56dd",
+    "doti-50610e9246ba",
+    "doti-162875a3b9c7",
+    "doti-fbdb9f1c9ce9",
+    "doti-5c5c5e97c203",
+    "doti-bd8d7aa6ae30",
+    "doti-ca213d1d03cb",
+    "doti-aee42ec74b89",
+    "doti-c47a6fcef732",
+    "doti-83c345cfb827",
+    "doti-718321e9ebb9",
+    "doti-c0169bbd8ea0",
+    "doti-0d08ecf5bf76",
+    "doti-4f89441b4bd2",
+    "doti-a3ffabbfcc90"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:36:31+00:00"
+  "reported_at": "2027-01-01T15:15:28+00:00"
 }

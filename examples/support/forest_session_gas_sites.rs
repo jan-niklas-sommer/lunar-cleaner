@@ -8,7 +8,7 @@ use global_gas_sites::{GasCatalogue,GasSite,GAS_HALF_M,GAS_SITE_RADIUS_M};
 use global_supply::{GasFieldId,BuildKind,BuildingId,Building};
 use thaw::{FrostFace,FrostTileKey};
 use preview_world_support::NormalHomebasePlan;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,sync::{Arc,Mutex}};
 
 /// Direction is the real existing scanner result, not a localised string
 /// used for game logic. Only its final UI caption depends on language.
@@ -187,15 +187,57 @@ impl GasSiteProof{
         bridge.extended_world_identity()==Some(self.identity)&&bridge.source_sequence()==Some(self.source)&&bridge.fault().is_none()&&id==self.id&&ground==self.ground
     }
 }
+/// Only the exact immutable terrain/layout and requested frost thickness
+/// participate in the save-profile validation. Keep one strong Arc pair:
+/// allocator address reuse cannot make a replacement world hit this cache,
+/// and the still-live shared layout cannot be edited in place via Arc::get_mut.
+/// A None identity is the actual failed validation, also safe to reuse for
+/// these same immutable inputs. The caller's identity is never cached as proof.
+struct CatalogueProfileIdentity {
+    terrain: Arc<ForestTerrain>,
+    layout: Arc<ForestLayout>,
+    thickness_bits: u64,
+    identity: Option<save::ForestWorldIdentity>,
+}
+#[derive(Default)]
+struct CatalogueProfileCache {
+    entry: Mutex<Option<CatalogueProfileIdentity>>,
+    #[cfg(test)]
+    rebuilds: std::sync::atomic::AtomicUsize,
+}
+impl CatalogueProfileCache {
+    fn confirms(&self, terrain: &Arc<ForestTerrain>, layout: &Arc<ForestLayout>,
+        forest: &save::ForestWorldIdentity) -> bool {
+        // Still compare every caller's entire identity with the actual
+        // computed identity. A foreign claim cannot populate a positive
+        // result, including after a valid cache hit for this world.
+        let thickness = forest.nominal_frost_thickness_m;
+        let thickness_bits = thickness.to_bits();
+        let Ok(mut entry) = self.entry.lock() else { return false; };
+        if !entry.as_ref().is_some_and(|e|
+            Arc::ptr_eq(&e.terrain,terrain) && Arc::ptr_eq(&e.layout,layout)
+                && e.thickness_bits == thickness_bits) {
+            let identity = global_save_adapter::global_save_profile(terrain,layout,thickness)
+                .ok().map(|p| p.identity().clone());
+            *entry = Some(CatalogueProfileIdentity {
+                terrain: Arc::clone(terrain), layout: Arc::clone(layout), thickness_bits, identity,
+            });
+            #[cfg(test)]
+            self.rebuilds.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        }
+        entry.as_ref().and_then(|e|e.identity.as_ref()) == Some(forest)
+    }
+}
 struct Resident{root:Entity,frame:LocalFrame,last:LocalFrame,prepared:bool}
 #[derive(Resource)]
-pub(super) struct NativeGasSites{catalogue:GasCatalogue,asset:Handle<WorldAsset>,shape:Option<(Vec3,Vec3)>,rows:BTreeMap<GasFieldId,Resident>}
+pub(super) struct NativeGasSites{catalogue:GasCatalogue,asset:Handle<WorldAsset>,shape:Option<(Vec3,Vec3)>,rows:BTreeMap<GasFieldId,Resident>,
+    profile_cache:CatalogueProfileCache}
 impl NativeGasSites{
     pub(super) fn install(world:&mut World)->Result<(),String>{
         if world.contains_resource::<Self>(){return Err("gas catalogue already registered".into());}
         let view=world.resource::<WorldView>();let catalogue=GasCatalogue::derive(&view.terrain,&view.layout)?;
         let asset=world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(PATH));
-        world.insert_resource(Self{catalogue,asset,shape:None,rows:BTreeMap::new()});Ok(())
+        world.insert_resource(Self{catalogue,asset,shape:None,rows:BTreeMap::new(),profile_cache:CatalogueProfileCache::default()});Ok(())
     }
     pub(super) fn refresh(world:&mut World){if !world.contains_resource::<Self>(){return;}
         world.resource_scope(|world,mut gas:Mut<Self>|{
@@ -223,7 +265,7 @@ impl NativeGasSites{
     }
     pub(super) fn confirms_catalogue(&self,world:&World,forest:&save::ForestWorldIdentity)->bool{
         self.current(world)&&world.get_resource::<WorldView>().is_some_and(|v|
-            global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))
+            self.profile_cache.confirms(&v.terrain,&v.layout,forest))
     }
     /// Cold actual loaded checkpoint validates its own frost and immutable
     /// seed-derived source anchor, not the current old session's state.
@@ -366,6 +408,77 @@ impl NativeGasSites{
                 world.entity_mut(r.root).insert(Visibility::Inherited);r.prepared=true;
             }
         }Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod gas_profile_cache_regressions {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn exact_world_profile_cache_hits_only_for_the_same_immutable_inputs() {
+        let terrain = Arc::new(ForestTerrain::new(42,2000.).unwrap());
+        let layout = Arc::new(ForestLayout::new(&terrain,layout::ForestLayoutSettings::default()).unwrap());
+        let actual = global_save_adapter::global_save_profile(&terrain,&layout,0.15).unwrap().identity().clone();
+        let cache = CatalogueProfileCache::default();
+        let count = || cache.rebuilds.load(Ordering::Relaxed);
+
+        // A forged identity first must not seed a positive cache entry.
+        let mut foreign = actual.clone();
+        foreign.layout.recipe_digest[0] ^= 1;
+        assert!(!cache.confirms(&terrain,&layout,&foreign));
+        assert_eq!(count(),1);
+        assert!(cache.confirms(&Arc::clone(&terrain),&Arc::clone(&layout),&actual));
+        assert!(!cache.confirms(&terrain,&layout,&foreign));
+        assert_eq!(count(),1);
+
+        // Frost thickness is an actual profile input, not a rounded setting.
+        let other_thickness = f64::from_bits(0.15_f64.to_bits()+1);
+        let other_profile = global_save_adapter::global_save_profile(&terrain,&layout,other_thickness)
+            .unwrap().identity().clone();
+        assert_ne!(other_profile.nominal_frost_thickness_m.to_bits(),actual.nominal_frost_thickness_m.to_bits());
+        assert!(cache.confirms(&terrain,&layout,&other_profile));
+        assert!(cache.confirms(&terrain,&layout,&other_profile));
+        assert_eq!(count(),2);
+        assert!(cache.confirms(&terrain,&layout,&actual));
+        assert_eq!(count(),3);
+
+        // Identical numerical settings do not suffice to hit on replacement
+        // Arcs, even when full recomputation gives exactly the same identity.
+        let replacement_terrain = Arc::new(ForestTerrain::new(42,2000.).unwrap());
+        assert!(cache.confirms(&replacement_terrain,&layout,&actual));
+        assert_eq!(count(),4);
+        let replacement_layout = Arc::new(ForestLayout::new(&replacement_terrain,layout::ForestLayoutSettings::default()).unwrap());
+        assert!(cache.confirms(&replacement_terrain,&replacement_layout,&actual));
+        assert_eq!(count(),5);
+        // The previously used layout is deliberately no longer cached.
+        assert!(cache.confirms(&replacement_terrain,&layout,&actual));
+        assert_eq!(count(),6);
+
+        // Mismatched world inputs must fail through the original validator.
+        let invalid_terrain = Arc::new(ForestTerrain::new(95,2000.).unwrap());
+        assert!(global_save_adapter::global_save_profile(&invalid_terrain,&layout,0.15).is_err());
+        assert!(!cache.confirms(&invalid_terrain,&layout,&actual));
+        assert!(!cache.confirms(&invalid_terrain,&layout,&actual));
+        assert_eq!(count(),7);
+        assert!(cache.confirms(&terrain,&layout,&actual));
+        assert_eq!(count(),8);
+
+        // A failing thickness must not become a positive proof or force the
+        // same invalid full validation each rendered frame. Distinct bits
+        // still miss; returning to valid data proves failure is not sticky.
+        let mut invalid = actual.clone();
+        invalid.nominal_frost_thickness_m = 0.0;
+        assert!(!cache.confirms(&terrain,&layout,&invalid));
+        assert!(!cache.confirms(&terrain,&layout,&invalid));
+        assert_eq!(count(),9);
+        invalid.nominal_frost_thickness_m = -0.0;
+        assert!(!cache.confirms(&terrain,&layout,&invalid));
+        assert_eq!(count(),10);
+        assert!(cache.confirms(&terrain,&layout,&actual));
+        assert_eq!(count(),11);
     }
 }
 

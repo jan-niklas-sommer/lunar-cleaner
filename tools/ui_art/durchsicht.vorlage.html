@@ -1,0 +1,35 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UI-Grafiken durchsehen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#16404b;color:#fff1d6;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 28px;background:#0f313b;border-bottom:1px solid #2f6a75}
+h1{font:700 22px Georgia,serif;margin:0}header p{margin:0;flex:1 1 200px;color:#bcd9d8}
+button{font:inherit;font-weight:600;color:#fff1d6;background:#235663;border:1px solid #4b8792;border-radius:8px;padding:8px 14px;cursor:pointer}button:hover{background:#2d6b79}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #99d5e7;outline-offset:2px}#kopieren{background:#f8b85a;border-color:#f8b85a;color:#183c45}
+main{max-width:1500px;margin:0 auto;padding:8px 28px 80px}h2{font:700 26px Georgia,serif;margin:44px 0 4px}section>p{margin:0;color:#bcd9d8;max-width:70ch}
+.karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:28px 24px;margin-top:18px}.gross .karten{grid-template-columns:repeat(auto-fill,minmax(620px,1fr))}.riesig .karten{grid-template-columns:1fr}
+article{min-width:0}.paar figure:only-child{flex:0 0 calc(50% - 5px)}h3{font-size:17px;margin:0 0 6px}.paar{display:flex;gap:10px}figure{margin:0;flex:1;min-width:0}figure>img,.neu img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#1d525e;border-radius:10px}
+.riesig figure>img,.riesig .neu img{aspect-ratio:15/16}figcaption{font-size:14px;color:#bcd9d8;padding-top:3px;min-height:24px}.neu{position:relative;cursor:crosshair}
+.pin{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:#e8502a;border:2px solid #fff;color:#fff;font:700 13px/22px "Segoe UI";text-align:center;pointer-events:none}
+ol{list-style:none;margin:0;padding:0}li{display:flex;gap:8px;align-items:center;margin-bottom:6px}li b{width:20px}li input{flex:1;min-width:0}li button{padding:6px 10px}
+input,textarea{font:inherit;color:#fff1d6;background:#0f313b;border:1px solid #4b8792;border-radius:8px;padding:7px 10px}textarea{width:100%;resize:vertical;margin-top:8px}::placeholder{color:#9dc0c2}
+.wahl{display:flex;gap:8px}.wahl button{flex:1}[data-w=passt][aria-pressed=true]{background:#b5e5b1;color:#173b2b;border-color:#b5e5b1}[data-w=nochmal][aria-pressed=true]{background:#e8502a;border-color:#e8502a}
+#aus{width:100%;height:220px;margin:16px 0}@media(max-width:700px){main,header{padding-left:16px;padding-right:16px}.karten,.gross .karten{grid-template-columns:1fr}}
+</style>
+<header><h1>UI-Grafiken durchsehen</h1><p>Klick ins neue Bild setzt eine Markierung.</p><span id="stand" aria-live="polite"></span><button id="kopieren" type="button">Rückmeldung kopieren</button></header>
+<main><textarea id="aus" hidden readonly aria-label="Rückmeldung als Text"></textarea><!--INHALT--></main>
+<script>
+const KEY='ui-durchsicht-1';let D={};try{D=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const von=id=>D[id]??={w:'',n:'',p:[]},sichern=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch{}stand()};
+const A=[...document.querySelectorAll('article')];
+function stand(){const n=A.filter(a=>{const d=D[a.dataset.id];return d&&(d.w||d.n||d.p.length)}).length;document.getElementById('stand').textContent=n+' von '+A.length+' bewertet'}
+function zeige(a){const d=von(a.dataset.id),box=a.querySelector('.neu'),ol=a.querySelector('ol');box.querySelectorAll('.pin').forEach(p=>p.remove());ol.replaceChildren();
+ d.p.forEach((p,i)=>{const s=document.createElement('span');s.className='pin';s.textContent=i+1;s.style.left=p.x+'%';s.style.top=p.y+'%';box.append(s);
+  const li=document.createElement('li'),b=document.createElement('b'),t=document.createElement('input'),x=document.createElement('button');b.textContent=i+1;t.value=p.t;t.placeholder='Was soll besser werden?';t.setAttribute('aria-label','Markierung '+(i+1)+' bei '+a.dataset.name);t.oninput=()=>{p.t=t.value;sichern()};x.type='button';x.textContent='Entfernen';x.onclick=()=>{d.p.splice(i,1);sichern();zeige(a)};li.append(b,t,x);ol.append(li)});
+ a.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',d.w==b.dataset.w));a.querySelector('textarea').value=d.n}
+for(const a of A){zeige(a);const d=()=>von(a.dataset.id);a.querySelector('.neu').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();d().p.push({x:Math.round((e.clientX-r.left)/r.width*100),y:Math.round((e.clientY-r.top)/r.height*100),t:''});d().w='nochmal';sichern();zeige(a);a.querySelector('li:last-child input').focus({preventScroll:true})};
+ a.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{d().w=d().w==b.dataset.w?'':b.dataset.w;sichern();zeige(a)});a.querySelector('textarea').oninput=e=>{d().n=e.target.value;sichern()}}
+stand();
+document.getElementById('kopieren').onclick=async e=>{const z=['Rückmeldung UI-Grafiken'];const ok=[];for(const a of A){const d=D[a.dataset.id];if(!d)continue;if(d.w=='passt'&&!d.n&&!d.p.length){ok.push(a.dataset.name);continue}if(!d.w&&!d.n&&!d.p.length)continue;
+  z.push('',a.dataset.name+' ['+a.dataset.id+']: '+(d.w||'ohne Urteil')+(d.n?' – '+d.n:''));d.p.forEach((p,i)=>z.push('  '+(i+1)+'. bei '+p.x+' % von links, '+p.y+' % von oben: '+(p.t||'(ohne Text)')))}
+ if(ok.length)z.push('','Passt: '+ok.join(', '));const t=z.join('\n'),f=document.getElementById('aus');f.value=t;f.hidden=false;let k=true;try{await navigator.clipboard.writeText(t)}catch{f.select();k=document.execCommand('copy')}e.target.textContent=k?'Kopiert':'Text unten markieren und kopieren';setTimeout(()=>e.target.textContent='Rückmeldung kopieren',2500)};
+</script></html>

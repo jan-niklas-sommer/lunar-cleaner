@@ -164,6 +164,66 @@ impl DecorRuntimeTick {
 /// pending transition on failure, but it is never exposed to movement/render;
 /// retry exactly that transition before computing another. This preserves
 /// hysteresis/identity without a second layout generation or replay of removals.
+/// Exact subset of published ordinary non-road roots without an active LOD.
+/// This is only an index of the renderer's logical DecorPresence, not ECS
+/// visibility, asset readiness or a second lifetime/LOD owner. Both the
+/// published map and private renderer change in the same exclusive owner.
+/// Roads belong to the separate chart presenter; optional detail-only render
+/// records are not ordinary published residents and cannot certify them.
+#[derive(Default)]
+struct UnreadyDecorRoots {
+    directions: BTreeMap<DecorId, DVec3>,
+}
+
+impl UnreadyDecorRoots {
+    fn publish_delta(
+        &mut self,
+        delta: &DecorDelta,
+        mut visible: impl FnMut(DecorId) -> bool,
+    ) {
+        for id in &delta.removed {
+            self.directions.remove(id);
+        }
+        for row in delta.added.iter().chain(&delta.lod_changed) {
+            let anchor = match &row.anchor {
+                DecorAnchor::Vegetation(a) => a.direction,
+                DecorAnchor::Building(a) => a.direction,
+                DecorAnchor::Road(_) => continue,
+            };
+            let id = row.id();
+            // The renderer retains the previous active LOD while a replacement
+            // loads. A pending replacement alone must never block that root.
+            if visible(id) {
+                self.directions.remove(&id);
+            } else {
+                self.directions.insert(id, anchor);
+            }
+        }
+    }
+
+    fn confirm_activation(
+        &mut self,
+        activated: usize,
+        mut visible: impl FnMut(DecorId) -> bool,
+    ) {
+        // Activation is the sole ordinary record mutation outside a published
+        // delta and can only increase logical readiness. Hidden/rejected
+        // pair(s) remain indexed. With zero activations, do not inspect roots.
+        if activated != 0 {
+            self.directions.retain(|id, _| !visible(*id));
+        }
+    }
+
+    fn ready_within(&self, observer: DVec3, radius_m: f64, planet_radius: f64) -> bool {
+        // Same exact arc, strict comparison and ID order as the old predicate,
+        // but only for roots without an active LOD. In steady state this is
+        // empty; fully ready roots never consume an atan2 or a map lookup.
+        self.directions.values().all(|&anchor| {
+            observer.cross(anchor).length().atan2(observer.dot(anchor)) * planet_radius > radius_m
+        })
+    }
+}
+
 #[derive(Resource)]
 pub struct GlobalDecorRuntime {
     profile: Profile,
@@ -172,6 +232,7 @@ pub struct GlobalDecorRuntime {
     render: GlobalDecorRender,
     support: WorldSupport,
     published: BTreeMap<DecorId, DecorResident>,
+    unready: UnreadyDecorRoots,
     villages: BTreeSet<VillageId>,
     pending: Option<DecorDelta>,
     applied_direction: Option<DVec3>,
@@ -202,6 +263,7 @@ impl GlobalDecorRuntime {
             render: GlobalDecorRender::default(),
             support: WorldSupport::default(),
             published: BTreeMap::new(),
+            unready: UnreadyDecorRoots::default(),
             villages: BTreeSet::new(),
             pending: None,
             applied_direction: None,
@@ -263,18 +325,7 @@ impl GlobalDecorRuntime {
         self.visible_roots_within(observer,radius_m,planet_radius)
     }
     fn visible_roots_within(&self,observer:DVec3,radius_m:f64,planet_radius:f64)->bool{
-        self.published.values().all(|r| {
-            let anchor = match &r.anchor {
-                DecorAnchor::Vegetation(a) => a.direction,
-                DecorAnchor::Building(a) => a.direction,
-                DecorAnchor::Road(_) => return true,
-            };
-            observer.cross(anchor).length().atan2(observer.dot(anchor)) * planet_radius > radius_m
-                || self
-                    .render
-                    .presence(r.id())
-                    .is_some_and(|p| p.visible.is_some())
-        })
+        self.unready.ready_within(observer, radius_m, planet_radius)
     }
     /// Real shared bounded cover: either the published two-observer union,
     /// OR the existing single primary chart if P2's entire requested region
@@ -623,6 +674,12 @@ impl GlobalDecorRuntime {
         }
         self.render.rebase(world, frame);
         let activated_scenes = self.render.activate_ready_with(world, visual_gate);
+        // Confirm only actual successful renderer activations. Rebase cannot
+        // change record readiness. Split's separate live ECS proof is untouched.
+        let render = &self.render;
+        self.unready.confirm_activation(activated_scenes, |id| {
+            render.presence(id).is_some_and(|p| p.visible.is_some())
+        });
         // Presentation revisions only follow successfully published state.
         let (road_patch_changed, habitat_patch_changed) = self.update_presentation(
             self.applied_direction.expect("successful selection"),
@@ -768,6 +825,13 @@ impl GlobalDecorRuntime {
         for p in delta.added.iter().chain(&delta.lod_changed) {
             self.published.insert(p.id(), p.clone());
         }
+        // All fallible preflight/renderer operations have succeeded: update
+        // readiness from exactly the committed ordinary resident IDs. Failed
+        // transactions retain the previous published set and retry unchanged.
+        let render = &self.render;
+        self.unready.publish_delta(delta, |id| {
+            render.presence(id).is_some_and(|p| p.visible.is_some())
+        });
         Ok(())
     }
 }
@@ -834,6 +898,99 @@ mod tests {
         }
     }
     #[test]
+    fn unready_ordinary_subset_tracks_partial_activation_and_lod_replacement() {
+        use crate::{global_decor_stream::DecorLod, layout::{NodeId, RoadId, RoadKind, VegetationId}};
+        let plant = |id, direction, lod| DecorResident {
+            anchor: DecorAnchor::Vegetation(VegetationAnchor {
+                id: VegetationId(id), direction, ground_position: direction * 2000.,
+                kind: VegetationKind::Meadow, yaw_radians: 0., scale_hint: 1.,
+            }),
+            lod,
+        };
+        let direction = DVec3::Y;
+        let a = plant(1, direction, DecorLod::Lod0);
+        let b = plant(2, DVec3::X, DecorLod::Lod1);
+        let road = DecorResident {
+            anchor: DecorAnchor::Road(RoadSegment {
+                id: RoadId(3), from: NodeId(3), to: NodeId(4),
+                start: DVec3::Y, end: DVec3::X, kind: RoadKind::CountryLane,
+                half_width_m: 2., length_m: 100., sampled_max_grade_deg: 0.,
+                sampled_max_surface_slope_deg: 0., sampled_min_elevation_m: 0.,
+            }),
+            lod: DecorLod::Lod0,
+        };
+        let mut index = UnreadyDecorRoots::default();
+        let delta = DecorDelta { added: vec![a.clone(), b.clone(), road], ..Default::default() };
+        index.publish_delta(&delta, |id| {
+            assert!(matches!(id, DecorId::Vegetation(_)), "roads are caller-owned");
+            false
+        });
+        assert_eq!(index.directions.len(), 2);
+        // Keep exact strict radius equality; a pending root on the boundary
+        // blocks, while a radius immediately below it does not.
+        let equatorial = direction.cross(DVec3::X).length().atan2(direction.dot(DVec3::X)) * 2000.;
+        assert!(!index.ready_within(direction, 0., 2000.));
+        index.confirm_activation(0, |_| panic!("no activation, no visible lookup"));
+        index.confirm_activation(1, |id| id == a.id());
+        assert_eq!(index.directions.keys().copied().collect::<Vec<_>>(), vec![b.id()]);
+        assert!(index.ready_within(direction, equatorial.next_down(), 2000.));
+        assert!(!index.ready_within(direction, equatorial, 2000.));
+        // Active old LOD remains ready during a new pending replacement,
+        // while a never-activated second root must still fail closed.
+        let replacements = DecorDelta {
+            lod_changed: vec![
+                plant(1, direction, DecorLod::Lod1),
+                plant(2, DVec3::X, DecorLod::Lod2),
+            ],
+            ..Default::default()
+        };
+        index.publish_delta(&replacements, |id| id == a.id());
+        assert_eq!(index.directions.keys().copied().collect::<Vec<_>>(), vec![b.id()]);
+        index.confirm_activation(1, |_| true);
+        assert!(index.directions.is_empty());
+        assert!(index.ready_within(direction, equatorial, 2000.));
+
+        // Unload and later revisit: old readiness cannot certify a new root
+        // with that exact same logical ID, nor can a departed ID block travel.
+        index.publish_delta(&DecorDelta { removed: vec![b.id()], ..Default::default() }, |_| false);
+        index.publish_delta(&DecorDelta { added: vec![b.clone()], ..Default::default() }, |_| false);
+        assert!(!index.ready_within(DVec3::X, 0., 2000.));
+        index.publish_delta(&DecorDelta { removed: vec![b.id()], ..Default::default() }, |_| false);
+        assert!(index.ready_within(DVec3::X, 0., 2000.));
+    }
+
+    /// Independent reference: the exact pre-index predicate and complete
+    /// authoritative published membership, including roads in the old map.
+    fn assert_unready_matches_original(runtime: &GlobalDecorRuntime) {
+        let expected = runtime.published.values().filter_map(|row| {
+            let anchor = match &row.anchor {
+                DecorAnchor::Vegetation(a) => a.direction,
+                DecorAnchor::Building(a) => a.direction,
+                DecorAnchor::Road(_) => return None,
+            };
+            (!runtime.render.presence(row.id()).is_some_and(|p| p.visible.is_some()))
+                .then_some((row.id(), anchor))
+        }).collect::<BTreeMap<_, _>>();
+        assert_eq!(runtime.unready.directions, expected);
+        let radius = f64::from_bits(runtime.profile.radius);
+        for observer in [DVec3::X, -DVec3::Y,
+            runtime.applied_direction.unwrap_or(DVec3::Z)] {
+            for reach in [0., 1., 12., 50., radius * std::f64::consts::PI] {
+                let original = runtime.published.values().all(|r| {
+                    let anchor = match &r.anchor {
+                        DecorAnchor::Vegetation(a) => a.direction,
+                        DecorAnchor::Building(a) => a.direction,
+                        DecorAnchor::Road(_) => return true,
+                    };
+                    observer.cross(anchor).length().atan2(observer.dot(anchor)) * radius > reach
+                        || runtime.render.presence(r.id()).is_some_and(|p| p.visible.is_some())
+                });
+                assert_eq!(runtime.visible_roots_within(observer, reach, radius), original);
+            }
+        }
+    }
+
+    #[test]
     fn actual_ecs_runtime_atomic_retry_rebase_unload_revisit() {
         let terrain = ForestTerrain::new(42, 2000.).unwrap();
         let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
@@ -858,6 +1015,7 @@ mod tests {
         assert_eq!(runtime.support().buildings().count(), 0);
         assert_eq!(runtime.residents().count(), 0);
         assert_eq!(runtime.resident_roots(), 0);
+        assert_unready_matches_original(&runtime);
         app.add_plugins((
             MinimalPlugins,
             AssetPlugin::default(),
@@ -872,6 +1030,7 @@ mod tests {
         assert_eq!(runtime.support().buildings().count(), 4);
         assert_eq!(runtime.resident_roots(), 44);
         assert!(runtime.roads().count() > 0);
+        assert_unready_matches_original(&runtime);
         let root_map = runtime
             .residents()
             .filter_map(|r| runtime.root(r.id()).map(|e| (r.id(), e)))
@@ -893,6 +1052,7 @@ mod tests {
             .tick(app.world_mut(), &layout, &terrain, dir, frame2, &mats)
             .unwrap();
         assert!(rebase.delta.is_empty());
+        assert_unready_matches_original(&runtime);
         assert_eq!(runtime.frost_slot(cabin_id), Some(frost));
         assert_eq!(runtime.root(cabin_id), Some(root));
         assert!(
@@ -910,6 +1070,7 @@ mod tests {
             .tick(app.world_mut(), &layout, &terrain, far, far_frame, &mats)
             .unwrap();
         assert!(changed.delta.unloaded_villages.contains(&home.id));
+        assert_unready_matches_original(&runtime);
         assert!(runtime.support().village(home.id).is_none());
         assert!(app.world().get_entity(root).is_err());
         assert!(app.world().get_entity(frost).is_err());
@@ -937,10 +1098,12 @@ mod tests {
                 .all(|e| app.world().get_entity(*e).is_err())
         );
         assert!(runtime.resident_roots() <= 44);
+        assert_unready_matches_original(&runtime);
         runtime.reset(app.world_mut(), &layout, &terrain).unwrap();
         assert_eq!(runtime.support().buildings().count(), 0);
         assert_eq!(runtime.residents().count(), 0);
         assert_eq!(runtime.pending_scenes(), 0);
+        assert_unready_matches_original(&runtime);
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<DecorIdentity>>()

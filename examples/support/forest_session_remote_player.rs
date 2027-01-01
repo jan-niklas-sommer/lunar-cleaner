@@ -246,7 +246,9 @@ pub(super) fn original_breath_outlet(world:&World,binding:transport::SessionBind
         _=>return None,
     };
     let foot=DVec3::from_array(body.foot_body).try_normalize()?;
-    if world.get_resource::<WorldView>()?.terrain.sample(foot)?.water!=terrain::WaterKind::Dry{return None;}
+    // Exact classification only; no terrain normal is consumed by this
+    // admission gate, and an invalid direction still returns None.
+    if world.get_resource::<WorldView>()?.terrain.water_kind(foot)?!=terrain::WaterKind::Dry{return None;}
     let resident=world.get_resource::<Presentation>()?.active?;
     if resident.key!=target.key||resident.key.kind!=kind||resident.key.world!=binding.world
         ||resident.key.session!=binding.session||world.get::<AvatarRoot>(resident.root)?.key!=resident.key
