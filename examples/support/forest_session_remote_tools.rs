@@ -313,7 +313,9 @@ fn selected(w:&World)->Option<Read>{
         ||hud.guest_session!=Some(binding.session)||body.crouched||!body.grounded||native_swim::occupied_hands(w,&body)
         ||terms(equipped.index()).is_none(){return None;}
     let dir=DVec3::from_array(body.foot_body).try_normalize()?;
-    if w.get_resource::<WorldView>()?.terrain.sample(dir)?.water!=terrain::WaterKind::Dry{return None;}
+    // Exact classification only; no terrain normal is consumed by this
+    // admission gate, and an invalid direction still returns None.
+    if w.get_resource::<WorldView>()?.terrain.water_kind(dir)?!=terrain::WaterKind::Dry{return None;}
     let frame=w.get_resource::<Pilot>()?.frame;
     let camera=global_coop_adapter::body_pose_camera(&body);let local=|v:DVec3|(target.pose.rotation.inverse()*frame.vector_to_local(v).as_vec3()).try_normalize();
     let(forward,up,right)=(local(camera.forward)?,local(camera.up)?,local(camera.right)?);
