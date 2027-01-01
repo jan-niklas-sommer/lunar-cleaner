@@ -3053,13 +3053,13 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "Read-only exact bridge audit: no authority defect or source changes; keep strict collision/clock/economy; combined native gates pending.",
-      "updated": "2027-01-01T10:08:08+00:00"
+      "note": "Exact native heat trace confirms game_confirmed_control_tick 55 receipt frames >5ms, 43 >20ms, max34.63. Read-only actual authority/compact path audit; no edits until coordinated, no build or runtime while user game open.",
+      "updated": "2027-01-01T11:52:40+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3301,5 +3301,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:51:06+00:00"
+  "reported_at": "2027-01-01T11:52:42+00:00"
 }
