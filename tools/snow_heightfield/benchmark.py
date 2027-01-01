@@ -144,8 +144,11 @@ def one(manifest:Path)->dict:
 def matched_visual(directory:Path)->dict:
     # Native exact same camera, swatches and lights. Do not equate any optical
     # comparison to canonical authority or product-art acceptance.
-    import numpy as np
-    from PIL import Image,ImageFilter
+    try:
+        import numpy as np
+        from PIL import Image,ImageFilter
+    except ImportError as e:
+        raise ValueError(f'Visual analyzer requires an existing Python environment containing numpy and Pillow; run the same command with that interpreter (performance manifest mode needs neither). Missing: {e.name}') from e
     from collections import Counter
     def erode(mask,r):
         return np.asarray(Image.fromarray((mask*255).astype('uint8')).filter(ImageFilter.MinFilter(2*r+1)))>0
@@ -153,7 +156,9 @@ def matched_visual(directory:Path)->dict:
         file=directory/f'matched-{pose}-{name}.png';need(file.is_file(),f'missing native capture {file.name}')
         return np.asarray(Image.open(file).convert('RGB')).astype('int16'),sha(file)
     results=[]
-    for pose in range(2):
+    pose_ids=sorted({int(m[1]) for p in directory.glob('matched-*-earth-shadow.png') if (m:=re.fullmatch(r'matched-(\d+)-earth-shadow\.png',p.name))})
+    need(pose_ids in [list(range(2)),list(range(7))],'need complete two-pose or seven-pose grazing suite')
+    for pose in pose_ids:
         names=['earth-shadow','zero-shadow','mixed-shadow','mixed-no-shadow','frozen-shadow','earth-no-shadow','earth-shadow-repeat']
         loaded={n:load(pose,n) for n in names};images={n:loaded[n][0] for n in names}
         e,z,m,mn,f,en,repeat=[images[n] for n in names]
@@ -197,10 +202,17 @@ def matched_visual(directory:Path)->dict:
             zero_extra=(diff(wz,z)>np.maximum(3,baseline+2))&support
             frozen_extra=(diff(wf,f)>np.maximum(3,baseline+2))&support
             walls={'visible_wall_changed_pixels_no_shadow':int(visible_change.sum()),'zero_wall_excess_difference_pixels':int(zero_extra.sum()),'frozen_wall_excess_difference_pixels':int(frozen_extra.sum()),'wall_mixed_interior_sky_slits':int((sky(w)&support).sum()),'deep_core_added_shadow_pixels':int(((wall_extra>8)&core).sum()),'wall_capture_sha256':{n:wall_data[n][1] for n in wall_names}}
-        elif pose==1 and results[0].get('wall_diagnostic'):
+        elif pose>0 and results[0].get('wall_diagnostic'):
             raise ValueError('wall captures missing second matched pose')
+        repeat_path=directory/f'matched-{pose}-mixed-wall-no-shadow-repeat.png'
+        if repeat_path.is_file():
+            need(bool(walls),'unexpected wall repeat without comparison')
+            wr,wr_sha=load(pose,'mixed-wall-no-shadow-repeat');need(wr.shape==e.shape,'unmatched wall repeat dimensions')
+            wall_repeat_diff=diff(wr,wn);walls['wall_repeat_excess_difference_pixels']=int(((wall_repeat_diff>np.maximum(3,baseline+2))&support).sum());walls['wall_repeat_max_difference']=int(wall_repeat_diff[support].max());walls['wall_capture_sha256']['mixed-wall-no-shadow-repeat']=wr_sha
+        elif len(pose_ids)==7:
+            raise ValueError('missing actual fixed-pose wall repeat in grazing suite')
         results.append({'pose':pose,'support_pixels':int(support.sum()),'reference_repeat_diff_gt3':int(((baseline>3)&support).sum()),'all_zero_excess_difference_pixels':int(zero_bad.sum()),'all_zero_max_difference':int(zero[support].max()),'mixed_interior_sky_slits':int(slits.sum()),'frozen_interior_sky_slits':int(frozen_slits.sum()),'deep_green_core_pixels':int(core.sum()),'deep_core_extra_dark_pixels':int(extra_dark.sum()),'deep_core_extra_dark_p99':float(np.percentile(extra[core],99)),'frozen_white_pixels':int(frozen_white.sum()),'mixed_white_pixels':int(mixed_white.sum()),'capture_sha256':{n:loaded[n][1] for n in names},'wall_diagnostic':walls})
-    need(bool(results[0]['wall_diagnostic'])==bool(results[1]['wall_diagnostic']),'mismatched wall pose evidence')
+    need(all(bool(r['wall_diagnostic'])==bool(results[0]['wall_diagnostic']) for r in results),'mismatched wall pose evidence')
     return {'matched_diagnostic':results,'release_acceptance':False,'note':'Uniform zero controls are synthetic shader inputs; mixed footprint is actual canonical fixture. All-zero excess difference and true interior sky slits should be near zero. Mixed extra shadow is diagnostic, not geometrically conclusive: remaining adjacent shell can cast real shadows. Inspect masks and edge silhouette before approval.'}
 
 def main()->int:
