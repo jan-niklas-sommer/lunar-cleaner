@@ -88,3 +88,29 @@ Rohe relative Belegordner und SHA-256 (native.log / native-err.log / heat-timing
 | `road-walk-snow-bench-6dca5bd7-lease-3-20270101-195052039839` | `93acc994543e06eb87ec8722577d25acb5a14448e478239a8c853df128e67f94` | `90d8f3e1cf60af4af7e70ff2bdaf6ca1b51a768b16936e8d18c1db781819b899` | `82a0820695d25981c705d5c6d9ec3347ae8614eca3ccbcc65b23629e7ea8b304` |
 
 E353 bleibt offen; kein Shipping-Opt-in, keine Freigabe und kein vermeintlicher Ersatz fuer identisch angelegte, echte, erfolgreich abgeschlossene Dauerlast- und Fallback-Pruefungen.
+
+### Abschliessender gueltiger enger Dreiwege-Vergleich (gleiche Sweep-Binary, Fixziel)
+
+Gleicher gepinnter Commit/EXE/Stage `6dca5bd7` wie oben, diesmal auf dem kleinen Fixziel. Alle drei Native-Route-Terminals `pass=true`; Quelle 0 -> 2, je zwei echte Receipts, keine Survey-Abfragen im gemessenen QPC-Fenster, 0 Blank-Frames. Drei neue private Slots, gleiche Route und annahernd gleiche Flaeche, aber nicht bitidentische Ausgabe. Wieder nur produktive App-Intervalle, keine Display-FPS oder GPU-Frametimes.
+
+| Modus | QPC s | App-Intervalle | App-Hz | p50/p95/p99/max ms | CPU Prozess gesamt % | GPU Device % | reale m2 |
+|---|---:|---:|---:|---|---:|---:|---:|
+| old | 10.012552 | 843 | 84.19 | 11.764/12.542/13.336/39.438 | 11.955 | 38.184 | 2.489231304 |
+| pilot | 10.017512 | 882 | 88.05 | 11.262/12.070/12.786/31.871 | 13.068 | 37.684 | 2.488981828 |
+| lease | 10.021850 | 502 | 50.09 | 23.498/24.616/35.994/37.475 | 9.155 | 32.289 | 2.486693036 |
+
+Die 33-ms-App-Luecken: old 1, pilot 0, lease 8; alle 0 >50 ms. CPU-Telemetrie 39/39/38, GPU-Telemetrie je 38 Samples. Lease erneut konkret `pass=true`, Frontier 0 -> 3, 532 CPU-Scheduling-Unterdrueckungen, 0 gestartet/publiziert/verworfen; ACK-Bitmaske 3, Baseline-Build-Tick 128, `outstanding_debt=true`, `fallback_lane_loss_recovery=not_exercised`. Die funktional erfolgreiche Lease war hier trotzdem langsamer als old und pilot (CPU-Auslastung geringer, zugleich weniger App-Intervalle); diese Messung widerlegt einen pauschalen Performance-Gewinn. Kleines Fixziel, geringe reale Schmelzlast und lange Stabilphase begrenzen die Aussage. Die reale Sweeperfahrung scheiterte unabhaengig davon. Ein abschliessender Vergleich ohne echten Lane-Loss, mehr als einen Lauf pro Modus und Display-Present-Metrik darf nicht als allgemeine Renderer-Freigabe dienen.
+
+| Relative Ordner-ID | native.log SHA-256 | native-err.log SHA-256 | heat-timing.tsv SHA-256 |
+|---|---|---|---|
+| `road-walk-snow-bench-6dca5bd7-old-1-20270101-195352560524` | `60f0a0621541daadf4f025da035ce016536292f919291c404420f17389d78841` | `b2a4db83f07198e4a8865a25e1c96cd94041e068c8a4404fad90fa829af78ff6` | `4fd977bd5928ea8392a196dd0fa9f39d6fee46ba6238117bc9ee14021e7a89cc` |
+| `road-walk-snow-bench-6dca5bd7-pilot-2-20270101-195503195374` | `2042ddfea8039c7ea012d3a88394efc3c14dc7c999a3a776e81257a688958263` | `5feb36355e96fafa4489523fad7999e23134c953ed9bc2960ec9bb28e049b7ca` | `55ddf84372268ed989e3917e15dcc0124194ab9d538557a017be35cc5a926a53` |
+| `road-walk-snow-bench-6dca5bd7-lease-3-20270101-195613674526` | `a1a448961502ef9a5966d2d6d2a901eb24cf57b9448708a6c37cc084c8195ddc` | `f5e01149fec5d10409324627b6a1bcd64f47bba5f13e677d4c96fd7b8236f35e` | `52129d1d5fbd1047bb8e520e1413738a61bc7398ddb0675ca8c464a5dd05d5df` |
+
+| Modus | cpu-telemetry.csv SHA-256 | gpu-telemetry.csv SHA-256 |
+|---|---|---|
+| old | `f02230a98faebbacaa1fefe14ae3d98524b08c068dffca1753a527b39542fbd9` | `cb77d92bf37724dd0da93410ecf051acb491857f6697d47090124a24c045f03e` |
+| pilot | `b03b7aac67c339c8d18f08ef8757ce171095be759c6dfd52ec7db0dc43908cb7` | `21dec27db5d634649539069e6864db92a5ba67985eae83dd11c46a737b046a76` |
+| lease | `a99bf58e601021272e11245445d46f0b46264a4ae17bfcb901cef168074160bf` | `759473d904bcfe35471c37a69624ed460c49a4c036c34de6b878def456acbf7d` |
+
+**Naechstes Pflicht-Gate (nicht ausgefuehrt):** Deterministische, identische *zugelassene* Arbeit ueber die produktive Autoritaet: gleicher Save/Frost-Cut, feste vorselektierte Schmelz-Intents, IDs durch die Kette intended -> admitted -> credited -> visible published verfolgen. Gleiche End-Zellbytes und Auszahlungszustand nachweisen; exakte Zeit bis zur tatsaechlich sichtbaren Publikation separat von App-/Display-Frame-Tails vergleichen. Ein abgelaufenes 65-s-Deadline-Fenster ist rechtszensiert, keine gemessene Completion-Latenz. Der unveraenderte Input-Stress bleibt als spielerorientierter Test sinnvoll; unterschiedliche zugelassene Receipts/Ausgabearbeit machen aber eine renderer-isolierte Rangfolge ungueltig. Erst nach vollstaendiger echter Recovery (auch Lane-Loss/Wall-Kapazitaet), gleicher Arbeitsmenge und mehreren gepaarten Wiederholungen kann E353 belastbar beurteilt werden. Kein weiterer Test oder Build fuer diesen Dokumentationsnachtrag.
