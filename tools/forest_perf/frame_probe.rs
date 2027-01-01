@@ -20,6 +20,16 @@ static NEXT_JOB:AtomicU64=AtomicU64::new(0);
 // This is an observation flag, never a gameplay/readiness grant.
 static HD_WALK_ARMED:AtomicBool=AtomicBool::new(false);
 pub(crate) fn arm_hd_walk_capture(){HD_WALK_ARMED.store(true,Ordering::Relaxed);}
+// Store the actual native FrameCount (offset by one so native 0 is valid)
+// alongside the existing app CSV identity. Neither is a gameplay grant.
+static HD_HEAT_ARM_NATIVE:AtomicU64=AtomicU64::new(0);
+static HD_HEAT_ARM_APP:AtomicU64=AtomicU64::new(0);
+pub(crate) fn arm_hd_heat_capture(native_frame:u32){
+    let frame=CURRENT_FRAME.load(Ordering::Relaxed);
+    if !trace_markers_enabled()||frame==0{return;}
+    HD_HEAT_ARM_APP.store(frame,Ordering::Relaxed);
+    HD_HEAT_ARM_NATIVE.store(u64::from(native_frame)+1,Ordering::Relaxed);
+}
 
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -156,6 +166,7 @@ pub(super) fn install(app: &mut App) {
     }
     if let Some(bounded)=bounded{
         HD_WALK_ARMED.store(false,Ordering::Relaxed);
+        HD_HEAT_ARM_NATIVE.store(0,Ordering::Relaxed);HD_HEAT_ARM_APP.store(0,Ordering::Relaxed);
         app.insert_resource(bounded).add_systems(Last,bounded_trace_stop.after(frame));
     }
 }
@@ -232,7 +243,7 @@ fn cutoff_reason(overall:Duration,play:Option<Duration>,goal:Duration,play_frame
     None
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum BoundedCaptureKind{LegacyChrome,HdWalk}
+enum BoundedCaptureKind{LegacyChrome,HdWalk,HdHeat}
 #[derive(Resource)]
 struct BoundedTrace{
     kind:BoundedCaptureKind,
@@ -248,13 +259,15 @@ struct BoundedTrace{
 impl BoundedTrace{
     fn requested(markers:bool)->Result<Option<Self>,String>{
         use std::{env,path::{Path,PathBuf}};
-        let hd_walk=env::var("FOREST_ROAD_WALK_PROOF").as_deref()==Ok("trace");
+        let proof=env::var("FOREST_ROAD_WALK_PROOF").ok();
+        let hd_walk=proof.as_deref()==Some("trace");
+        let hd_heat=proof.as_deref().is_some_and(hd_heat_trace_selector);
         let Some(raw)=env::var_os("FOREST_PERF_BOUNDED_SECONDS")else{
-            return if hd_walk{Err("HD walking capture requires explicit bounded seconds".into())}else{Ok(None)};
+            return if hd_walk||hd_heat{Err("HD capture requires explicit bounded seconds".into())}else{Ok(None)};
         };
         let seconds=raw.to_str().and_then(|s|s.parse::<u64>().ok()).filter(|n|(8..=12).contains(n))
             .ok_or("bounded seconds must be 8..12")?;
-        if hd_walk{return Self::requested_hd_walk(seconds,markers).map(Some);}
+        if hd_walk||hd_heat{return Self::requested_hd_walk(seconds,markers,hd_heat).map(Some);}
         if !cfg!(feature="perf-chrome-trace")||!markers{
             return Err("bounded capture requires opt-in perf-chrome-trace build and actual marker flag".into());
         }
@@ -296,10 +309,11 @@ impl BoundedTrace{
         Ok(Some(Self{kind:BoundedCaptureKind::LegacyChrome,path:Some(trace),goal:Duration::from_secs(seconds),started:now,first_play:None,
             play_frames:0,last_stat:now,bytes:Some(meta.len()),stopped:false}))
     }
-    fn requested_hd_walk(seconds:u64,markers:bool)->Result<Self,String>{
+    fn requested_hd_walk(seconds:u64,markers:bool,heat:bool)->Result<Self,String>{
         use std::{env,path::PathBuf};
-        if cfg!(feature="shipping"){return Err("HD walking capture is development-only".into());}
+        if cfg!(feature="shipping"){return Err("HD capture is development-only".into());}
         let chrome=cfg!(feature="perf-chrome-trace");
+        if heat&&!chrome{return Err("HD heat trace requires explicit perf-chrome-trace build".into());}
         let trace=env::var_os("TRACE_CHROME").map(PathBuf::from);
         check_hd_trace_mode(chrome,markers,trace.is_some())?;
         if !chrome&&env::var_os("FOREST_PERF_TRACE_MARKERS").is_some(){
@@ -309,6 +323,9 @@ impl BoundedTrace{
             "FOREST_FIELDBOOK_EXTENDED","FOREST_FIELDBOOK_PAGED_GROUND","FOREST_OWNER_TREE_BANK",
             "FOREST_FIELDBOOK_NORMAL_WORLD","FOREST_FIELDBOOK_NORMAL_STATION"]{
             if env::var(flag).as_deref()!=Ok("1"){return Err(format!("HD walking capture requires {flag}=1"));}
+        }
+        if heat&&(env::var("FOREST_FIELDBOOK_CONFIGURED_HEAT").as_deref()!=Ok("1")||env::var("FOREST_PLANET_SIZE").as_deref()!=Ok("medium")){
+            return Err("HD heat trace requires ordinary medium V2 configured-heat session".into());
         }
         if env::var("FOREST_SESSION_NETWORK_SCOPE").as_deref()!=Ok("local")
             ||!matches!(env::var("FOREST_PLANET_SIZE").as_deref(),Ok("small"|"medium"|"large"))
@@ -333,9 +350,15 @@ impl BoundedTrace{
         if private!=slot.parent().ok_or("invalid HD slot parent")?.canonicalize().map_err(|e|e.to_string())?.join(slot.file_name().ok_or("invalid HD slot filename")?)
             ||!absent_path(&private){return Err("HD walking capture requires absent canonical private slot".into());}
         let now=Instant::now();
-        Ok(Self{kind:BoundedCaptureKind::HdWalk,path:trace,goal:Duration::from_secs(seconds),started:now,first_play:None,
+        Ok(Self{kind:if heat{BoundedCaptureKind::HdHeat}else{BoundedCaptureKind::HdWalk},path:trace,goal:Duration::from_secs(seconds),started:now,first_play:None,
             play_frames:0,last_stat:now,bytes:Some(bytes),stopped:false})
     }
+}
+fn hd_heat_trace_selector(proof:&str)->bool{
+    const TOOLS:[&str;14]=["atem","feuerstock","feuerzeug","sturmfeuerzeug","bunsenbrenner",
+        "unkrautbrenner","doppel_unkrautbrenner","flammenwerfer","grosser_flammenwerfer",
+        "lava_gun","lavawerfer","plasmapistole","plasmagewehr","plasmawerfer"];
+    proof.strip_prefix("heat:").and_then(|v|v.strip_suffix(":trace")).is_some_and(|id|TOOLS.contains(&id))
 }
 fn check_hd_trace_mode(feature:bool,markers:bool,path:bool)->Result<(),String>{
     if feature&&(!markers||!path){return Err("HD diagnostic build requires explicit Chrome output and marker flag; never launch it as ordinary QA".into());}
@@ -367,21 +390,32 @@ fn check_hd_walk_paths(cwd:&std::path::Path,frames:&std::path::Path,slot:&std::p
     }else{Ok(0)}
 }
 fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTrace>,
-    hd_walk:Option<Res<crate::forest_road_walk_proof::WalkProof>>,mut exit:MessageWriter<AppExit>){
+    hd_walk:Option<Res<crate::forest_road_walk_proof::WalkProof>>,
+    hd_heat:Option<Res<crate::forest_road_walk_proof::HeatProof>>,
+    native_frame:Option<Res<bevy::diagnostic::FrameCount>>,mut exit:MessageWriter<AppExit>){
     if bounded.stopped{return;}
     let now=Instant::now();
-    let hd_missing_row=bounded.kind==BoundedCaptureKind::HdWalk&&HD_WALK_ARMED.load(Ordering::Relaxed)
-        &&frames.last_written_frame!=Some(frames.frame);
+    let heat_native=HD_HEAT_ARM_NATIVE.load(Ordering::Relaxed);
+    let heat_app=HD_HEAT_ARM_APP.load(Ordering::Relaxed);
+    let hd_armed=match bounded.kind{
+        BoundedCaptureKind::HdWalk=>HD_WALK_ARMED.load(Ordering::Relaxed),
+        BoundedCaptureKind::HdHeat=>heat_native!=0,
+        BoundedCaptureKind::LegacyChrome=>false,
+    };
+    let hd_missing_row=hd_armed&&frames.last_written_frame!=Some(frames.frame);
+    let heat_arm_mismatch=bounded.kind==BoundedCaptureKind::HdHeat&&hd_armed
+        &&(heat_app==0||(bounded.first_play.is_none()&&heat_app!=frames.frame));
     let active=match bounded.kind{
         BoundedCaptureKind::LegacyChrome=>frames.last_play_frame==Some(frames.frame)&&!frames.failed,
         // Count all real intervals once armed, including a real temporary
         // readiness drop or loading transition (not just successful frames).
-        BoundedCaptureKind::HdWalk=>HD_WALK_ARMED.load(Ordering::Relaxed)&&!frames.failed&&!hd_missing_row,
+        BoundedCaptureKind::HdWalk|BoundedCaptureKind::HdHeat=>hd_armed&&!frames.failed&&!hd_missing_row&&!heat_arm_mismatch,
     };
     if active{
         if bounded.first_play.is_none(){
             bounded.first_play=Some(now);
             if bounded.kind==BoundedCaptureKind::HdWalk{println!("FOREST_PERF_HD_WALK_START app_frame={}",frames.frame);}
+            if bounded.kind==BoundedCaptureKind::HdHeat{println!("FOREST_PERF_HD_HEAT_START app_frame={} native_frame={}",frames.frame,heat_native-1);}
         }
         bounded.play_frames=bounded.play_frames.saturating_add(1);
     }
@@ -392,7 +426,11 @@ fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTr
     }
     let elapsed=now.duration_since(bounded.started);
     let play=bounded.first_play.map(|start|now.duration_since(start));
-    if let Some(reason)=cutoff_reason(elapsed,play,bounded.goal,bounded.play_frames,bounded.bytes,frames.failed||hd_missing_row){
+    let reason=if bounded.kind==BoundedCaptureKind::HdHeat&&crate::forest_road_walk_proof::hd_heat_trace_failed(hd_heat.as_deref()){
+        Some("native_heat_fault")
+    }else if heat_arm_mismatch{Some("heat_arm_frame_mismatch")}
+    else{cutoff_reason(elapsed,play,bounded.goal,bounded.play_frames,bounded.bytes,frames.failed||hd_missing_row)};
+    if let Some(reason)=reason{
         bounded.stopped=true;
         let flush_ok=match frames.out.flush(){Ok(())=>true,Err(err)=>{eprintln!("FOREST_PERF bounded CSV flush failed: {err}");false}};
         // This is a timing cutoff, never a complete walk or visual proof.
@@ -402,6 +440,12 @@ fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTr
                 frames.frame,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
             let actual_route=crate::forest_road_walk_proof::hd_walk_trace_summary(hd_walk.as_deref(),stop);
             exit.write(if stop=="walk_budget"&&actual_route{AppExit::Success}else{AppExit::error()});
+        }else if bounded.kind==BoundedCaptureKind::HdHeat{
+            let stop=if !flush_ok{"frame_csv_failed"}else if reason=="play_budget"{"heat_budget"}else{reason};
+            println!("FOREST_PERF_HD_HEAT_CUTOFF reason={stop} app_frame={} native_frame={:?} heat_frames={} elapsed_ms={} trace_bytes={}",
+                frames.frame,native_frame.as_deref().map(|f|f.0),bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
+            let valid=crate::forest_road_walk_proof::hd_heat_trace_summary(hd_heat.as_deref(),stop);
+            exit.write(if stop=="heat_budget"&&valid{AppExit::Success}else{AppExit::error()});
         }else{
             println!("FOREST_PERF_BOUNDED_CUTOFF reason={} play_frames={} elapsed_ms={} trace_bytes={}",
                 reason,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
@@ -413,6 +457,13 @@ fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTr
 #[cfg(test)]
 mod bounded_trace_tests{
     use super::*;
+    #[test]
+    fn hd_heat_selector_is_catalog_exact_and_trace_only(){
+        for id in ["atem","lava_gun","plasmawerfer"]{assert!(hd_heat_trace_selector(&format!("heat:{id}:trace")));}
+        for value in ["trace","heat","heat:lava_gun","heat:lava_gun:stress","heat:lava_gun:control","heat:lava_gun:remote:trace","heat:unknown:trace","heat::trace"]{
+            assert!(!hd_heat_trace_selector(value),"{value}");
+        }
+    }
     #[test]
     fn hd_trace_mode_is_fail_closed(){
         assert!(check_hd_trace_mode(false,false,false).is_ok());

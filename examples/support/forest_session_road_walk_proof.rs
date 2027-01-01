@@ -187,8 +187,8 @@ fn proof_mode(
         // The same low-overhead walk route works in normal and diagnostic builds.
         Some("trace") => Ok(WalkProofMode::Trace),
         Some("heat") if !trace_build => Ok(WalkProofMode::Heat),
-        Some(v) if !trace_build && parse_tool_mode(v).is_some() => Ok(WalkProofMode::HeatTool),
-        _ => Err("road walk proof requires explicit 1, trace, heat, or heat:<catalog-id>[:remote]".into()),
+        Some(v) if parse_tool_mode(v).is_some_and(|(_,_,mode)| (mode==BurstMode::Trace)==trace_build) => Ok(WalkProofMode::HeatTool),
+        _ => Err("road walk proof requires explicit 1, trace, heat, or heat:<catalog-id>[:remote|:stress|:control|:trace]".into()),
     }
 }
 #[derive(Resource)]
@@ -407,12 +407,13 @@ const ALL_HEAT_TOOL_IDS:[&str;14]=[
     "lava_gun","lavawerfer","plasmapistole","plasmagewehr","plasmawerfer",
 ];
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-enum BurstMode{#[default] Quick,Stress,Control}
+enum BurstMode{#[default] Quick,Stress,Control,Trace}
 fn parse_tool_mode(value:&str)->Option<(&str,bool,BurstMode)>{
     let raw=value.strip_prefix("heat:")?;
     let (id,remote,mode)=if let Some(id)=raw.strip_suffix(":remote"){(id,true,BurstMode::Quick)}
         else if let Some(id)=raw.strip_suffix(":stress"){(id,false,BurstMode::Stress)}
-        else if let Some(id)=raw.strip_suffix(":control"){(id,false,BurstMode::Control)}else{(raw,false,BurstMode::Quick)};
+        else if let Some(id)=raw.strip_suffix(":control"){(id,false,BurstMode::Control)}
+        else if let Some(id)=raw.strip_suffix(":trace"){(id,false,BurstMode::Trace)}else{(raw,false,BurstMode::Quick)};
     ALL_HEAT_TOOL_IDS.contains(&id).then_some((id,remote,mode))
 }
 const BURST_WALL_MIN:Duration=Duration::from_secs(10);
@@ -459,7 +460,7 @@ struct PendingHeatMotion{
 #[derive(Default)]
 struct ToolBurst{
     remote:bool,configured:bool,crouch:bool,hold_min_s:f64,held_s:f64,offered:u32,
-    mode:BurstMode,timing:BurstTiming,
+    mode:BurstMode,timing:BurstTiming,trace_armed:bool,
     held_button:bool,offers_while_pending:u32,receipt_ticks:u32,moved_m:f64,look_rad:f64,
     pending_before:Option<PendingMotionWitness>,pending_moved_m:f64,pending_look_rad:f64,
     motion_before:Option<(DVec3,DVec3,bool)>,route:Vec<DVec3>,at:usize,
@@ -481,7 +482,7 @@ impl ToolBurst{
     }
 }
 #[derive(Resource)]
-struct HeatProof{
+pub(super) struct HeatProof{
     start:Instant,phase_since:Instant,phase:HeatPhase,asked:bool,slot:PathBuf,out:PathBuf,
     tool:String,burst:Option<ToolBurst>,
     chunk:Option<ChunkId>,baseline:Option<HeatBaseline>,selected:Option<usize>,equipped:Option<HeatBaseline>,
@@ -497,9 +498,22 @@ impl HeatProof{
     fn fail(&mut self,e:impl Into<String>){if self.error.is_none(){self.error=Some(e.into());}}
 }
 fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestEconomy,requested:Option<(&str,bool,BurstMode)>)->Result<(),String>{
+    let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
+    if trace{
+        let seconds=std::env::var("FOREST_PERF_BOUNDED_SECONDS").ok().and_then(|v|v.parse::<u64>().ok());
+        let frames=std::env::var_os("FOREST_PERF_FRAMES").map(PathBuf::from);
+        let chrome=std::env::var_os("TRACE_CHROME").map(PathBuf::from);
+        let sibling=|p:&Path,name:&str|p.is_absolute()&&p.file_name().and_then(|n|n.to_str())==Some(name)
+            &&p.parent().and_then(|p|p.canonicalize().ok()).as_ref()==Some(&out);
+        if !cfg!(feature="perf-chrome-trace")||std::env::var("FOREST_PERF_TRACE_MARKERS").as_deref()!=Ok("1")
+            ||!seconds.is_some_and(|s|(8..=12).contains(&s))||!frames.as_ref().is_some_and(|p|sibling(p,"frames.csv")&&absent(p))
+            ||!chrome.as_ref().is_some_and(|p|sibling(p,"chrome-cpu.json")){
+            return Err("heat trace requires opt-in Chrome feature + markers + 8..12s bounded owner and dedicated private sibling outputs".into());
+        }
+    }
     if size!="medium"||crate::private_join_path(&slot).is_err()
-        ||["FOREST_PERF_BOUNDED_SECONDS","FOREST_PERF_TRACE_MARKERS","TRACE_CHROME","FOREST_PERF_FRAMES",
-            "FOREST_PERF_RENDER","FOREST_PERF_OCCLUSION","FOREST_LIFE_PROOF_HOME","FOREST_LIFE_PROOF_WARM",
+        ||(!trace&&["FOREST_PERF_BOUNDED_SECONDS","FOREST_PERF_TRACE_MARKERS","TRACE_CHROME","FOREST_PERF_FRAMES"].iter().any(|k|std::env::var_os(k).is_some()))
+        ||["FOREST_PERF_RENDER","FOREST_PERF_OCCLUSION","FOREST_LIFE_PROOF_HOME","FOREST_LIFE_PROOF_WARM",
             "FOREST_FIELDBOOK_COMPACT_SOLO","FOREST_BOOK_COMPACT_SOLO_SLOT"].iter().any(|k|std::env::var_os(k).is_some()){
         return Err("heat proof requires isolated normal medium V2 HD Solo without profiling/render experiments".into());
     }
@@ -539,7 +553,7 @@ fn heat_baseline(play:&NativeSessionPlay,chunk:ChunkId)->Option<HeatBaseline>{
 fn heat_capture_input(world:&mut World){
     let Some(p)=world.get_resource::<HeatProof>()else{return;};
     if let Some(b)=p.burst.as_ref(){
-        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.finishing.is_none()&&p.error.is_none();
+        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.finishing.is_none()&&p.error.is_none()&&!p.finished;
         let owned=b.held_button;
         if owned&&!holding{
             world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -814,7 +828,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         if !dt.is_finite()||dt<=0.||!queued.local.controls_enabled||queued.local.shop_open||queued.local.shop.is_some(){return Ok(());}
         let paused=queued.simulation_paused;
         let heat_held=queued.local.heat_held;
-        if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
+        if let Some(b)=p.burst.as_mut().filter(|b|matches!(b.mode,BurstMode::Stress|BurstMode::Control)){
             b.timing.offered=heat_held;b.timing.queue_dt=dt;
             if b.mode==BurstMode::Control&&phase==HeatPhase::Burst{b.timing.start.get_or_insert_with(Instant::now);}
         }
@@ -906,9 +920,17 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         // and pre-existing active row witnesses must persist. For the remote
         // case the heated chunk is a different resident from the foot.
         if phase==HeatPhase::Burst||begin{
-            let b=p.burst.as_mut().unwrap();
+            let elapsed_ms=p.start.elapsed().as_millis();let b=p.burst.as_mut().unwrap();
             let motion_exercise=heat_held||b.mode==BurstMode::Control;
             if motion_exercise{
+                if heat_held&&b.mode==BurstMode::Trace&&!b.trace_armed{
+                    let native_frame=world.get_resource::<FrameCount>().ok_or("missing actual native trace arm FrameCount")?.0;
+                    b.trace_armed=true;
+                    // Strict native input queue is already admitted here;
+                    // perf owner opens its window, never grants gameplay.
+                    println!("ALL_TOOL_TRACE first_admitted_hold native_frame={native_frame} elapsed_ms={elapsed_ms}");
+                    crate::forest_perf_probe::arm_hd_heat_capture(native_frame);
+                }
                 if b.moved_m<0.3{offer.right=0.16;}
                 // Real small turn under held trigger; the canonical hit
                 // query may reject the actual ray and that is not credit.
@@ -1005,6 +1027,7 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
     Ok(())
 }
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
+    if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){return None;}
     if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
         if !matches!(kind,"burst-blank"|"final"){return None;}
         b.timing.screenshot=true;
@@ -1025,6 +1048,11 @@ fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt
 }
 fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     if p.finishing.is_some(){return;}
+    if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){
+        // Bounded perf owner is the only success/exit owner in this mode.
+        p.fail(reason);p.finished=true;
+        println!("ALL_TOOL_TRACE early_failure reason={reason:?}");return;
+    }
     let mut ok=ok;let mut timing_error=None;
     if let Some(b)=p.burst.as_ref().filter(|b|b.mode!=BurstMode::Quick){
         let path=p.out.join("heat-timing.tsv");
@@ -1158,7 +1186,7 @@ fn heat_observe(world:&mut World){
             let window=world.try_query_filtered::<&Window,With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().map(|w|(w.focused,w.physical_width(),w.physical_height(),w.present_mode)));
             let focused=window.is_some_and(|v|v.0);
             let count=p.impacts.len();let tool=p.tool.clone();let phase=p.phase;
-            if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick&&b.timing.start.is_some()){
+            if let Some(b)=p.burst.as_mut().filter(|b|matches!(b.mode,BurstMode::Stress|BurstMode::Control)&&b.timing.start.is_some()){
                 let timing=&mut b.timing;let now=Instant::now();let elapsed=timing.start.unwrap();
                 // The first sample is the zero origin of the observed native
                 // stream; the separate raw-press timer governs wall hold.
@@ -1242,7 +1270,7 @@ fn heat_observe(world:&mut World){
                 if p.impact_captured==0&&!p.impacts.is_empty()&&p.captures.requested<HEAT_MAX_SHOTS-2{
                     if heat_shot(world,&mut p,"burst-first-receipt").is_some(){p.impact_captured=1;}
                 }
-                if p.burst.as_ref().is_some_and(|b|if b.mode!=BurstMode::Quick{b.timing.complete_wall()}else{b.enough(p.impacts.len())&&(!b.remote||b.hits.iter().any(|id|*id!=chunk))}){
+                if p.burst.as_ref().is_some_and(|b|if b.mode==BurstMode::Trace{false}else if b.mode!=BurstMode::Quick{b.timing.complete_wall()}else{b.enough(p.impacts.len())&&(!b.remote||b.hits.iter().any(|id|*id!=chunk))}){
                     println!("ALL_TOOL_PROOF trigger_release tool={} frame={} receipts={} source={} area={}",p.tool,p.frames,p.impacts.len(),actual.source,actual.area);
                     p.set(HeatPhase::Drain);
                 }
@@ -1556,6 +1584,19 @@ fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<Captu
         pending.fetch_sub(1,Ordering::AcqRel);
     });
     Some(receipt)
+}
+/// Only the real bounded perf owner calls this on its actual Last cutoff.
+/// A timing capture is not a complete release/recovery or visual acceptance.
+pub(super) fn hd_heat_trace_failed(proof:Option<&HeatProof>)->bool{
+    proof.is_some_and(|p|p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace)&&(p.finished||p.error.is_some()))
+}
+pub(super) fn hd_heat_trace_summary(proof:Option<&HeatProof>,reason:&str)->bool{
+    let Some(p)=proof.filter(|p|p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace))else{return false;};
+    let b=p.burst.as_ref().unwrap();
+    let valid=p.phase==HeatPhase::Burst&&b.trace_armed&&b.held_button&&p.error.is_none()&&!p.finished
+        &&p.impacts.len()>=2&&b.receipt_ticks>=2&&b.moved_m>0.015&&b.look_rad>0.001&&p.blank==0;
+    println!("ALL_TOOL_TRACE RESULT reason={reason:?} valid_burst={valid} tool={} armed={} held={} accepted_receipts={} receipt_ticks={} hold_s={} offered={} pending_offers={} actual_walk_m={} actual_look_rad={} blank_frames={} physical_wait_frames={} error={:?} visual_proof=false",p.tool,b.trace_armed,b.held_button,p.impacts.len(),b.receipt_ticks,b.held_s,b.offered,b.offers_while_pending,b.moved_m,b.look_rad,p.blank,p.physical_wait,p.error);
+    valid
 }
 /// Called only by the actual bounded perf owner at its normal trace cutoff;
 /// counters describe the actual scripted movement prefix, not visual PASS.
