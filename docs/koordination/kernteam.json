@@ -3208,13 +3208,13 @@
     },
     {
       "task": "SNOW-GPU-DATA-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_snow_heightfield.rs"
       ],
-      "note": "Data 6465be1d merged; actual 3 data CPU and 799.9897m² paired CPU proof passed. Native presentation pending.",
-      "updated": "2027-01-01T16:20:17+00:00"
+      "note": "Exact boundary sidewall record extraction prototype, fixed Earth support triangle edges and canonical owner; bounded dirty only, actual CPU benchmark pending.",
+      "updated": "2027-01-01T16:28:54+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
@@ -3244,14 +3244,14 @@
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "assets/forest_preview/global_snow_heightfield.wesl",
         "src/forest_planet/global_snow_heightfield_material.rs"
       ],
-      "note": "WESL correction 9ffddb66 actual 5 native captures Exit0, genuine tiny sky slits at grazing; not accepted. Bounded side-wall strategy design in review, shader source unchanged.",
-      "updated": "2027-01-01T16:27:18+00:00"
+      "note": "Bounded GPU procedural contour sidewall material prototype exact original Earth/top interpolation, positive/zero only, no production activation.",
+      "updated": "2027-01-01T16:28:58+00:00"
     }
   ],
   "acks": [
@@ -3492,5 +3492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:27:28+00:00"
+  "reported_at": "2027-01-01T16:29:00+00:00"
 }
