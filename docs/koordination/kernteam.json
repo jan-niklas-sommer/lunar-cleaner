@@ -3133,13 +3133,13 @@
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "c346e673 actual fixture correction source ready; CPU rerun and native benchmark wait for user playtest to end.",
-      "updated": "2027-01-01T13:29:04+00:00"
+      "note": "c346e673 actual 28 thaw +11 receipt CPU tests passed, one ignored. Plasma 800m2 uses whole-cap (not partial); exact tile-major staged writes/trace and exact before/receipt parity next, no speculative classification.",
+      "updated": "2027-01-01T13:31:45+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3395,5 +3395,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:29:11+00:00"
+  "reported_at": "2027-01-01T13:31:47+00:00"
 }
