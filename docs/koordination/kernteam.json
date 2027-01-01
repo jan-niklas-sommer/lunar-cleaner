@@ -2616,14 +2616,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "456ba348 native exact publication 2.196/2.371s; reuse immutable per-member projections/plan across actual 53-56 retries, exact canonical bytes and budgets retained.",
-      "updated": "2027-01-01T14:54:50+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:12+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3084,20 +3084,20 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Reuse exact immutable per-member terrain preparation across retry loop; map actual impact/publish trace; no scene or geometry quality changes.",
-      "updated": "2027-01-01T14:54:47+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:19+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "examples/support/forest_session_visuals.rs",
@@ -3105,8 +3105,8 @@
         "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "Actual f6db pending plume unavailable before final object scene; late current read fix only visuals.rs.",
-      "updated": "2027-01-01T14:13:31+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:14+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3125,13 +3125,13 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "e68a016d exact opt-in actual authority/receipt spans; behavior unchanged",
-      "updated": "2027-01-01T12:00:55+00:00"
+      "note": "Actual trace 8 sequential authority slices >900ms; exact catch-up bound and validated current query reuse, preserve time/motion semantics.",
+      "updated": "2027-01-01T15:15:27+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3155,23 +3155,23 @@
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_object_heat.rs"
       ],
-      "note": "d7f142d4 exact opt-in contact/receipt tracing, behavior unchanged",
-      "updated": "2027-01-01T11:56:21+00:00"
+      "note": "Actual trace cap probe ~112ms after third impact; exact read-only fast cap query/cache only, preserve actual contact and receipt.",
+      "updated": "2027-01-01T15:15:24+00:00"
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "c7a400de exact whole cap staged writes; actual 30 thaw+11 receipt region tests passed (1 ignored) at 09844f07, native impact pending.",
-      "updated": "2027-01-01T13:38:27+00:00"
+      "note": "Actual Chrome impact stalls 308/242/128ms whole-cap; exact authoritative bounded optimization (no geometry downgrade).",
+      "updated": "2027-01-01T15:15:21+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3195,8 +3195,8 @@
     },
     {
       "task": "E353-TOOL-FX-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_heat_volume.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -3204,8 +3204,8 @@
         "src/forest_planet/tool_vfx/strokes.rs",
         "src/forest_planet/tool_vfx/mount.rs"
       ],
-      "note": "Actual 17/17 missing on confirmed target, exact neutral gate diagnosis and mount release cap.",
-      "updated": "2027-01-01T14:13:36+00:00"
+      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
+      "updated": "2027-01-01T15:15:17+00:00"
     }
   ],
   "acks": [
@@ -3442,5 +3442,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:55:58+00:00"
+  "reported_at": "2027-01-01T15:15:28+00:00"
 }
