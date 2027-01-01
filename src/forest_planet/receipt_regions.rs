@@ -14,7 +14,7 @@ use crate::layout::{FOREST_LAYOUT_VERSION, ForestLayout};
 use crate::progression::{
     AreaUnits, ConfirmedThawReceipt, ProgressWorldId, VillageRegion, VillageThawDelta,
 };
-use crate::thaw::{BeforeTiles, FULL_FROST, FrostCell, FrostFace, FrostSurface, FrostTileState, ThawDelta};
+use crate::thaw::{BeforeTiles, FULL_FROST, FrostCell, FrostFace, FrostSurface, FrostTileState, ThawDelta, TileAreaTerms};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -707,13 +707,14 @@ impl RegionPartition {
             // and local-index calculation up to edge*edge times.
             let actual_tile = after.tile_state(tile.key)
                 .ok_or(RegionError::InvalidDelta("not canonical post-receipt tile"))?;
+            let paired_tile=paired_before.and_then(|before|before.tile_state(tile.key));
             // Both sides are actual owner-supplied tile evidence, not a
             // guessed uniform scalar or a first-cell sample. All cells share
             // this analytically proven region, and E243 already uses the
             // exact spherical quadrilateral area for pristine full tiles.
             if let BlockOwner::Uniform(owner) = block
                 && matches!(&tile.state, FrostTileState::Clear)
-                && paired_before.is_some_and(|b| b.was_pristine_tile(tile.key) == Some(true))
+                && matches!(paired_tile,Some(None))
                 && matches!(actual_tile, Some(FrostTileState::Clear))
             {
                 let cells = u64::from(edge) * u64::from(edge);
@@ -737,6 +738,10 @@ impl RegionPartition {
                 BlockOwner::Mixed => None,
             };
             let changed_before = changed;
+            // Same exact four corner terms and arithmetic as cell_area_m2,
+            // shared only within this checked tile. Generic callbacks keep
+            // their historical independent cell reads and area calculation.
+            let mut area_terms=paired_before.map(|_|TileAreaTerms::new(tile.key,edge));
             for y in 0..edge {
                 for x in 0..edge {
                     let c = FrostCell {
@@ -749,9 +754,13 @@ impl RegionPartition {
                     if tile_scalar(actual_tile, index) != next {
                         return Err(RegionError::InvalidDelta("not canonical post-receipt tile"));
                     }
-                    // Keep the existing paired or generic pre-state callback,
-                    // including its exact invocation and failure order.
-                    let old = previous_frost(c).ok_or(RegionError::MissingPrevious(c))?;
+                    // Preserve per-cell postimage check before predecessor
+                    // validation, including missing-tile rejection. Paired
+                    // preimages borrow the actual private tile once; generic
+                    // callbacks retain exactly one invocation per live cell.
+                    let old = if paired_before.is_some(){
+                        paired_tile.map(|state|tile_scalar(state,index))
+                    }else{previous_frost(c)}.ok_or(RegionError::MissingPrevious(c))?;
                     if old < next {
                         return Err(RegionError::ScalarIncrease(c));
                     }
@@ -764,11 +773,11 @@ impl RegionPartition {
                         BlockOwner::Uniform(r) => r,
                         BlockOwner::Mixed => self.owner_cell(c).unwrap(),
                     };
-                    let amount = after
-                        .cell_area_m2(c)
-                        .ok_or(RegionError::InvalidDelta("invalid canonical cell"))?
-                        * f64::from(steps)
-                        / f64::from(FULL_FROST);
+                    let cell_area=if let Some(terms)=area_terms.as_mut(){
+                        // Tile key, resolution and y/x index were checked.
+                        terms.cell_area(after,c)
+                    }else{after.cell_area_m2(c).ok_or(RegionError::InvalidDelta("invalid canonical cell"))?};
+                    let amount=cell_area*f64::from(steps)/f64::from(FULL_FROST);
                     let entry = match block {
                         BlockOwner::Uniform(_) => uniform_total.get_or_insert_with(Default::default),
                         BlockOwner::Mixed => totals.entry(owner).or_default(),
@@ -1572,12 +1581,11 @@ mod tests {
             p.block_owner(t.key.face, t.key.x * edge, t.key.y * edge, edge), BlockOwner::Mixed
         )));
         let fast = p.partition_delta_with_before(&frost, &delta, &before).unwrap();
-        // The private implementation must not read any scalar of a certified
-        // uniform whole tile. All other tiles retain the old scalar callback.
-        let checked = p.partition_delta_inner(&frost, &delta, |c| {
-            let key = crate::thaw::FrostTileKey { face: c.face, x: c.x / edge, y: c.y / edge };
-            assert!(!fast_keys.contains(&key), "certified full tile was scanned cell by cell");
-            before.frost_cell(c)
+        // The paired implementation must not query an arbitrary per-cell
+        // callback at all. Uniform full tiles still use the existing exact
+        // aggregate; every other tile reads the genuine borrowed preimage.
+        let checked = p.partition_delta_inner(&frost, &delta, |_| {
+            panic!("paired path must not use a generic scalar callback")
         }, Some(&before)).unwrap();
         assert_eq!(fast, checked);
         let slow = p.partition_between(&old, &frost, &delta).unwrap();
@@ -1616,7 +1624,12 @@ mod tests {
                 assert!(delta.changed_cells > 0);
                 assert!(delta.changed_tiles.iter().all(|tile| matches!(&tile.state, FrostTileState::Mixed(_))));
                 let paired = partition.partition_delta_with_before(&frost,&delta,&before).unwrap();
-                let generic = partition.partition_between(&prior,&frost,&delta).unwrap();
+                let mut generic_reads=0usize;
+                let generic=partition.partition_delta(&frost,&delta,|cell|{
+                    generic_reads+=1;prior.frost_cell(cell)
+                }).unwrap();
+                assert_eq!(generic_reads,delta.changed_tiles.len()*frost.tile_edge().pow(2) as usize);
+                assert_eq!(generic,partition.partition_between(&prior,&frost,&delta).unwrap());
                 // Independent pre-optimization loop: one canonical cell read,
                 // one compensated sum/map entry per changed cell, in wire
                 // tile order then y/x order. It does not call either adapter.
@@ -1651,6 +1664,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn paired_wrong_same_size_preimage_stays_missing_not_pristine() {
+        for compact in [false,true] {
+            let mut frost=if compact{FrostSurface::new_compact(20.,32).unwrap()}
+                else{FrostSurface::new(20.,32).unwrap()};
+            let p=RegionPartition::from_territories(42,1,&frost,caps(20.)).unwrap();
+            // Opposite faces with identical geometry have equal counts, but
+            // a real witness for one receipt cannot witness the other.
+            let (left,left_before)=frost.apply_disc_with_before(DVec3::X,3.,37).unwrap();
+            let (right,right_before)=frost.apply_disc_with_before(DVec3::NEG_X,3.,37).unwrap();
+            assert!(left.changed_cells>0&&right.changed_cells>0);
+            assert_eq!(left_before.len(),right_before.len());
+            assert!(p.partition_delta_with_before(&frost,&left,&left_before).is_ok());
+            assert!(p.partition_delta_with_before(&frost,&right,&right_before).is_ok());
+            assert!(matches!(p.partition_delta_with_before(&frost,&left,&right_before),
+                Err(RegionError::MissingPrevious(_))));
+            let first=left.changed_tiles[0].key;
+            assert!(matches!(left_before.tile_state(first),Some(None)));
+            assert!(right_before.tile_state(first).is_none());
+            // A genuine repeat on the same face has a mixed old tile and its
+            // borrowed state must exactly reproduce existing scalar reads.
+            let (repeat,repeat_before)=frost.apply_disc_with_before(DVec3::X,3.,17).unwrap();
+            let edge=frost.tile_edge();
+            assert!(repeat.changed_tiles.iter().any(|tile|matches!(repeat_before.tile_state(tile.key),Some(Some(FrostTileState::Mixed(_))))));
+            for tile in &repeat.changed_tiles {
+                let state=repeat_before.tile_state(tile.key).unwrap();
+                for y in 0..edge {for x in 0..edge {
+                    let cell=FrostCell{face:tile.key.face,x:tile.key.x*edge+x,y:tile.key.y*edge+y};
+                    assert_eq!(repeat_before.frost_cell(cell),Some(tile_scalar(state,(y*edge+x) as usize)));
+                }}
+            }
+        }
+    }
     #[test]
     fn subunit_receipts_carry_residual_and_save_exactly() {
         let mut frost = FrostSurface::new(0.025, 8).unwrap();

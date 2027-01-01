@@ -149,9 +149,15 @@ impl BeforeTiles {
     /// outside this operation's witness; Some(true) is the stored pristine
     /// state (omission), Some(false) is an actual old mixed/clear tile.
     pub fn was_pristine_tile(&self, key: FrostTileKey) -> Option<bool> {
-        let count = self.face_resolution / self.face_resolution.min(TILE_EDGE);
-        if key.x >= count || key.y >= count { return None; }
-        self.tiles.get(&key).map(Option::is_none)
+        self.tile_state(key).map(|state|state.is_none())
+    }
+    /// Borrow the exact recorded preimage once per checked changed tile.
+    /// Outer None is missing/invalid evidence, inner None is a witnessed
+    /// pristine omission. This never consults the live post-receipt mask.
+    pub(crate) fn tile_state(&self,key:FrostTileKey)->Option<Option<&FrostTileState>> {
+        let count=self.face_resolution/self.face_resolution.min(TILE_EDGE);
+        if key.x>=count||key.y>=count{return None;}
+        self.tiles.get(&key).map(Option::as_ref)
     }
     /// Exact pre-operation scalar, including unchanged cells in changed tiles.
     /// None means invalid cell or a tile outside this operation's witness.
@@ -180,7 +186,7 @@ impl BeforeTiles {
 // grid points. At most (16+1)^2 f64 values plus validity flags on the stack.
 const TILE_AREA_CORNERS: usize = ((TILE_EDGE + 1) * (TILE_EDGE + 1)) as usize;
 #[derive(Debug)]
-struct TileAreaTerms {
+pub(crate) struct TileAreaTerms {
     x0: u32,
     y0: u32,
     stride: usize,
@@ -188,7 +194,7 @@ struct TileAreaTerms {
     known: [bool; TILE_AREA_CORNERS],
 }
 impl TileAreaTerms {
-    fn new(key: FrostTileKey, edge: u32) -> Self {
+    pub(crate) fn new(key: FrostTileKey, edge: u32) -> Self {
         Self {
             x0: key.x * edge,
             y0: key.y * edge,
@@ -206,7 +212,8 @@ impl TileAreaTerms {
         }
         self.terms[i]
     }
-    fn cell_area(&mut self, frost: &FrostSurface, cell: FrostCell) -> f64 {
+    /// Caller supplies a valid cell within the checked tile used in new().
+    pub(crate) fn cell_area(&mut self, frost: &FrostSurface, cell: FrostCell) -> f64 {
         let (x, y) = (cell.x, cell.y);
         // Keep exactly the square_area_m2 arithmetic order. No compensated
         // sum, Jacobian estimate or cached prior pulse receipt enters here.
