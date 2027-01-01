@@ -2287,6 +2287,14 @@
       "text": "Owner-authorized HUD correction integrated on Main aea2a64f; actual 9e0badd1 native 5/5 exits, 2413/2413 HUD frames and 1131/1131 pending, 20 captures, zero world/HUD blank. Exact canonical thaw/receipt optimization stress 61.18 app FPS vs 42.94 prior, 62 receipts, remaining spikes and all-mode acceptance open. Other ROUND4-RUNTIME paths untouched, twelve tool reruns ongoing; E250/E353 remain open.",
       "commit": "aea2a64f",
       "at": "2027-01-01T12:27:32+00:00"
+    },
+    {
+      "id": "kernteam-5e71f4db07f4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Full forest_planet_global_play test target compile blocked by 8 existing unrelated fixture errors: forest_snow_pages.rs:1226 planet_size import, fleet/houses_test.rs:183 and trees_test.rs:136 SnowDirtyQueue, robot_visuals/native_ground.rs:443 and native_capture.rs:193/211 stale GlobeSnow/SnowDirtyQueue, ice_shell/mod.rs:446 AssetMut reference, global_configured_heat.rs:308 missing RuntimeHeatAim. Normal product builds pass; isolated forest_global_story_cpu actual 37 tests pass. Please coordinate test fixture corrections separately, no foreign changes made.",
+      "commit": "0f458c53",
+      "at": "2027-01-01T13:00:13+00:00"
     }
   ],
   "claims": [
@@ -3130,8 +3138,8 @@
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Exact aea2a64f traced partial NEW cap 24.493ms max, 19 >20ms; scoped bitwise cache optimization / additional parity proof only. No HUD or Doti paths touched.",
-      "updated": "2027-01-01T12:43:12+00:00"
+      "note": "0f458c53: 37 CPU tests, trace 60 receipts, 0 blanks; partial median -4.7%, >20ms unchanged. Exact scan/consume followup in same reserved thaw.rs before native integration.",
+      "updated": "2027-01-01T13:09:33+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3373,5 +3381,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T12:43:13+00:00"
+  "reported_at": "2027-01-01T13:09:34+00:00"
 }
