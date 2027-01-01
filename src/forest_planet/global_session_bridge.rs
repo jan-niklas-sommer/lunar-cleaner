@@ -104,6 +104,7 @@ pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
 mod session_object_replica;
 use object_heat_dispatch::{
     BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, dispatch_due_configured_heat, resolve_heat_target, resolve_heat_target_with_radius, object_reach_for_contact, ray_for,
+    GroundThawWorker,GroundThawStamp,GroundThawCompletion,PreparedConfiguredHeat,prepare_due_configured_heat,dispatch_prepared_non_ground,commit_prepared_ground,
 };
 use session_object_replica::{GuestObjectReplica,ObjectMarkEdit,ObjectReplicaDelta,PreparedPagedObjects,PagedObjectSender,PagedObjectReceiver,PagedObjectCompleted,
     encode_paged_object_delta,paged_object_delta_source};
@@ -1106,16 +1107,52 @@ fn resolve_configured_memo(
     cached.set(key.map(|key|(key,target)));
     Ok(target)
 }
+/// Development-only pilot. The normal synchronous owner remains the default.
+fn async_solo_ground_enabled()->bool {
+    !cfg!(feature="shipping") && std::env::var_os("FOREST_SNOW_AUTHORITY_ASYNC").as_deref()==Some(std::ffi::OsStr::new("1"))
+}
+struct SoloGroundInFlight {
+    stamp:GroundThawStamp,
+    event:DueConfiguredHeat,
+}
+fn async_ground_stamp_current(stamp:GroundThawStamp,world:Option<WorldIdentity>,owner:ConfiguredHeatOwner,source:u64,serial:u64)->bool {
+    world.map(|id|(id.epoch,id.profile))==Some(stamp.world)&&owner.actor==stamp.actor&&owner.mount_generation==stamp.mount_generation
+        &&source==stamp.source&&serial==stamp.serial
+}
+#[cfg(test)]
+mod async_ground_owner_tests {
+    use super::*;
+    #[test]
+    fn detached_result_requires_exact_world_epoch_profile_mount_serial_and_source(){
+        let world=WorldIdentity{epoch:3,profile:7};
+        let owner=ConfiguredHeatOwner{actor:2,mount_generation:4};
+        let stamp=GroundThawStamp{world:(world.epoch,world.profile),actor:owner.actor,mount_generation:owner.mount_generation,serial:9,source:11};
+        assert!(async_ground_stamp_current(stamp,Some(world),owner,11,9));
+        assert!(!async_ground_stamp_current(stamp,None,owner,11,9));
+        assert!(!async_ground_stamp_current(stamp,Some(WorldIdentity{epoch:4,..world}),owner,11,9));
+        assert!(!async_ground_stamp_current(stamp,Some(WorldIdentity{profile:8,..world}),owner,11,9));
+        assert!(!async_ground_stamp_current(stamp,Some(world),ConfiguredHeatOwner{actor:3,..owner},11,9));
+        assert!(!async_ground_stamp_current(stamp,Some(world),ConfiguredHeatOwner{mount_generation:5,..owner},11,9));
+        assert!(!async_ground_stamp_current(stamp,Some(world),owner,12,9));
+        assert!(!async_ground_stamp_current(stamp,Some(world),owner,11,10));
+    }
+}
+fn async_ground_trace(action:&str,stamp:GroundThawStamp,reason:&str){
+    eprintln!("E353_ASYNC_AUTHORITY {action} world={:?} actor={} mount={} serial={} source={} reason={reason}",
+        stamp.world,stamp.actor,stamp.mount_generation,stamp.serial,stamp.source);
+}
 /// Transient accepted configured effects, owned by the solo session only.
 struct SoloConfiguredEffects {
     queue: ConfiguredHeatQueue,
     selected: Option<usize>,
     mount_generation: u64,
     serial: u64,
+    worker:GroundThawWorker,
+    in_flight:Option<SoloGroundInFlight>,
 }
 impl Default for SoloConfiguredEffects {
     fn default() -> Self {
-        Self { queue:ConfiguredHeatQueue::default(), selected:None, mount_generation:0, serial:0 }
+        Self { queue:ConfiguredHeatQueue::default(), selected:None, mount_generation:0, serial:0,worker:GroundThawWorker::default(),in_flight:None }
     }
 }
 impl SoloConfiguredEffects {
@@ -1126,12 +1163,27 @@ impl SoloConfiguredEffects {
             self.queue.begin_epoch(Self::EPOCH,now).map_err(|e|format!("{e:?}"))?;
         }
         if self.selected!=Some(selected) {
-            self.queue.cancel_actor(Self::ACTOR);
+            self.cancel_all("selection changed");
             self.mount_generation=self.mount_generation.checked_add(1)
                 .ok_or("configured heat mount generation exhausted")?;
             self.selected=Some(selected);
         }
         Ok(ConfiguredHeatOwner{actor:Self::ACTOR,mount_generation:self.mount_generation})
+    }
+    fn pending_count(&self)->usize {self.queue.pending_count()+usize::from(self.in_flight.is_some())}
+    // The logical token is consumed/cancelled immediately. The detached job
+    // is never joined on this thread; its later result cannot publish.
+    fn cancel_flight(&mut self,reason:&str){
+        if let Some(pending)=self.in_flight.take(){
+            let now=self.queue.current_owner_s().unwrap_or(0.);
+            self.queue.note_visual(pending.event.visual(),ConfiguredVisualStage::Cancelled,now);
+            async_ground_trace("CANCEL",pending.stamp,reason);
+        }
+        if self.worker.is_busy(){self.worker.cancel();}
+    }
+    fn cancel_all(&mut self,reason:&str){
+        self.cancel_flight(reason);
+        self.queue.cancel_actor(Self::ACTOR);
     }
     fn next_serial(&mut self) -> Result<u64,String> {
         self.serial=self.serial.checked_add(1).ok_or("configured heat action sequence exhausted")?;
@@ -2620,7 +2672,7 @@ impl GlobalSessionBridge {
         }
         let economy=self.economy().ok_or("missing actual research wallet")?;
         economy.validate_research_heat_factors(factors)?;
-        if factors!=economy.research_heat_factors()&&(self.solo_configured.queue.pending_count()>0
+        if factors!=economy.research_heat_factors()&&(self.solo_configured.pending_count()>0
             ||self.host_configured.queue.pending_count()>0||!self.host_configured.tokens.is_empty()||!self.host_configured.ready.is_empty()) {
             return Err("wait for already accepted configured heat before changing research terms".into());
         }
@@ -2644,7 +2696,7 @@ impl GlobalSessionBridge {
         let world=self.extended_authority.ok_or("legacy session has no schema-3 authority")?;
         if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if self.fault.is_some() || self.extended_active_frame.is_some()
-            || self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty(){
+            || self.solo_configured.pending_count()>0 || !self.host_configured.tokens.is_empty(){
             return Err("schema-3 capture blocked after fault, open authority frame or pending accepted effect".into());
         }
         let ctx=self.checkpoint_context(layout);
@@ -2937,7 +2989,7 @@ impl GlobalSessionBridge {
     /// scene, rejoin), not a guess based on dt=0 ordinary pause. Native must
     /// call before the next scene tick when its actual readiness is lost.
     pub fn invalidate_configured_scene(&mut self){
-        self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
+        self.solo_configured.cancel_all("scene invalidated");
         self.host_configured.cancel_all();
         self.solo_configured.queue.reset_visual();self.host_configured.queue.reset_visual();self.host_configured.guest_visuals.clear();self.host_configured.host_visuals.clear();
     }
@@ -3669,7 +3721,7 @@ impl GlobalSessionBridge {
         self.validate_frame(terrain,dt_s)?;
         if self.station_solo_pending||!self.station_solo_seated||self.station_solo_world!=Some(world)||self.extended_authority!=Some(world)
             ||self.world_time.as_ref().map(|(id,_)|*id)!=Some(world)||self.role()!=SessionRole::Solo
-            ||self.extended_active_frame.is_some()||self.solo_configured.queue.pending_count()!=0{
+            ||self.extended_active_frame.is_some()||self.solo_configured.pending_count()!=0{
             return Err("unavailable or unclosed actual station Solo seat frame".into());
         }
         self.authority_started=true;
@@ -3738,6 +3790,11 @@ impl GlobalSessionBridge {
         if self.extended_active_frame.is_some(){return Err("previous extended owner frame must close before next tick".into());}
         self.external_robot_orders.clear();
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
+        let async_world=self.extended_authority.filter(|id|async_solo_ground_enabled()
+            &&self.station_solo_world==Some(*id)&&self.extended_configured_heat
+            &&!self.sandbox&&self.hd_sandbox_scene.is_none()
+            &&terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)
+            &&self.surface().is_some_and(|f|f.is_compact()&&self.profile.matches_frost_geometry(f)));
         let SessionAuthority::Solo {
             frost,
             economy,
@@ -3859,14 +3916,37 @@ impl GlobalSessionBridge {
         let owner=configured.owner(economy.authority_time_s(),economy.selected_index())?;
         let mut completed_configured_pulses=0usize;
         if fault.is_some() {
-            configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
+            configured.cancel_all("authority fault");
         } else if dispatched.runtime.movement.simulated_dt_s>0.0 {
             // Remove before executing. A rejected/changed/hidden scene never
             // retries the same accepted fictional heat action or pays twice.
-            let due=configured.queue.take_due(SoloConfiguredEffects::EPOCH,economy.authority_time_s())
-                .map_err(|err|format!("{err:?}"))?;
+            // Single ordered accepted token in flight. If another canonical
+            // route changes the exact predecessor, explicitly cancel the
+            // consumed delayed action instead of replaying or merging it.
+            if configured.in_flight.as_ref().is_some_and(|p|
+                !async_ground_stamp_current(p.stamp,async_world,owner,story.last_source_sequence(),p.event.serial())
+                    ||!p.event.matches_current(SoloConfiguredEffects::EPOCH,owner,economy.selected_index(),economy)){
+                configured.cancel_flight("owner, source or profile changed");
+            }
+            let completion=configured.worker.poll();
+            let due:Vec<(DueConfiguredHeat,Option<GroundThawCompletion>)>=if async_world.is_some(){
+                match (completion,configured.in_flight.take()){
+                    (Some(done),Some(pending)) if done.stamp==pending.stamp=>vec![(pending.event,Some(done))],
+                    (Some(_),Some(pending))=>{
+                        configured.queue.note_visual(pending.event.visual(),ConfiguredVisualStage::Cancelled,economy.authority_time_s());
+                        async_ground_trace("CANCEL",pending.stamp,"foreign worker completion");Vec::new()
+                    },
+                    (None,Some(pending))=>{configured.in_flight=Some(pending);Vec::new()},
+                    (_,None) if configured.worker.is_busy()=>Vec::new(),
+                    (_,None)=>configured.queue.take_due_one(SoloConfiguredEffects::EPOCH,economy.authority_time_s())
+                        .map_err(|err|format!("{err:?}"))?.into_iter().map(|event|(event,None)).collect(),
+                }
+            }else{
+                configured.queue.take_due(SoloConfiguredEffects::EPOCH,economy.authority_time_s())
+                    .map_err(|err|format!("{err:?}"))?.into_iter().map(|event|(event,None)).collect()
+            };
             let mut due_rejected=false;
-            for event in due {
+            for (event,completion) in due {
                 let visual=event.visual();
                 let now=economy.authority_time_s();
                 if fault.is_some()||due_rejected { configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);continue; }
@@ -3875,10 +3955,53 @@ impl GlobalSessionBridge {
                 ) { configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);continue; }
                 solo_authority_trace!("game_authority_solo_configured_due");
                 let a=event.aim();
-                let result=dispatch_due_configured_heat(
-                    world,scene,terrain,frost,economy,marks,body(a),a.snow_depth_m,
-                    event.pulse(),event.observed_path_m(),
-                );
+                let mut applied_async_stamp=None;
+                let result=if let Some(id)=async_world{
+                    let stamp=GroundThawStamp{world:(id.epoch,id.profile),actor:owner.actor,mount_generation:owner.mount_generation,
+                        serial:event.serial(),source:story.last_source_sequence()};
+                    let prepared=prepare_due_configured_heat(world,scene,terrain,frost,economy,body(a),a.snow_depth_m,
+                        event.pulse(),event.observed_path_m());
+                    match completion {
+                        Some(done)=>match (done.result,prepared){
+                            (Ok(candidate),Ok(PreparedConfiguredHeat::Ground(fresh)))
+                                if done.stamp==stamp&&candidate.command().same_command(&fresh)=>{
+                                    let committed=commit_prepared_ground(candidate,stamp,fresh,frost,economy).map(PulseOutcome::Ground);
+                                    if committed.is_ok(){applied_async_stamp=Some(stamp);}else{async_ground_trace("FAIL",stamp,"current exact predecessor rejected");}
+                                    committed
+                                },
+                            (Err(error),_)=>{
+                                async_ground_trace("FAIL",stamp,&error);
+                                Err(object_heat_dispatch::ObjectHeatError::Ground(error))
+                            },
+                            (_,Ok(_))=>{
+                                configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);
+                                async_ground_trace("CANCEL",stamp,"original current contact differs");continue;
+                            },
+                            (_,Err(error))=>{
+                                configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);
+                                async_ground_trace("CANCEL",stamp,"current scene cannot revalidate");
+                                Err(error)
+                            }
+                        },
+                        None=>match prepared{
+                            Ok(PreparedConfiguredHeat::Ground(command))=>{
+                                match configured.worker.submit(frost,stamp,command){
+                                    Ok(())=>{
+                                        configured.in_flight=Some(SoloGroundInFlight{stamp,event});
+                                        async_ground_trace("SUBMIT",stamp,"ordered due ground");continue;
+                                    },
+                                    Err(error)=>{
+                                        async_ground_trace("FAIL",stamp,&error);
+                                        Err(object_heat_dispatch::ObjectHeatError::Ground(error))
+                                    }
+                                }
+                            },
+                            Ok(PreparedConfiguredHeat::NonGround(other))=>dispatch_prepared_non_ground(world,scene,marks,other),
+                            Err(error)=>Err(error),
+                        }
+                    }
+                }else{dispatch_due_configured_heat(world,scene,terrain,frost,economy,marks,body(a),a.snow_depth_m,
+                    event.pulse(),event.observed_path_m())};
                 completed_configured_pulses+=1;
                 match result {
                     Ok(PulseOutcome::Ground(receipt))=>{
@@ -3887,8 +4010,14 @@ impl GlobalSessionBridge {
                         match story.next_source_sequence().and_then(|sequence|
                             story.accept_global_receipt_with_frontier(sequence,frost,&receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                         ){
-                            Ok((sequence,outcome))=>{solo_receipt_sequences.push(sequence);outcomes.push(outcome);},
-                            Err(err)=>fault=Some(err.to_string()),
+                            Ok((sequence,outcome))=>{
+                                if let Some(stamp)=applied_async_stamp {async_ground_trace("COMMIT",stamp,"current exact predecessor and story receipt accepted");}
+                                solo_receipt_sequences.push(sequence);outcomes.push(outcome);
+                            },
+                            Err(err)=>{
+                                if let Some(stamp)=applied_async_stamp {async_ground_trace("FAIL",stamp,"post-apply story fault; never replay");}
+                                fault=Some(err.to_string());
+                            },
                         }
                         // Preserve the actual current camera/contact in the
                         // runtime tick; a due action may originate elsewhere.
@@ -3901,6 +4030,14 @@ impl GlobalSessionBridge {
                     Ok(PulseOutcome::NoChange(_))=>configured.queue.note_visual(visual,ConfiguredVisualStage::NoContact,now),
                     Err(err)=>{configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);dispatched.runtime.heat.rejected=Some(format!("{err:?}"));due_rejected=true;}
                 }
+            }
+            if async_world.is_some()&&due_rejected {
+                // Match the existing fail-closed due-batch policy. Already
+                // consumed remaining due actions are terminal, never retried.
+                let now=economy.authority_time_s();
+                let remaining=configured.queue.take_due(SoloConfiguredEffects::EPOCH,now)
+                    .map_err(|err|format!("{err:?}"))?;
+                for event in remaining {configured.queue.note_visual(event.visual(),ConfiguredVisualStage::Cancelled,now);}
             }
         }
         solo_authority_trace!("game_authority_solo_final");
@@ -3977,7 +4114,7 @@ impl GlobalSessionBridge {
             return Err("explicit configured world requires current native scene route".into());
         }
         if self.jetpack_solo_selected(){return Err("selected local Jetpack requires its actual owner scene route".into());}
-        self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
+        self.solo_configured.cancel_all("scene invalidated");
         self.host_configured.cancel_all();
         self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None, None)
     }
@@ -4744,7 +4881,7 @@ impl GlobalSessionBridge {
         if let Some(e) = &self.fault {
             return Err(format!("checkpoint blocked after authority fault: {e}"));
         }
-        if self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty() {
+        if self.solo_configured.pending_count()>0 || !self.host_configured.tokens.is_empty() {
             return Err("checkpoint blocked while an accepted configured heat action is pending".into());
         }
         let context = self.checkpoint_context(layout);
@@ -4782,7 +4919,7 @@ impl GlobalSessionBridge {
     pub fn capture_compact_tool_only_checkpoint(&self,layout:&ForestLayout)->Result<CompactCheckpointRead<'_>,String>{
         let selected=self.compact_tool_only_profile.ok_or("explicit compact direct tool-only authority not selected")?;
         if self.extended_authority.is_some()||self.world_time.is_some()||self.extended_configured_heat
-            ||self.solo_configured.queue.pending_count()>0||!self.host_configured.tokens.is_empty()
+            ||self.solo_configured.pending_count()>0||!self.host_configured.tokens.is_empty()
         {
             return Err("compact tool-only capture would discard another owner or accepted configured action".into());
         }
