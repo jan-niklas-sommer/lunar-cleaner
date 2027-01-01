@@ -410,12 +410,24 @@ enum HeatPhase{Release,Shop,Purchase,Resume,EquipOnly,Aim,Impact,Recover}
 struct HeatBaseline{area:f64,source:u64,balance:f64,frontier:u64}
 #[derive(Clone,Copy,Debug)]
 struct HeatImpact{serial:u64,point:DVec3,area:f64,source:u64,delta:f64}
+#[derive(Clone,Copy)]
+struct PendingMotionWitness{
+    before:HeatBaseline,clock:crate::global_world_time::WorldTimeSnapshot,
+    body:DVec3,look:DVec3,
+}
+#[derive(Default)]
+struct PendingHeatMotion{
+    pending_frames:u32,eligible_frames:u32,offers:u32,offered_m:f64,
+    moved_m:f64,look_rad:f64,origin:Option<DVec3>,before:Option<PendingMotionWitness>,
+    checked:u32,missing_clock:u32,
+}
 #[derive(Resource)]
 struct HeatProof{
     start:Instant,phase_since:Instant,phase:HeatPhase,asked:bool,slot:PathBuf,out:PathBuf,
     chunk:Option<ChunkId>,baseline:Option<HeatBaseline>,selected:Option<usize>,equipped:Option<HeatBaseline>,
     target:Option<DVec3>,shot_base:Option<HeatBaseline>,row_before:Option<u64>,launched:Option<u64>,impacts:Vec<HeatImpact>,
     offers:u32,healthy:u32,frames:u64,gameplay_frames:u64,blank:u64,physical_wait:u64,impact_captured:usize,
+    motion:PendingHeatMotion,
     last_gate:Option<(bool,bool,bool,bool,bool,bool,bool,bool,bool)>,capture_press:bool,
     pending:Arc<AtomicUsize>,complete:Arc<AtomicUsize>,captures:CaptureLedger,
     final_capture:Option<CaptureReceipt>,finishing:Option<(Instant,bool)>,error:Option<String>,finished:bool,
@@ -443,7 +455,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
         asked:false,slot,out,chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
-        capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
+        motion:default(),capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
         .add_systems(Update,heat_steer.after(native_session_input).before(native_session_dispatch))
         .add_systems(PostUpdate,heat_observe.after(native_book::NativeBookVisibilityReady)
@@ -494,6 +506,47 @@ fn heat_survey(world:&World,scene:&SceneContactQuery<'_,'_>,prior:Option<DVec3>,
         if let Some(g)=heat_ground(world,scene,aim,chunk).filter(|g|g.point.distance(hit.point)<0.6&&prior.is_none_or(|p|p.distance(g.point)>=5.)){return Some(g.point);}
     }}None
 }
+/// Optional diagnostic within the first real pending receipt. Never promote
+/// an ordinary paused/disabled queue or synthesize the physical witness.
+fn heat_pending_motion(world:&mut World,chunk:ChunkId,dt:f64){
+    let p=world.resource::<HeatProof>();
+    if p.impacts.len()!=1||p.motion.before.is_some()||p.motion.offers>=8||p.motion.offered_m>=0.20||p.motion.moved_m>=0.20{return;}
+    let play=world.resource::<NativeSessionPlay>();let pilot=world.resource::<Pilot>();
+    let stream=world.resource::<GlobalStreamRender>();let view=world.resource::<WorldView>();
+    if !play.pending.contains(&chunk)||!play.queued.as_ref().is_some_and(|(q,_)|q.simulation_paused&&q.local.controls_enabled&&!q.local.shop_open&&q.local.shop.is_none()&&!q.local.heat_held)
+        ||!pending_snow_motion_stamp_current(play,pilot,stream,world.get_resource(),world.get_resource(),world.get_resource(),world.get_resource())
+        ||!native_loading::pending_snow_motion_pair(world,play,pilot,stream){return;}
+    let Some(clock)=play.bridge.confirmed_world_time()else{world.resource_mut::<HeatProof>().motion.missing_clock+=1;return;};
+    let Some(before)=heat_baseline(play,chunk)else{return;};
+    let body=play.bridge.runtime().movement().foot_body();let look=play.bridge.runtime().camera().forward;
+    if !body.is_finite()||!look.is_finite(){return;}
+    let remaining=(0.20-p.motion.offered_m).min(0.05);
+    let Some(plan)=native_homebase::ready_plan(world,&play.bridge)else{return;};
+    let points=plan.access_ground();
+    // A real nearby certified access segment, not a free-flight position.
+    let Some((at,_))=points.iter().enumerate().min_by(|(_,a),(_,b)|a.distance_squared(body).total_cmp(&b.distance_squared(body)))else{return;};
+    if points[at].distance(body)>0.8{return;}
+    let Some(target)=points.iter().skip(at).find(|v|v.distance(body)>0.30)else{return;};
+    let Some(dir)=body.try_normalize()else{return;};
+    let Some(tangent)=(*target-body-dir*(*target-body).dot(dir)).try_normalize()else{return;};
+    let next=(dir+tangent*(remaining/body.length())).normalize();
+    if stream.state().grid().cell_for(next)!=Some(chunk)||view.support.walkable_ground(&view.terrain,next).is_none(){return;}
+    let settings=play.bridge.runtime().settings();
+    if !dt.is_finite()||dt<=0.{return;}
+    let step_max=settings.walk_speed_m_s*dt.min(settings.max_dt_s);
+    if !step_max.is_finite()||step_max<=0.{return;}
+    let strength=(remaining/step_max).min(1.0);let budget=step_max*strength;
+    let yaw: f64=0.012;let forward=pilot.heading*yaw.cos()+pilot.heading.cross(dir)*yaw.sin();
+    let right=forward.cross(dir);
+    let offer=(strength*tangent.dot(forward),strength*tangent.dot(right));
+    let mut p=world.resource_mut::<HeatProof>();let m=&mut p.motion;
+    m.eligible_frames+=1;m.offers+=1;m.offered_m+=budget;m.origin.get_or_insert(body);
+    m.before=Some(PendingMotionWitness{before,clock,body,look});
+    drop(p);
+    if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((q,_))=play.queued.as_mut(){
+        q.local.movement.forward=offer.0;q.local.movement.right=offer.1;q.local.movement.yaw_rad=yaw;
+    }
+}
 fn heat_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     let Some(proof)=world.get_resource::<HeatProof>()else{return;};
     let synthetic=proof.capture_press;let phase=proof.phase;let prior=proof.impacts.last().map(|x|x.point);let old_target=proof.target;let chunk=proof.chunk;
@@ -503,6 +556,11 @@ fn heat_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Scen
         ||!synthetic&&world.get_resource::<ButtonInput<MouseButton>>().is_some_and(|m|m.pressed(MouseButton::Left));
     let Some(play)=world.get_resource::<NativeSessionPlay>()else{return;};let Some((queued,dt))=play.queued.as_ref()else{return;};
     if raw||PhysicalOffer::from_input(&queued.local).interactive(){world.resource_mut::<HeatProof>().fail("manual movement/heat during isolated heat proof");return;}
+    if phase==HeatPhase::Recover{
+        let dt=*dt;
+        if let Some(chunk)=chunk{heat_pending_motion(world,chunk,dt);}
+        return;
+    }
     if phase!=HeatPhase::Aim||!queued.local.controls_enabled||queued.simulation_paused||queued.local.shop_open||queued.local.shop.is_some(){return;}
     let dt=*dt;let camera=play.bridge.runtime().camera();let pilot=world.resource::<Pilot>();let dir=pilot.dir;let heading=pilot.heading;let pitch=pilot.pitch;
     let scene=match contacts.get(world){Ok(v)=>v,Err(_)=>return};
@@ -578,6 +636,9 @@ fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt
 }
 fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     if p.finishing.is_some(){return;}
+    let m=&p.motion;
+    let motion_result=if m.checked>0&&m.moved_m>0.005&&m.look_rad>0.001&&m.moved_m<=0.3{"observed"}else{"unavailable"};
+    println!("HEAT_PROOF pending_motion result={motion_result} pending_frames={} eligible_frames={} offers={} checked={} missing_clock={} offered_m={} actual_m={} look_rad={} (distinct diagnostic, not second-shot acceptance)",m.pending_frames,m.eligible_frames,m.offers,m.checked,m.missing_clock,m.offered_m,m.moved_m,m.look_rad);
     println!("HEAT_PROOF RESULT reason={reason:?} pass={ok} selected={:?} actual_chunk={:?} original_user_chunk={REPORTED_USER_HEAT_CHUNK:?} exact_original_chunk={} shots={} frames={} gameplay_frames={} blank_frames={} physical_wait_frames={} elapsed_ms={} (visual inspection pending)",p.selected,p.chunk,p.chunk==Some(REPORTED_USER_HEAT_CHUNK),p.impacts.len(),p.frames,p.gameplay_frames,p.blank,p.physical_wait,p.start.elapsed().as_millis());
     p.final_capture=heat_shot(world,p,"final");p.finishing=Some((Instant::now(),ok));
 }
@@ -624,10 +685,28 @@ fn heat_observe(world:&mut World){
             let (vertices,indices)=if let Some((_,handle))=&r.part{let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle)?;(mesh.count_vertices(),mesh.indices().map_or(0,|i|i.len()))}else{(0,0)};
             Some((r.built_tick,r.refined,vertices,indices))
         });
+        let motion_clock=play.bridge.confirmed_world_time();
+        let motion_body=play.bridge.runtime().movement().foot_body();
+        let motion_look=play.bridge.runtime().camera().forward;
         let body=confirmed_body(world);
         let mut cams=world.try_query_filtered::<(&Camera,Option<&RenderLayers>),With<GlobalCamera>>().expect("actual camera query");
         let camera=cams.iter(world).any(|(c,_)|c.is_active);let layer=cams.iter(world).any(|(c,l)|c.is_active&&l.is_none_or(|v|v.intersects(&RenderLayers::layer(0))));
         let healthy=hidden&&!cover&&camera&&layer&&center&&ground&&scene_usable&&source_ready&&objects&&foot&&road_ack&&pair&&geometry.is_some()&&!pending&&body.is_some();
+        if p.phase==HeatPhase::Recover&&p.impacts.len()==1&&pending{p.motion.pending_frames+=1;}
+        if let Some(witness)=p.motion.before.take(){
+            let unchanged=actual.area.to_bits()==witness.before.area.to_bits()&&actual.source==witness.before.source
+                &&actual.balance.to_bits()==witness.before.balance.to_bits()
+                &&motion_clock==Some(witness.clock);
+            let current=motion_body;
+            let step=current.distance(witness.body);let look_delta=motion_look.angle_between(witness.look);
+            let distance=p.motion.moved_m+step;
+            if !unchanged||!camera||!layer||!step.is_finite()||!look_delta.is_finite()||distance>0.3
+                ||p.motion.origin.is_none_or(|o|current.distance(o)>0.3){
+                heat_finish(world,&mut p,false,"pending motion lost actual optical/authority witness or exceeded small bound");return;
+            }
+            p.motion.moved_m=distance;p.motion.look_rad+=look_delta;p.motion.checked+=1;
+            println!("HEAT_PROOF pending_motion_sample checked={} actual_step_m={step} cumulative_m={distance} look_rad={look_delta} camera={camera} layer={layer} pending={pending} source={} area={} unchanged_world_clock=true",p.motion.checked,actual.source,actual.area);
+        }
         p.frames+=1;
         if hidden&&!matches!(p.phase,HeatPhase::Release|HeatPhase::Shop|HeatPhase::Purchase){
             p.gameplay_frames+=1;if !camera||!layer{p.blank+=1;}if !foot||!scene_usable{p.physical_wait+=1;}
