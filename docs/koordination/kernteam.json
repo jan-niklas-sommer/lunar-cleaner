@@ -2584,14 +2584,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "ed6d86cc exact mixed deposit influence clipping, old/new actual contact parity test authored; native proof pending",
-      "updated": "2027-01-01T10:53:09+00:00"
+      "note": "Actual large Plasma 3.4s background exact contour; optimize worker repeated shell/fragment assembly on deferrals, no visual quality loss or stale publication. Only global_frost_render.rs.",
+      "updated": "2027-01-01T13:29:06+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3052,15 +3052,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "a78a7d20 same-face <=6 connected group, exact reciprocal witness and atomic publication, actual three-row regression authored; native proof pending",
-      "updated": "2027-01-01T11:10:57+00:00"
+      "note": "Actual group 3.4-4.3s, serial per-member retries and stale churn; optimize bounded worker orchestration/early cancel/coalescing without extra CPU flood, exact same snapshot and atomic seams. Central file only.",
+      "updated": "2027-01-01T13:29:09+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3133,13 +3133,13 @@
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "0f458c53: 37 CPU tests, trace 60 receipts, 0 blanks; partial median -4.7%, >20ms unchanged. Exact scan/consume followup in same reserved thaw.rs before native integration.",
-      "updated": "2027-01-01T13:09:33+00:00"
+      "note": "c346e673 actual fixture correction source ready; CPU rerun and native benchmark wait for user playtest to end.",
+      "updated": "2027-01-01T13:29:04+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3395,5 +3395,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:27:43+00:00"
+  "reported_at": "2027-01-01T13:29:11+00:00"
 }
