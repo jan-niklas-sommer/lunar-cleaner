@@ -16,7 +16,7 @@ use crate::global_snow_heightfield_material::{
 };
 use bevy::{
     asset::{AssetId, RenderAssetUsages, UntypedAssetId},
-    camera::{primitives::Aabb, visibility::RenderLayers},
+    camera::{primitives::Aabb, visibility::{NoFrustumCulling, RenderLayers}},
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     mesh::VertexAttributeValues,
     pbr::{PreparedMaterial, RenderMaterialInstances, SpecializedMaterialPipelineCache},
@@ -955,6 +955,13 @@ fn install_wall(
             Visibility::Inherited,
             ChildOf(parent),
             SceneContactTag::Ignore,
+            // Every wall slot POSITION is a dummy origin; all actual positions
+            // are reconstructed by the shader from validated contour records.
+            // Bevy's CPU and GPU culling must not reject this one bounded
+            // procedural mesh using its non-geometric vertex positions.
+            // Keep the conservative support AABB and ordinary layer/inherited
+            // visibility; a real view+pipelined render witness is still required.
+            NoFrustumCulling,
             bounds,
         ))
         .id();
