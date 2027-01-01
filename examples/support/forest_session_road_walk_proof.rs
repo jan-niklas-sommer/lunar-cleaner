@@ -596,13 +596,35 @@ fn live_cpu_suppressed(pre:LeaseCpuWitness,now:LeaseCpuWitness,top:LiveTopWitnes
         &&now.suppressed>pre.suppressed&&now.submitted==pre.submitted&&now.recovered==pre.recovered&&now.discarded>=pre.discarded
         &&snow.resident.get(&now.chunk).is_some_and(|r|r.request==now.request&&r.parent==now.parent&&r.built_tick==pre.baseline_built_tick)
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum RouteBenchMode{Old,Pilot,Lease}
+impl RouteBenchMode{fn key(self)->&'static str{match self{Self::Old=>"old",Self::Pilot=>"pilot",Self::Lease=>"lease"}}}
+const BENCH_DRY_CHUNK:ChunkId=ChunkId(18298);
+struct RouteBench{
+    mode:RouteBenchMode,aim:Option<DVec3>,origin:Option<DVec3>,look:Option<DVec3>,
+    first:Option<(u32,f64)>,last:Option<(u32,f64)>,warmup_ready:bool,survey_queries:u64,old_recovered:bool,window_complete:bool,
+}
+impl RouteBench{fn new(mode:RouteBenchMode)->Self{Self{mode,aim:None,origin:None,look:None,first:None,last:None,warmup_ready:false,survey_queries:0,old_recovered:false,window_complete:false}}}
+#[cfg(windows)]
+fn bench_qpc_ms()->Option<f64>{
+    #[link(name="kernel32")]
+    unsafe extern "system" {fn QueryPerformanceCounter(value:*mut i64)->i32;fn QueryPerformanceFrequency(value:*mut i64)->i32;}
+    static FREQUENCY:std::sync::OnceLock<i64>=std::sync::OnceLock::new();
+    let mut count=0i64;let frequency=*FREQUENCY.get_or_init(||{let mut f=0; if unsafe{QueryPerformanceFrequency(&mut f)}==0{0}else{f}});
+    // These are Windows' read-only monotonic clock APIs, the same QPC domain
+    // used by PresentMon --qpc_time_ms. Never substitute wall-clock time.
+    if unsafe{QueryPerformanceCounter(&mut count)}==0||frequency<=0||count<0{return None;}
+    Some(count as f64*1000./frequency as f64)
+}
+#[cfg(not(windows))] fn bench_qpc_ms()->Option<f64>{None}
 #[derive(Default)]
 struct LiveHeightfieldProof {
     start_body:Option<DVec3>, candidate:Option<ChunkId>, target:Option<DVec3>,
     rejected:std::collections::BTreeSet<ChunkId>,last_seek_probe:Option<(Instant,DVec3,f64)>,seek_moved:f64,last_seek_body:Option<DVec3>,
     before:Option<(LiveTopWitness,u64)>,after:Option<LiveTopWitness>,pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
-    lease:bool,lease_ack_slots:u8,cpu_before:Option<LeaseCpuWitness>,cpu_after:Option<LeaseCpuWitness>,
+    lease:bool,bench:Option<RouteBench>,lease_ack_slots:u8,cpu_before:Option<LeaseCpuWitness>,cpu_after:Option<LeaseCpuWitness>,
 }
+impl LiveHeightfieldProof{fn old_bench(&self)->bool{self.bench.as_ref().is_some_and(|b|b.mode==RouteBenchMode::Old)}}
 fn live_top_snapshot(world:&World,lease:bool)->Option<LiveTopWitness>{
     if lease{
         let q=forest_snow_heightfield_pilot::qa_lease_snapshot(world)?;
@@ -633,14 +655,14 @@ fn live_mesh_digest(world:&World,snapshot:LiveTopWitness)->Option<u64>{
     for index in mesh.indices()?.iter(){index.hash(&mut hash);}
     Some(hash.finish())
 }
-fn live_candidate(world:&World,foot:ChunkId,dir:DVec3,start:DVec3,rejected:&std::collections::BTreeSet<ChunkId>)->Option<(ChunkId,DVec3)>{
+fn live_candidate(world:&World,foot:ChunkId,dir:DVec3,start:DVec3,rejected:&std::collections::BTreeSet<ChunkId>,pinned:Option<ChunkId>)->Option<(ChunkId,DVec3)>{
     let stream=world.get_resource::<GlobalStreamRender>()?;let grid=stream.state().grid();
     let view=world.get_resource::<WorldView>()?;let radius=view.terrain.radius_m();
     let mut candidates=std::collections::BTreeSet::from([foot]);
     for _ in 0..2{let old=candidates.clone();for id in old{if let Some(neighbors)=grid.neighbors(id){candidates.extend(neighbors);}}}
     let face=grid.cell_coords(foot)?.0;let start=start.try_normalize()?;let outbound=start.distance(dir)*radius;
     candidates.into_iter().filter_map(|id|{
-        if rejected.contains(&id)||grid.cell_coords(id)?.0!=face||!forest_snow_heightfield_pilot::qa_route_candidate(world,id){return None;}
+        if pinned.is_some_and(|required|required!=id)||rejected.contains(&id)||grid.cell_coords(id)?.0!=face||!forest_snow_heightfield_pilot::qa_route_candidate(world,id){return None;}
         let d=grid.center(id)?;let angle=dir.dot(d).clamp(-1.,1.).acos();let distance=angle*radius;
         if !distance.is_finite()||distance>110.||start.distance(d)*radius<outbound-5.{return None;}
         let tangent=(d-dir*d.dot(dir)).try_normalize().unwrap_or(DVec3::ZERO);
@@ -677,7 +699,17 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     if live_heightfield&&(std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()!=Ok("1")||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmagewehr")&&matches!(mode,BurstMode::Quick|BurstMode::Stress))||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()){
         return Err("live heightfield proof requires selected pilot and nonremote native ground heat:lava_gun or heat:plasmagewehr quick/stress".into());
     }
-    let lease=live_heightfield&&std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
+    let bench_mode=match std::env::var("FOREST_HEIGHTFIELD_ROUTE_BENCH").as_deref(){
+        Ok("old")=>Some(RouteBenchMode::Old),Ok("pilot")=>Some(RouteBenchMode::Pilot),Ok("lease")=>Some(RouteBenchMode::Lease),Err(std::env::VarError::NotPresent)=>None,
+        _=>return Err("route benchmark requires old, pilot or lease".into())};
+    if let Some(mode)=bench_mode{
+        let pilot_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()==Ok("1");
+        let lease_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
+        if live_heightfield||pilot_on!=(mode!=RouteBenchMode::Old)||lease_on!=(mode==RouteBenchMode::Lease)||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmagewehr"|"plasmawerfer")&&mode==BurstMode::Stress)||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()||bench_qpc_ms().is_none(){
+            return Err("route benchmark requires distinct flags: old no pilot/lease, pilot only, lease both; isolated nonremote actual heat stress and Windows QPC; no live proof flag".into());
+        }
+    }
+    let lease=(live_heightfield||bench_mode.is_some())&&std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
     let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
     let hud_enabled=match std::env::var("FOREST_HEAT_HUD_PROOF"){Ok(v) if v=="1"=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("explicit HUD continuity flag requires value 1".into())};
     if hud_enabled&&trace{return Err("HUD continuity capture is separate from zero-screenshot Chrome trace".into());}
@@ -724,7 +756,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
-        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:live_heightfield.then(||LiveHeightfieldProof{lease,..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
+        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:(live_heightfield||bench_mode.is_some()).then(||LiveHeightfieldProof{lease,bench:bench_mode.map(RouteBench::new),..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
         motion:default(),hud:HudContinuity{enabled:hud_enabled,..default()},capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
@@ -1014,6 +1046,23 @@ fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed
     }
     None
 }
+/// Deterministic near-centre actual contact hints for the matched dry route.
+/// Keep the 800m² configured cap away from the chunk edge; each hint must
+/// resolve through the existing first-hit geometry. This runs before timing.
+fn bench_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,prior:Option<DVec3>)->Option<DVec3>{
+    let stream=world.get_resource::<GlobalStreamRender>()?;let center=stream.state().grid().center(foot)?;
+    let view=world.get_resource::<WorldView>()?;let radius=view.terrain.radius_m();
+    let camera=world.get_resource::<NativeSessionPlay>()?.bridge.runtime().camera();
+    let actual=|target:DVec3|{let aim=(target-camera.origin_body).try_normalize()?;let (_,hit)=burst_ground(world,scene,id,aim,foot,false)?;
+        (hit.direction.distance(center)*radius<6.&&hit.point.distance(target)<1.).then_some(hit.point)};
+    if let Some(hit)=prior.and_then(|target|actual(target)){return Some(hit);}
+    let tangent=center.cross(DVec3::Y).try_normalize()?;let second=center.cross(tangent).try_normalize()?;
+    for i in 0..8{let angle=i as f64*std::f64::consts::TAU/8.;let d=tangent*angle.cos()+second*angle.sin();let a=3./radius;
+        let ray=(center*a.cos()+d*a.sin()).normalize();let Some(target)=view.terrain.ground_position(ray)else{continue;};
+        if let Some(hit)=actual(target){return Some(hit);}
+    }
+    None
+}
 fn burst_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,remote:bool)->Option<DVec3>{
     let play=world.get_resource::<NativeSessionPlay>()?;
     let economy=play.bridge.economy()?;
@@ -1079,7 +1128,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         let selected=play.bridge.economy().ok_or("missing actual tool owner")?;
         if selected.selected().id!=p.tool||!selected.is_owned(selected.selected_index()){return Err("selected burst catalog tool changed".into());}
         let b=p.burst.as_ref().ok_or("missing burst witness")?;
-        let remote=b.remote;let crouch=b.crouch;let object_mode=b.visual.object_mode();let tree_only=b.visual.target==Some(VisualReceiver::Vegetation);
+        let remote=b.remote;let crouch=b.crouch;let route_benchmark=p.live_heightfield.as_ref().is_some_and(|l|l.bench.is_some());let object_mode=b.visual.object_mode();let tree_only=b.visual.target==Some(VisualReceiver::Vegetation);
         let mut offer=MovementInput{crouch,..default()};
         if paused{
             // The input remains physically held in this diagnostic, but a
@@ -1090,7 +1139,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let before=heat_baseline(play,foot).zip(play.bridge.confirmed_world_time());
             let b=p.burst.as_mut().unwrap();
             if b.held_button{b.offers_while_pending+=1;}
-            if b.moved_m<0.25{offer.right=0.15;offer.yaw_rad=0.004;}
+            if !route_benchmark&&b.moved_m<0.25{offer.right=0.15;offer.yaw_rad=0.004;}
             b.motion_before=Some((body,camera.forward,false));
             if let Some((before,clock))=before{b.pending_before=Some(PendingMotionWitness{before,clock,body,look:camera.forward});}
             if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((frame,_))=play.queued.as_mut(){
@@ -1112,7 +1161,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let start=*live.start_body.get_or_insert(body);
             if let Some(last)=live.last_seek_body.replace(body){let step=body.distance(last);if !step.is_finite()||step>2.{return Err("nonordinary live route body step".into());}live.seek_moved+=step;}
             if access_clear&&live.candidate.is_none(){
-                if let Some((id,d))=live_candidate(world,foot,dir,start,&live.rejected){
+                if let Some((id,d))=live_candidate(world,foot,dir,start,&live.rejected,live.bench.as_ref().map(|_|BENCH_DRY_CHUNK)){
                     live.candidate=Some(id);live.target=Some(d);live.last_seek_probe=None;
                     println!("HEIGHTFIELD_LIVE_PROOF route_candidate={id:?} current_foot={foot:?} target_dir={d:?} actual_body={body:?}");
                 }
@@ -1141,11 +1190,24 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             }
             // The real render owner must confirm fallback-suppressed coupled
             // page+wall and actual active GPU ack before ordinary heat begins.
-            if live_top_snapshot(world,live.lease).is_none_or(|q|q.chunk!=foot||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
+            if !live.old_bench()&&live_top_snapshot(world,live.lease).is_none_or(|q|q.chunk!=foot||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
         }
         let mut candidate=None;
         let mut aligned=false;
-        if !crouch||runtime.movement().crouched(){
+        let fixed_bench_aim=p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).and_then(|b|b.aim).filter(|_|phase==HeatPhase::Burst);
+        if let Some(target)=fixed_bench_aim{
+            // Fixed genuine acquired target from Seek, ordinary camera steering;
+            // real gameplay independently resolves every current ray. No survey
+            // or duplicate QA contact queries occur in this measured branch.
+            let aim=(target-camera.origin_body).try_normalize().ok_or("invalid fixed benchmark target")?;
+            let flat=(aim-dir*aim.dot(dir)).try_normalize().ok_or("vertical fixed benchmark target")?;
+            let yaw=heading.cross(flat).dot(-dir).atan2(heading.dot(flat));let down=aim.dot(dir).clamp(-1.,1.).asin()-pitch;
+            offer.yaw_rad=yaw.clamp(-2.*dt,2.*dt);offer.pitch_rad=down.clamp(-1.5*dt,1.5*dt);candidate=Some(target);
+        }else if !crouch||runtime.movement().crouched(){
+            if phase==HeatPhase::Burst&&p.live_heightfield.as_ref().is_some_and(|l|l.bench.is_some()){
+                p.live_heightfield.as_mut().unwrap().bench.as_mut().unwrap().survey_queries+=1;
+                return Err("benchmark would require target survey inside measured burst".into());
+            }
             if let Ok(scene)=contacts.get(world){
                 // If the previous target is already cleared, acquire a new
                 // authentic first contact; otherwise maintain held aim.
@@ -1155,7 +1217,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     // hint. Reacquire a distinct nearby real receiver; no
                     // stale target is accepted when the current ray blocks.
                     burst_object_survey(world,&scene,&p.tool,p.target,tree_only,recent,p.frames)
-                }else{p.target.and_then(|target|{
+                }else if route_benchmark{bench_acquire(world,&scene,&p.tool,foot,p.target)}else{p.target.and_then(|target|{
                     let aim=(target-camera.origin_body).try_normalize()?;
                     burst_ground(world,&scene,&p.tool,aim,foot,remote).map(|(_,hit)|hit.point)
                 }).or_else(||burst_survey(world,&scene,&p.tool,foot,remote))};
@@ -1168,6 +1230,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     offer.pitch_rad=down.clamp(-1.5*dt,1.5*dt);
                     aligned=aim.angle_between(camera.forward)<0.025&&yaw.abs()<0.03&&down.abs()<0.03
                         &&if object_mode{burst_object(world,&scene,&p.tool,camera.forward,tree_only).is_some()}
+                            else if route_benchmark{burst_ground(world,&scene,&p.tool,camera.forward,foot,false).is_some_and(|(_,h)|h.point.distance(target)<0.6)}
                             else{burst_ground(world,&scene,&p.tool,camera.forward,foot,remote).is_some()};
                 }
             }
@@ -1184,6 +1247,12 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let before=heat_baseline(play,foot).ok_or("missing actual pre-burst canonical read")?;
             if !rows.contains_key(&foot){return Ok(());}
             if let Some(live)=p.live_heightfield.as_mut(){
+                if let Some(bench)=live.bench.as_mut(){
+                    if foot!=BENCH_DRY_CHUNK{return Err("benchmark reached different actual dry chunk".into());}
+                    bench.aim=candidate;bench.origin=Some(body);bench.look=Some(camera.forward);bench.warmup_ready=true;
+                    println!("HEIGHTFIELD_ROUTE_BENCH preflight mode={} chunk={foot:?} body={body:?} camera={:?} fixed_actual_target={candidate:?} source={} area={}",bench.mode.key(),camera.forward,before.source,before.area);
+                }
+                if !live.old_bench(){
                 let Some(snapshot)=live_top_snapshot(world,live.lease).filter(|q|q.chunk==foot&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
                 let Some(digest)=live_mesh_digest(world,snapshot)else{return Err("actual active heightfield top mesh attributes unavailable".into());};
                 let walked=live.seek_moved;
@@ -1195,6 +1264,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                 }
                 live.before=Some((snapshot,digest));live.lease_ack_slots=1u8<<snapshot.active_slot;
                 println!("HEIGHTFIELD_LIVE_PROOF before={snapshot:?} mesh_digest={digest:016x} actual_walk_m={walked} target={candidate:?}");
+                }else if live.seek_moved<0.5{return Err("benchmark route lacked genuine body movement".into());}
             }
             let b=p.burst.as_mut().unwrap();b.rows=rows;b.last_source=Some(before.source);b.last_area=Some(before.area);
             p.shot_base=Some(before);p.chunk=Some(foot);p.set(HeatPhase::Burst);
@@ -1233,10 +1303,10 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     println!("ALL_TOOL_TRACE first_admitted_hold native_frame={native_frame} elapsed_ms={elapsed_ms}");
                     crate::forest_perf_probe::arm_hd_heat_capture(native_frame);
                 }
-                if b.moved_m<0.3{offer.right=0.16;}
+                if !route_benchmark&&b.moved_m<0.3{offer.right=0.16;}
                 // Real small turn under held trigger; the canonical hit
                 // query may reject the actual ray and that is not credit.
-                if offer.yaw_rad.abs()<0.004&&b.look_rad<0.018{offer.yaw_rad=0.004;}
+                if !route_benchmark&&offer.yaw_rad.abs()<0.004&&b.look_rad<0.018{offer.yaw_rad=0.004;}
                 if heat_held{b.offered=b.offered.saturating_add(1);b.held_s+=dt.min(0.20);}
             }
             b.motion_before=Some((body,camera.forward,motion_exercise));
@@ -1513,7 +1583,7 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     }
     let mut ok=ok;let mut timing_error=None;
     if let Some(live)=p.live_heightfield.as_ref(){
-        let live_ok=live.before.is_some()&&live.after.is_some()&&(!live.lease||live.lease_ack_slots==3)&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=2&&p.blank==0;
+        let live_ok=(if live.old_bench(){live.bench.as_ref().is_some_and(|b|b.old_recovered)}else{live.before.is_some()&&live.after.is_some()})&&(!live.lease||live.lease_ack_slots==3)&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=(if live.bench.is_some()&&p.burst.as_ref().is_some_and(|b|b.configured){1}else{2})&&p.blank==0;
         let lease_ok=if live.lease{
             let pass=live.cpu_before.zip(live.cpu_after).is_some_and(|(pre,now)|live_same_cpu_row(pre,now)&&now.suppressed>pre.suppressed&&now.submitted==pre.submitted&&now.recovered==pre.recovered&&now.owed&&now.active)&&live.lease_ack_slots==3;
             if let Some((pre,now))=live.cpu_before.zip(live.cpu_after){
@@ -1521,7 +1591,17 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
             }else{println!("HEIGHTFIELD_LEASE_PROOF RESULT pass=false reason=missing_actual_cpu_witness before={:?} after={:?} active_slot_acks={}",live.cpu_before,live.cpu_after,live.lease_ack_slots);}
             pass
         }else{true};
-        ok&=live_ok&&lease_ok;
+        let bench_ok=if let Some(bench)=live.bench.as_ref(){
+            let interval=bench.first.zip(bench.last).filter(|((a,t),(b,u))|b>a&&u-t>=8000.);
+            let pass=ok&&live_ok&&lease_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
+            if let Some(((first,start),(last,end)))=interval{
+                let mode=if p.burst.as_ref().is_some_and(|b|b.configured){"configured"}else{"sustained"};
+                println!("SNOW_HEIGHTFIELD_BENCH_WINDOW mode={mode} qpc_start_ms={start:.6} qpc_end_ms={end:.6} survey_queries_in_window={} warmup_ready={}",bench.survey_queries,bench.warmup_ready);
+                println!("HEIGHTFIELD_ROUTE_BENCH RESULT mode={} pass={pass} chunk={:?} first_native_frame={first} last_native_frame={last} actual_receipts={} source_start={} source_end={} area_start={} area_end={} survey_queries_in_window={} origin={:?} look={:?} fixed_target={:?} blank_frames={} matched_input_route_not_equal_output=true",bench.mode.key(),p.chunk,p.impacts.len(),p.shot_base.map_or(0,|v|v.source),p.impacts.last().map_or(0,|v|v.source),p.shot_base.map_or(0.,|v|v.area),p.impacts.last().map_or(0.,|v|v.area),bench.survey_queries,bench.origin,bench.look,bench.aim,p.blank);
+            }else{println!("HEIGHTFIELD_ROUTE_BENCH RESULT mode={} pass=false reason=missing_actual_bounded_qpc_window",bench.mode.key());}
+            pass
+        }else{true};
+        ok&=live_ok&&lease_ok&&bench_ok;
         println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} actual_pre_capture={:?} actual_post_capture={:?} pixels_review_required=true",ok&&live_ok&&lease_ok,live.before,live.after,p.impacts.len(),p.blank,live.seek_moved,live.pre_capture,live.post_capture);
     }
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
@@ -1726,6 +1806,11 @@ fn heat_observe(world:&mut World){
             let window=world.try_query_filtered::<&Window,With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().map(|w|(w.focused,w.physical_width(),w.physical_height(),w.present_mode)));
             let focused=window.is_some_and(|v|v.0);
             let count=p.impacts.len();let tool=p.tool.clone();let phase=p.phase;
+            let measured_burst=p.burst.as_ref().is_some_and(|b|b.timing.start.is_some()&&(phase==HeatPhase::Drain||phase==HeatPhase::Burst&&b.held_button));
+            if measured_burst&&let Some(bench)=p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).filter(|b|!b.window_complete){
+                let Some(qpc)=bench_qpc_ms()else{heat_finish(world,&mut p,false,"actual native QPC unavailable in benchmark sample");return;};
+                bench.first.get_or_insert((native,qpc));bench.last=Some((native,qpc));
+            }
             if let Some(b)=p.burst.as_mut().filter(|b|matches!(b.mode,BurstMode::Stress|BurstMode::Control)&&b.timing.start.is_some()){
                 let timing=&mut b.timing;let now=Instant::now();let elapsed=timing.start.unwrap();
                 // The first sample is the zero origin of the observed native
@@ -1812,7 +1897,7 @@ fn heat_observe(world:&mut World){
                     // pre-heat snapshot in PostUpdate. Raw trigger remains
                     // released until the screenshot has actually been saved.
                     let active=p.live_heightfield.as_ref().and_then(|l|live_top_snapshot(world,l.lease));
-                    if healthy&&p.impacts.is_empty()&&p.live_heightfield.as_ref().and_then(|l|l.before).is_some_and(|(pre,_)|active==Some(pre)){
+                    if healthy&&p.impacts.is_empty()&&p.live_heightfield.as_ref().is_some_and(|l|l.old_bench()||l.before.is_some_and(|(pre,_)|active==Some(pre))){
                         if let Some(r)=heat_shot(world,&mut p,"heightfield-active-before").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-before.png"))){p.live_heightfield.as_mut().unwrap().pre_capture=Some(r);}
                     }
                     return;
@@ -1831,6 +1916,7 @@ fn heat_observe(world:&mut World){
                 // drawable mesh (or exact all-clear resident without mesh).
                 let current_cpu=world.get_resource::<GlobeSnow>().and_then(live_cpu_snapshot);
                 let live_ack=if let Some(live)=p.live_heightfield.as_mut(){
+                    if live.old_bench(){let recovered=healthy&&replacements;live.bench.as_mut().unwrap().old_recovered=recovered;recovered}else{
                     let current=live_top_snapshot(world,live.lease);
                     let matched=live.before.zip(current).filter(|((pre,digest),now)|now.chunk==pre.chunk&&now.chunk==chunk&&now.source==actual.source&&now.source>pre.source&&now.frontier==actual.frontier&&now.frontier>pre.frontier&&live_same_top(*pre,*now)&&now.gpu_ack==now.token&&now.token!=0&&now.fallback_suppressed&&now.wall_records>0&&now.wall_revision>pre.wall_revision&&live_mesh_digest(world,*now)==Some(*digest));
                     if let Some(((pre,digest),now))=matched{
@@ -1840,10 +1926,19 @@ fn heat_observe(world:&mut World){
                             live.cpu_after=if suppressed{current_cpu}else{None};suppressed&&live.lease_ack_slots==3
                         }else{true}
                     }else{live.after=None;live.post_capture=None;live.cpu_after=None;false}
+                    }
                 }else{true};
                 let lease_mode=p.live_heightfield.as_ref().is_some_and(|l|l.lease);
                 let final_scene=if lease_mode{lease_optical_physical}else{healthy};
-                if live_ack&&final_scene&&p.live_heightfield.as_ref().is_some_and(|l|l.post_capture.is_none()){
+                let settled=p.burst.as_ref().is_some_and(|b|!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area));
+                if live_ack&&final_scene&&settled&&let Some(bench)=p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).filter(|b|!b.window_complete){
+                    // End the measured window at actual fully recovered draw,
+                    // before the post-ack screenshot/readback and stability
+                    // observation; the timing TSV retains later diagnostic rows.
+                    bench.window_complete=true;
+                    println!("HEIGHTFIELD_ROUTE_BENCH visible_completion mode={} native_qpc={:?} source={} area={}",bench.mode.key(),bench.last,actual.source,actual.area);
+                }
+                if live_ack&&final_scene&&settled&&p.live_heightfield.as_ref().is_some_and(|l|l.post_capture.is_none()){
                     if let Some(r)=heat_shot(world,&mut p,"heightfield-active-after").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-after.png"))){p.live_heightfield.as_mut().unwrap().post_capture=Some(r);}
                 }
                 let live_capture_ready=p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.post_capture));
@@ -1854,7 +1949,8 @@ fn heat_observe(world:&mut World){
                 p.healthy=if quiet&&same{p.healthy+1}else{0};
                 p.burst.as_mut().unwrap().last_release=Some(current);
                 if p.healthy>=30{
-                    let ok=p.blank==0&&p.burst.as_ref().is_some_and(|b|b.enough(p.impacts.len())&&(!b.remote||b.remote_dirty>0));
+                    let route_bench=p.live_heightfield.as_ref().is_some_and(|l|l.bench.is_some());
+                    let ok=p.blank==0&&p.burst.as_ref().is_some_and(|b|if route_bench{b.timing.complete_wall()&&if b.configured{p.impacts.len()>=1&&b.completed>=1}else{p.impacts.len()>=2&&b.receipt_ticks>=2}}else{b.enough(p.impacts.len())&&(!b.remote||b.remote_dirty>0)});
                     heat_finish(world,&mut p,ok,if ok{"actual sustained tool receipts/motion or no-heat comparator; drawable scene recovered; released trigger stable"}else{"all-tool burst failed optical continuity or required remote-only dirty witness"});
                 }
             },
