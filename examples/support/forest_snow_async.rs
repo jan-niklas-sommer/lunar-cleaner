@@ -1,4 +1,6 @@
 use super::{ChunkId, ChunkMeshRequest, Entity, PendingSnowRefinement, SnowCandidate};
+use crate::{streaming::ChunkEdge,global_frost_render::GlobalFrostOuterSeam};
+use bevy::prelude::Mesh;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -78,6 +80,31 @@ impl SnowJobKey {
     }
 }
 
+// A single bounded reciprocal active seam. Both row keys and edges are
+// captured before detached work; no independently publishable group member.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) struct SnowPairKey {
+    pub rows:[SnowJobKey;2],
+    pub edges:[ChunkEdge;2],
+}
+impl SnowPairKey {
+    pub fn current(self,epoch:u64,active:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,
+        staged:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,mut frontier:impl FnMut(ChunkId)->(u64,bool))->bool{
+        self.rows[0].id!=self.rows[1].id&&self.rows.into_iter().all(|key|{
+            let (f,pending)=frontier(key.id);!key.staged&&pending&&key.current(epoch,active,staged,f,true)
+        })
+    }
+}
+pub(super) struct SnowPairReady {
+    pub mesh:Option<Mesh>,
+    pub refined:Vec<usize>,
+    pub seam:GlobalFrostOuterSeam,
+}
+pub(super) struct SnowPairResult {
+    pub key:SnowPairKey,
+    pub retry:[PendingSnowRefinement;2],
+    pub candidate:Result<[SnowPairReady;2],String>,
+}
 pub(super) struct SnowAsyncResult {
     pub(super) key: SnowJobKey,
     pub(super) candidate: Result<SnowCandidate, String>,
@@ -140,13 +167,15 @@ fn profile_enabled() -> bool {
 pub(super) struct SnowAsync {
     epoch: u64,
     task: Option<Task<SnowAsyncResult>>,
+    pair_task:Option<Task<SnowPairResult>>,
+    opened:BTreeMap<ChunkId,(ChunkId,ChunkEdge)>,
 }
 impl SnowAsync {
     pub(super) fn epoch(&self) -> u64 {
         self.epoch
     }
     pub(super) fn busy(&self) -> bool {
-        self.task.is_some()
+        self.task.is_some()||self.pair_task.is_some()
     }
 
     pub(super) fn page_overflow_diagnostic_enabled()->bool {
@@ -171,7 +200,7 @@ impl SnowAsync {
         trace_pulse: Option<TracePulseId>,
         work: impl FnOnce(&mut PendingSnowRefinement) -> Result<SnowCandidate, String> + Send + 'static,
     ) {
-        assert!(self.task.is_none() && key.epoch == self.epoch);
+        assert!(!self.busy() && key.epoch == self.epoch);
         let submitted = Instant::now();
         // Exact admission boundary, not candidate selection. None keeps the
         // ordinary path and unbound jobs completely free of trace allocations.
@@ -209,6 +238,30 @@ impl SnowAsync {
         }));
     }
 
+    pub(super) fn submit_pair(&mut self,key:SnowPairKey,mut retry:[PendingSnowRefinement;2],
+        work:impl FnOnce(&mut[PendingSnowRefinement;2])->Result<[SnowPairReady;2],String>+Send+'static){
+        assert!(!self.busy()&&key.rows.iter().all(|r|r.epoch==self.epoch&&!r.staged));
+        self.pair_task=Some(AsyncComputeTaskPool::get().spawn(async move{
+            let candidate=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||work(&mut retry)))
+                .unwrap_or_else(|_|{for r in &mut retry{r.cache.clear();}Err("detached active snow seam pair panicked".into())});
+            SnowPairResult{key,retry,candidate}
+        }));
+    }
+    pub(super) fn poll_pair(&mut self)->Option<SnowPairResult>{
+        let result=block_on(poll_once(self.pair_task.as_mut()?));
+        if result.is_some(){self.pair_task=None;}
+        result
+    }
+    pub(super) fn opened_edge(&self,id:ChunkId)->Option<(ChunkId,ChunkEdge)>{self.opened.get(&id).copied()}
+    pub(super) fn has_open_edge(&self,id:ChunkId)->bool{self.opened.contains_key(&id)}
+    pub(super) fn mark_open_pair(&mut self,key:SnowPairKey){
+        for i in 0..2{self.opened.insert(key.rows[i].id,(key.rows[1-i].id,key.edges[i]));}
+    }
+    pub(super) fn retain_open_pairs(&mut self,active:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>){
+        self.opened.retain(|id,(other,_)|active.contains_key(id)||active.contains_key(other));
+    }
+    pub(super) fn clear_open_pairs(&mut self){self.opened.clear();}
+
     pub(super) fn poll(&mut self) -> Option<SnowAsyncResult> {
         // Identical nonblocking poll_once pattern as the existing ambient
         // life BVH worker. poll_once resolves after one poll, never waits for
@@ -229,6 +282,7 @@ impl SnowAsync {
         if let Some(result) = self.poll() {
             result.report(false);
         }
+        let _=self.poll_pair();
     }
 }
 
@@ -256,6 +310,29 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn reciprocal_active_pair_is_current_only_as_one_group(){
+        let a=ChunkId(1);let b=ChunkId(2);let parent=Entity::PLACEHOLDER;
+        let ar=request(a,1,1,32);let br=request(b,1,2,32);
+        let active=BTreeMap::from([(a,(parent,ar)),(b,(parent,br))]);
+        let staged=BTreeMap::new();
+        let key=SnowPairKey{rows:[SnowJobKey{epoch:3,staged:false,id:a,parent,request:ar,frontier:5},
+            SnowJobKey{epoch:3,staged:false,id:b,parent,request:br,frontier:7}],edges:[ChunkEdge::UMin,ChunkEdge::UMax]};
+        let current=|id|if id==a{(5,true)}else{(7,true)};
+        assert!(key.current(3,&active,&staged,current));
+        assert!(!key.current(4,&active,&staged,current));
+        assert!(!key.current(3,&active,&staged,|id|if id==a{(6,true)}else{(7,true)}));
+        assert!(!key.current(3,&active,&staged,|id|if id==a{(5,true)}else{(7,false)}));
+        let mut missing=active.clone();missing.remove(&b);
+        assert!(!key.current(3,&missing,&staged,current));
+        let mut replaced=active.clone();replaced.insert(b,(parent,request(b,1,3,32)));
+        assert!(!key.current(3,&replaced,&staged,current));
+        let mut scheduler=SnowAsync::default();scheduler.mark_open_pair(key);
+        assert_eq!(scheduler.opened_edge(a),Some((b,ChunkEdge::UMin)));
+        scheduler.retain_open_pairs(&missing);assert!(scheduler.has_open_edge(b));
+        scheduler.retain_open_pairs(&BTreeMap::new());assert!(!scheduler.has_open_edge(a)&&!scheduler.has_open_edge(b));
+    }
+
     #[test]
     fn trace_receipt_binding_rejects_staged_replaced_parent_ticket_and_frontier(){
         let id=ChunkId(1);let parent=Entity::PLACEHOLDER;let old=request(id,1,1,16);

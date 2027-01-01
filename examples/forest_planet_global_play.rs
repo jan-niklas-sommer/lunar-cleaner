@@ -55,7 +55,7 @@ mod forest_road_async;
 mod forest_road_walk_proof;
 #[path = "support/forest_snow_pages.rs"]
 mod forest_snow_pages;
-use forest_snow_async::{SnowAsync, SnowJobKey, TraceSnowPending};
+use forest_snow_async::{SnowAsync, SnowJobKey, SnowPairKey, SnowPairReady, TraceSnowPending};
 use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, SnowDirtyQueue, SnowStageProfiler, SnowPhase, dirty_snow_chunks, route_confirmed_receipts};
 #[path = "support/forest_snow_transition.rs"]
 mod forest_snow_transition;
@@ -678,6 +678,7 @@ struct PendingSnowRefinement {
     page_diagnostic_done: bool,
     local_frontier: u64,
     last_used_tick: u64,
+    seam: SnowSeamBuild,
 }
 /// A finite progress allowance for this exact row/frontier. A retry earns
 /// credit only when the actual complete original-triangle witness set grows
@@ -720,6 +721,15 @@ impl SnowRetryProgress {
         progress
     }
 }
+// Actual outer Neighbor deferrals only, derived from the generated original
+// triangle edge membership. Witness remains private until both active rows
+// validate the same seam; ordinary jobs always preserve every outer chord.
+#[derive(Default)]
+struct SnowSeamBuild {
+    open:Option<streaming::ChunkEdge>,
+    needed:BTreeSet<streaming::ChunkEdge>,
+    witness:Option<global_frost_render::GlobalFrostOuterSeam>,
+}
 struct SnowDeferred {
     detail:String,
     original_count:usize,
@@ -730,8 +740,8 @@ struct SnowDeferred {
 impl PendingSnowRefinement {
     fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> Self {
         let mut row = row.filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, progress:SnowRetryProgress::default(), page_diagnostic_done:false, local_frontier, last_used_tick: 0 });
-        if row.local_frontier != local_frontier { row.attempts = 0; row.progress=SnowRetryProgress::default(); row.page_diagnostic_done=false; row.local_frontier = local_frontier; }
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, progress:SnowRetryProgress::default(), page_diagnostic_done:false, local_frontier, last_used_tick: 0, seam:SnowSeamBuild::default() });
+        if row.local_frontier != local_frontier { row.attempts = 0; row.progress=SnowRetryProgress::default(); row.page_diagnostic_done=false; row.local_frontier = local_frontier;row.seam=SnowSeamBuild::default(); }
         row
     }
     fn eligible(&self, local_frontier: u64) -> bool {
@@ -781,6 +791,7 @@ impl GlobeSnow {
         if row.cache.allocated_payload_bytes() == 0 { return; }
         row.attempts = 0;
         row.progress=SnowRetryProgress::default();
+        row.seam=SnowSeamBuild::default();
         row.last_used_tick = tick;
         self.completed_refinement.insert((staged,id),row);
         while self.completed_refinement.len() > SNOW_BUILDS_PER_FRAME
@@ -5617,6 +5628,7 @@ struct SnowSyncRead<'a> {
     snow_ready: &'a mut bool,
     local_resident_ready: Option<&'a mut bool>,
     strict_session: bool,
+    allow_active_seam_pair:bool,
     owner:SnowFrostOwner,
 }
 /// One original exact Frost-shell build for both active updates and hidden
@@ -5627,7 +5639,7 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
     build_snow_candidate_cpu(
         stream.state().grid(),stream.terrain(),&world.layout,world.terrain.radius_m(),play.frost,
         play.coverage.is_none(),play.camera.zip(play.reach),play.partner_camera,
-        play.pending.frontier(id),id,request,prior_refined,cache,None,
+        play.pending.frontier(id),id,request,prior_refined,cache,None,&mut SnowSeamBuild::default(),
     )
 }
 /// Same existing exact recipe for sync and detached Compact jobs. Only
@@ -5639,8 +5651,10 @@ fn build_snow_candidate_cpu(
     local_frontier:u64,id:ChunkId,request:ChunkMeshRequest,prior_refined:&[usize],
     cache:&mut ExactRefinementCache,
     page_diagnostic:Option<forest_snow_pages::SnowPageKey>,
+    seam:&mut SnowSeamBuild,
 )->Result<SnowCandidate,String>{
     game_cpu_span!("game_snow_candidate_cpu");
+    seam.needed.clear();seam.witness=None;
     let mut geometry =
         build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
     let mut actual=ResidentFrostLookup::new(frost);
@@ -5685,8 +5699,9 @@ fn build_snow_candidate_cpu(
         // edges, keep the old shared chord until exact cross-chunk
         // activation can be proven; no arbitrary crack or clear area.
         let mut edge_pairs = BTreeSet::new();
-        for edge in &geometry.earth_edges {
-            for pair in edge.windows(2) {
+        for edge in streaming::ChunkEdge::ALL {
+            if seam.open==Some(edge){continue;}
+            for pair in geometry.edge(edge).windows(2) {
                 edge_pairs.insert((pair[0].min(pair[1]), pair[0].max(pair[1])));
             }
         }
@@ -5752,12 +5767,24 @@ fn build_snow_candidate_cpu(
         // hidden next-LOD request: stable prior IDs alone are insufficient.
         // Old exact shell retains its owner while this candidate retries.
         if !complete {
+            // Sorted triangle indices are the actual builder's current order.
+            // Never infer an unlock from a nominal adjacent grid direction.
+            for &(i,reason) in &shell.deferred_exact_triangles {
+                if reason!=global_frost_render::ExactCandidateDeferral::Neighbor{continue;}
+                let idx=&geometry.earth.indices[i*3..i*3+3];
+                for edge in streaming::ChunkEdge::ALL {
+                    if seam.open==Some(edge){continue;}
+                    if geometry.edge(edge).windows(2).any(|p|(0..3).any(|j|{
+                        let (a,b)=(idx[j],idx[(j+1)%3]);(a==p[0]&&b==p[1])||(a==p[1]&&b==p[0])
+                    })){seam.needed.insert(edge);}
+                }
+            }
             let detail=SnowDeferred{detail:detail.expect("actual incomplete contour diagnostic"),original_count:count,exact:refined_original};
             // Only a *measured* aggregate Mesh deferral can request the
             // private page diagnostic. Work/unknown/neighbor/complexity
             // failures remain the original retry path. The current native
             // pair permit is single-part and cannot authorize these pages.
-            if let Some(key)=page_diagnostic.filter(|k|!k.staged&&k.id()==id&&k.request==request&&k.frontier==local_frontier&&shell.stats.deferred_mesh_refinements>0) {
+            if let Some(key)=page_diagnostic.filter(|k|seam.open.is_none()&&!k.staged&&k.id()==id&&k.request==request&&k.frontier==local_frontier&&shell.stats.deferred_mesh_refinements>0) {
                 // Release the partial aggregate CPU shell before the private
                 // diagnostic allocates any Page mesh. Retain the existing
                 // retry cache for real monolithic recovery; no extra worker.
@@ -5821,6 +5848,7 @@ fn build_snow_candidate_cpu(
             .copied()
             .collect();
     }
+    if let Some(edge)=seam.open{seam.witness=Some(shell.outer_seam_witness(&geometry,edge)?);}
     let chunk_frame =
         LocalFrame::from_axes(shell.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z)
             .map_err(str::to_owned)?;
@@ -5882,7 +5910,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
     if let Some(legacy)=legacy{
         let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
         Some(SnowSyncRead{frost,pending,trace_snow:None,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
-            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,local_resident_ready:None,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
+            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,local_resident_ready:None,strict_session:false,allow_active_seam_pair:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
         let NativeSessionPlay{bridge,controls,history_ready,pending,trace_snow,status,fatal_visual,snow_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
         *local_snow_resident_ready=false;
@@ -5891,6 +5919,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         let local_continuity=bridge.role()==SessionRole::Solo && bridge.compact_tool_only_profile().is_some()
             && !bridge.local_split_selected() && normal_tree_tag.is_none() && !seated && frost.is_compact();
         let trace_selected=local_continuity&&forest_perf_probe::trace_markers_enabled();
+        let allow_active_seam_pair=bridge.role()==SessionRole::Solo&&!bridge.local_split_selected()&&normal_tree_tag.is_some()&&bridge.station_solo_world().is_some();
         if !trace_selected{*trace_snow=None;}
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
@@ -5903,11 +5932,11 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         }else{None};
         Some(SnowSyncRead{frost,pending,trace_snow:trace_selected.then_some(trace_snow),coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
-                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,owner})
+                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,allow_active_seam_pair,owner})
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){
-    snow.async_snow.invalidate();
+    snow.async_snow.invalidate();snow.async_snow.clear_open_pairs();
     let active=std::mem::take(&mut snow.resident);let staged=std::mem::take(&mut snow.staged);snow.staged_dirty.clear();snow.active_refinement.clear();snow.staged_refinement.clear();snow.completed_refinement.clear();snow.frost_owner=None;
     for (_,old) in active.into_iter().chain(staged){drop_snow(commands,meshes,old);}
 }
@@ -5962,6 +5991,89 @@ fn retain_stale_snow_cache(snow:&mut GlobeSnow,key:SnowJobKey,retry:PendingSnowR
     rows.entry(key.id).or_insert(row);
 }
 
+// Only the measured same-face Near/Near pair is admitted here. The exact
+// generated edge lattice is increasing in the same grid coordinate on both
+// same-face sides. Cube-face reversal / multi-edge groups remain fail-closed.
+fn active_snow_seam_pair(snow:&GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&GlobalStreamRender,
+    wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,pilot:&Pilot)->Option<SnowPairKey>{
+    if !play.allow_active_seam_pair||stream.terrain().selected_planet_recipe().is_none_or(|r|r.version()!=global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION){return None;}
+    let grid=stream.state().grid();
+    for (id,parent,request) in active_snow_jobs(wanted,snow,play,stream,pilot){
+        if !play.pending.contains(&id)||play.pending.frontier(id)==0||request.spec.lod!=streaming::ChunkLod::Near{continue;}
+        let saved=snow.async_snow.opened_edge(id);
+        let retry=snow.active_refinement.get(&id).filter(|r|r.parent==parent&&r.request==request&&r.local_frontier==play.pending.frontier(id));
+        let Some(edge)=saved.map(|(_,e)|e).or_else(||{
+            let needed=&retry?.seam.needed;
+            (needed.len()==1).then(||needed.iter().next().copied()).flatten()
+        })else{continue;};
+        if retry.is_some_and(|r|r.seam.needed.iter().any(|e|*e!=edge)){continue;}
+        let Some(peer)=grid.neighbor(id,edge) else{continue;};
+        let Some(peer_edge)=grid.reciprocal_edge(id,peer)else{continue;};
+        // Unlike cubeface seams, same-face opposite edges share the original
+        // increasing lattice index. Actual final geometric witness still
+        // validates both source chords and every retained coverage interval.
+        if grid.cell_coords(id).zip(grid.cell_coords(peer)).is_none_or(|(a,b)|a.0!=b.0){continue;}
+        let Some(&(peer_parent,peer_request))=wanted.get(&peer)else{continue;};
+        if peer_request.spec.lod!=streaming::ChunkLod::Near||request.spec.segments!=peer_request.spec.segments
+            ||request.spec.edge_count(edge)!=peer_request.spec.edge_count(peer_edge){continue;}
+        if saved.is_some_and(|(other,_)|other!=peer){continue;}
+        let peer_saved=snow.async_snow.opened_edge(peer);
+        if peer_saved.is_some_and(|(other,e)|other!=id||e!=peer_edge){continue;}
+        if saved.is_some()!=peer_saved.is_some(){continue;}
+        let peer_frontier=play.pending.frontier(peer);
+        if peer_frontier==0||!snow.resident.contains_key(&id)||!snow.resident.contains_key(&peer){continue;}
+        if let Some(r)=snow.active_refinement.get(&peer).filter(|r|r.parent==peer_parent&&r.request==peer_request&&r.local_frontier==peer_frontier){
+            if r.seam.needed.iter().any(|e|*e!=peer_edge){continue;}
+        }
+        // Previously opened edge remains a real coupled visual dependency
+        // even on a later interior receipt on one side. This inserts ONLY a
+        // scheduler work bit for its actual still-live partner; never issues
+        // a synthetic authoritative receipt or changes the partner frontier.
+        if !play.pending.contains(&peer){if saved.is_none(){continue;}play.pending.insert(peer);}
+        let epoch=snow.async_snow.epoch();
+        return Some(SnowPairKey{rows:[SnowJobKey{epoch,staged:false,id,parent,request,frontier:play.pending.frontier(id)},
+            SnowJobKey{epoch,staged:false,id:peer,parent:peer_parent,request:peer_request,frontier:peer_frontier}],edges:[edge,peer_edge]});
+    }
+    None
+}
+fn submit_active_snow_seam_pair(snow:&mut GlobeSnow,play:&SnowSyncRead<'_>,stream:&GlobalStreamRender,
+    world:&WorldView,key:SnowPairKey,profile:&mut SnowStageProfiler){
+    let prior=key.rows.map(|k|snow.resident.get(&k.id).filter(|r|r.request==k.request&&r.parent==k.parent)
+        .map(|r|r.refined_original.clone()).unwrap_or_default());
+    let mut retries=key.rows.map(|k|snow.take_refinement(false,k.id,k.parent,k.request,k.frontier));
+    // Real new seam constraint, not a new frost revision. Old cache entries
+    // are exact-keyed by preservation policy; retain their usable work only.
+    for (i,retry) in retries.iter_mut().enumerate(){retry.attempts=0;retry.progress=SnowRetryProgress::default();retry.seam.open=Some(key.edges[i]);}
+    let frost=(*play.frost).clone();let terrain=Arc::clone(&world.terrain);let layout=Arc::clone(&world.layout);
+    let grid=stream.state().grid();let camera=play.camera.zip(play.reach);let partner_camera=play.partner_camera;
+    profile.phase(SnowPhase::Build);profile.attempt();
+    info!("E247_SNOW_ACTIVE_PAIR_BEGIN ids={:?} edges={:?} frontiers={:?}",key.rows.map(|k|k.id),key.edges,key.rows.map(|k|k.frontier));
+    snow.async_snow.submit_pair(key,retries,move |retries|{
+        let mut ready=Vec::with_capacity(2);
+        for (i,retry) in retries.iter_mut().enumerate(){
+            let row=key.rows[i];
+            // Fixed group size two; the original progress-aware bound
+            // (actual original count + 64, at most 64 no-progress passes)
+            // applies per member, off-thread. No main-thread catch-up.
+            let member=loop{
+                let result=build_snow_candidate_cpu(grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
+                    row.frontier,row.id,row.request,&prior[i],&mut retry.cache,None,&mut retry.seam)?;
+                match result{
+                    SnowCandidate::Ready(mesh,refined)=>break SnowPairReady{mesh,refined,seam:retry.seam.witness.take().ok_or("missing actual complete active seam witness")?},
+                    SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)=>{
+                        retry.attempts+=1;retry.progress.record(detail.original_count,&detail.exact);
+                        if !retry.seam.needed.is_empty(){return Err(format!("additional actual seam deferral {:?}: {:?}",row.id,retry.seam.needed));}
+                        if !retry.progress.can_retry(retry.attempts){return Err(detail.detail);}
+                    }
+                }
+            };
+            ready.push(member);
+        }
+        let [a,b]:[SnowPairReady;2]=ready.try_into().map_err(|_|"private active pair member count")?;
+        a.seam.matches_neighbor(&b.seam)?;
+        Ok([a,b])
+    });
+}
 /// At most one detached Compact CPU build plus one real result publication
 /// per frame. All authority, queue mutations, assets, readiness and pair
 /// permits remain in this same original stage system.
@@ -5972,6 +6084,52 @@ fn advance_async_paired_snow(
     staged_jobs:&[(ChunkId,Entity,ChunkMeshRequest)],profile:&mut SnowStageProfiler,
 ){
     profile.phase(SnowPhase::Selection);
+    if let Some(result)=snow.async_snow.poll_pair(){
+        let key=result.key;
+        let current=play.allow_active_seam_pair&&key.current(snow.async_snow.epoch(),wanted,staged_wanted,|id|(play.pending.frontier(id),play.pending.contains(&id)));
+        if current{
+            profile.phase(SnowPhase::Publication);
+            let retries=result.retry;
+            let pair=(||->Result<[SnowResident;2],String>{
+                let [a,b]=result.candidate?;
+                a.seam.matches_neighbor(&b.seam)?;
+                if play.coverage.is_some()||materials.get(&snow.material).is_none(){return Err("actual opaque pair material unavailable".into());}
+                let [x,y]=key.rows;let material=snow.material.clone();
+                // No Commands or asset change before BOTH exact member/witness
+                // checks. If a future spawn error occurs, retract every new
+                // row before commands can apply; the old pair stays current.
+                let first=spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,x.id,x.parent,x.request,a.mesh,a.refined)?;
+                match spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,y.id,y.parent,y.request,b.mesh,b.refined){
+                    Ok(second)=>Ok([first,second]),Err(e)=>{drop_snow(commands,meshes,first);Err(e)}
+                }
+            })();
+            match pair{
+                Ok(rows)=>{
+                    snow.async_snow.mark_open_pair(key);
+                    for ((k,row),retry) in key.rows.into_iter().zip(rows).zip(retries){
+                        snow.remember_refinement(false,k.id,retry,stream.stats().ticks);
+                        if let Some(old)=snow.resident.insert(k.id,row){drop_snow(commands,meshes,old);}
+                        play.pending.remove(&k.id);
+                    }
+                    info!("E247_SNOW_ACTIVE_PAIR_PUBLISHED ids={:?} edges={:?} actual_witness=true",key.rows.map(|r|r.id),key.edges);
+                }
+                Err(e)=>{
+                    *play.snow_ready=false;*play.status=format!("Schneenaht bleibt ausstehend: {e}");
+                    warn!("E247_SNOW_ACTIVE_PAIR_DEFERRED ids={:?} current=true {e}",key.rows.map(|r|r.id));
+                    // The actual two-row group cannot authorize a different
+                    // outer seam. Preserve both old rows and require a new
+                    // canonical receipt or a separately extended group.
+                    for (k,mut retry) in key.rows.into_iter().zip(retries){
+                        play.pending.insert(k.id);retry.cache.clear();
+                        retry.progress.no_progress=SnowRetryProgress::MAX_NO_PROGRESS_RETRIES;
+                        snow.active_refinement.insert(k.id,retry);
+                    }
+                }
+            }
+        }else{
+            info!("E247_SNOW_ACTIVE_PAIR_STALE ids={:?}",key.rows.map(|r|r.id));
+        }
+    }
     if let Some(result)=snow.async_snow.poll(){
         game_cpu_span!("game_snow_result_drain");
         let key=result.key;
@@ -6038,10 +6196,13 @@ fn advance_async_paired_snow(
     }
     if *play.fatal_visual||snow.async_snow.busy(){return;}
     profile.phase(SnowPhase::Selection);
-    let next=active_snow_jobs(wanted,snow,play,stream,pilot).into_iter().next()
+    if let Some(key)=active_snow_seam_pair(snow,play,stream,wanted,pilot){submit_active_snow_seam_pair(snow,play,stream,world,key,profile);return;}
+    // An opened active edge is never rebuilt independently onto its old
+    // coarse chord when its actual partner cannot join the group.
+    let next=active_snow_jobs(wanted,snow,play,stream,pilot).into_iter().find(|(id,_,_)|!snow.async_snow.has_open_edge(*id))
         .map(|(id,parent,request)|(false,id,parent,request)).or_else(||{
             staged_jobs.iter().copied().find(|(id,_,_)|
-                !play.pending.contains(id)
+                !play.pending.contains(id)&&!snow.async_snow.has_open_edge(*id)
                 &&(!snow.staged.contains_key(id)||snow.staged_dirty.contains(id))
                 &&snow.staged_refinement.get(id).is_none_or(|retry|retry.eligible(play.pending.frontier(*id)))
             ).map(|(id,parent,request)|(true,id,parent,request))
@@ -6074,9 +6235,10 @@ fn advance_async_paired_snow(
     let trace_pulse=play.trace_snow.as_deref().and_then(Option::as_ref)
         .filter(|_|play.pending.contains(&id)).and_then(|rows|rows.pulse_for(key));
     snow.async_snow.submit(key,snapshot,retry,trace_pulse,move |retry|{
+        retry.seam.open=None;
         let result=build_snow_candidate_cpu(
             grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
-            local_frontier,id,request,&prior_refined,&mut retry.cache,page_diagnostic,
+            local_frontier,id,request,&prior_refined,&mut retry.cache,page_diagnostic,&mut retry.seam,
         );
         if matches!(&result,Ok(SnowCandidate::DeferredPaged(..))){retry.page_diagnostic_done=true;}
         result
@@ -6115,6 +6277,7 @@ fn prepare_paired_snow(
     }
     snow.frost_owner=Some(play.owner);
     let wanted=active_snow_wanted(&stream,&parts);
+    snow.async_snow.retain_open_pairs(&wanted);
     let staged_jobs=stream.staged_snow_jobs().into_iter().filter(|(_,parent,request)|parts.get(*parent).is_ok_and(|(_,mark)|
         mark.staged&&mark.layer==StreamSurfaceLayer::Earth&&mark.request==*request)).collect::<Vec<_>>();
     let staged_wanted:BTreeMap<_,_>=staged_jobs.iter().map(|&(id,parent,request)|(id,(parent,request))).collect();
@@ -6221,7 +6384,7 @@ fn prepare_paired_snow(
     }
     profile.phase(SnowPhase::Permit);
     let valid=!*play.fatal_visual;
-    let permits=if valid{snow.staged.iter().filter(|(id,r)|!snow.staged_dirty.contains(id)&&!play.pending.contains(id)&&staged_wanted.get(id)==Some(&(r.parent,r.request)))
+    let permits=if valid{snow.staged.iter().filter(|(id,r)|!snow.async_snow.has_open_edge(**id)&&!snow.staged_dirty.contains(id)&&!play.pending.contains(id)&&staged_wanted.get(id)==Some(&(r.parent,r.request)))
         .map(|(_,r)|SnowPairPermit{request:r.request,earth:r.parent,shell:r.part.clone(),built_tick:r.built_tick}).collect()}else{Vec::new()};
     if let Err(e)=stream.submit_snow_permits(tick,valid,permits){
         *play.status=format!("Schnee-/Terrain-Freigabe: {e}");*play.fatal_visual=true;*play.snow_ready=false;
