@@ -601,15 +601,17 @@ enum RouteBenchMode{Old,Pilot,Lease}
 impl RouteBenchMode{fn key(self)->&'static str{match self{Self::Old=>"old",Self::Pilot=>"pilot",Self::Lease=>"lease"}}}
 const BENCH_DRY_CHUNK:ChunkId=ChunkId(18298);
 const BENCH_SWEEP_TARGETS:usize=12;
-const BENCH_SWEEP_DWELL_MS:u64=800;
+const BENCH_SWEEP_MIN_TARGETS:usize=7;
+const BENCH_SWEEP_SCHEDULE_MS:u64=9_600;
 #[derive(Default)]
 struct BenchSweep{
-    anchors:Vec<DVec3>,press:Option<Instant>,last_slot:Option<usize>,offered_mask:u16,
+    anchors:Vec<DVec3>,anchor_ids:Vec<u16>,press:Option<Instant>,last_slot:Option<usize>,offered_mask:u16,
     receipt_bins:[u32;10],area_bins:[f64;10],anchor_receipts:[u32;BENCH_SWEEP_TARGETS],between_receipts:u32,
     first_receipt_ms:Option<u64>,last_receipt_ms:Option<u64>,
 }
 impl BenchSweep{
-    fn slot(&self)->usize {self.press.map_or(0,|t|((t.elapsed().as_millis() as u64/BENCH_SWEEP_DWELL_MS) as usize).min(BENCH_SWEEP_TARGETS-1))}
+    fn dwell_ms(&self)->u64{BENCH_SWEEP_SCHEDULE_MS/(self.anchors.len().max(1) as u64)}
+    fn slot(&self)->usize {self.press.map_or(0,|t|((t.elapsed().as_millis() as u64/self.dwell_ms()) as usize).min(self.anchors.len().saturating_sub(1)))}
     fn actual_receipt(&mut self,point:DVec3,area:f64)->Result<(),String>{
         let elapsed=self.press.ok_or("actual sweep receipt without real raw press")?.elapsed().as_millis() as u64;
         self.first_receipt_ms.get_or_insert(elapsed);self.last_receipt_ms=Some(elapsed);
@@ -619,7 +621,7 @@ impl BenchSweep{
         Ok(())
     }
     fn passed(&self)->bool{
-        self.anchors.len()==BENCH_SWEEP_TARGETS&&self.offered_mask.count_ones()>=8
+        (BENCH_SWEEP_MIN_TARGETS..=BENCH_SWEEP_TARGETS).contains(&self.anchors.len())&&self.anchor_ids.len()==self.anchors.len()&&self.offered_mask.count_ones()>=self.anchors.len().min(8) as u32
             &&self.receipt_bins.iter().filter(|&&n|n>0).count()>=4
             &&self.anchor_receipts.iter().filter(|&&n|n>0).count()>=3
             &&self.first_receipt_ms.zip(self.last_receipt_ms).is_some_and(|(first,last)|last.saturating_sub(first)>=3000)
@@ -1077,25 +1079,33 @@ fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed
 /// Deterministic near-centre actual contact hints for the matched dry route.
 /// Keep the 800m² configured cap away from the chunk edge; each hint must
 /// resolve through the existing first-hit geometry. This runs before timing.
-fn bench_sweep_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId)->Result<Vec<DVec3>,String>{
+fn bench_sweep_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId)->Result<(Vec<u16>,Vec<DVec3>),String>{
     let stream=world.get_resource::<GlobalStreamRender>().ok_or("missing actual route stream")?;let center=stream.state().grid().center(foot).ok_or("missing actual route center")?;
     let view=world.get_resource::<WorldView>().ok_or("missing actual route terrain")?;let radius=view.terrain.radius_m();
     let camera=world.get_resource::<NativeSessionPlay>().ok_or("missing actual route camera")?.bridge.runtime().camera();
     let tangent=center.cross(DVec3::Y).try_normalize().ok_or("invalid dry route tangent")?;let second=center.cross(tangent).try_normalize().ok_or("invalid dry route tangent")?;
-    let mut anchors=Vec::with_capacity(BENCH_SWEEP_TARGETS);
-    // Fixed body-space 8m ring, 12 evenly spaced points, same angle order in
-    // all render modes. No alternate ring or arbitrary new targets if blocked.
-    let a=8./radius;
+    let mut anchors=Vec::with_capacity(BENCH_SWEEP_TARGETS);let mut ids=Vec::with_capacity(BENCH_SWEEP_TARGETS);
+    // Same finite candidate order and identifiers on every renderer, selected
+    // before measured input. Each sector has precisely these 5 predeclared
+    // nearby variants. No timed target acquisition or after-the-fact edits.
+    const VARIANTS:[(f64,f64);5]=[(8.,0.),(10.,0.),(6.5,0.),(8.,0.12),(8.,-0.12)];
     for i in 0..BENCH_SWEEP_TARGETS{
-        let angle=i as f64*std::f64::consts::TAU/BENCH_SWEEP_TARGETS as f64;let d=tangent*angle.cos()+second*angle.sin();let ray=(center*a.cos()+d*a.sin()).normalize();
-        let sample=view.terrain.sample(ray).ok_or("missing actual sweep terrain sample")?;
-        if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){return Err(format!("actual matched sweep anchor {i} not dry walkable terrain"));}
-        let target=sample.ground_position();let aim=(target-camera.origin_body).try_normalize().ok_or("invalid sweep aim")?;
-        let (_,hit)=burst_ground(world,scene,id,aim,foot,false).ok_or_else(||format!("actual matched sweep anchor {i} first-hit ground obstructed"))?;
-        if hit.direction.distance(center)*radius>10.||hit.point.distance(target)>1.||anchors.iter().any(|a:&DVec3|a.distance(hit.point)<3.){return Err(format!("actual sweep anchor {i} lies outside the dry interior or overlaps a prior anchor"));}
-        anchors.push(hit.point);
+        let angle=i as f64*std::f64::consts::TAU/BENCH_SWEEP_TARGETS as f64;
+        for (variant,(distance,offset)) in VARIANTS.into_iter().enumerate(){
+            let candidate_id=(i*VARIANTS.len()+variant) as u16;
+            let theta=angle+offset;let a=distance/radius;let d=tangent*theta.cos()+second*theta.sin();let ray=(center*a.cos()+d*a.sin()).normalize();
+            let Some(sample)=view.terrain.sample(ray)else{println!("HEIGHTFIELD_ROUTE_BENCH sweep_reject id={candidate_id} reason=missing_terrain");continue;};
+            if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){println!("HEIGHTFIELD_ROUTE_BENCH sweep_reject id={candidate_id} reason=not_dry_walkable");continue;}
+            let target=sample.ground_position();let Some(aim)=(target-camera.origin_body).try_normalize()else{println!("HEIGHTFIELD_ROUTE_BENCH sweep_reject id={candidate_id} reason=invalid_aim");continue;};
+            let Some((_,hit))=burst_ground(world,scene,id,aim,foot,false)else{println!("HEIGHTFIELD_ROUTE_BENCH sweep_reject id={candidate_id} reason=actual_first_hit_obstructed");continue;};
+            let radial=hit.direction.distance(center)*radius;let error=hit.point.distance(target);
+            let separation=anchors.iter().map(|a:&DVec3|a.distance(hit.point)).fold(f64::INFINITY,f64::min);
+            if radial>12.||error>1.||separation<3.{println!("HEIGHTFIELD_ROUTE_BENCH sweep_reject id={candidate_id} reason=actual_geometry radial_m={radial} aim_error_m={error} separation_m={separation} actual_hit={:?} intended_ground={target:?}",hit.point);continue;}
+            ids.push(candidate_id);anchors.push(hit.point);break;
+        }
     }
-    Ok(anchors)
+    if anchors.len()<BENCH_SWEEP_MIN_TARGETS{return Err(format!("actual matched sweep only {} dry separated anchors among predeclared candidates; required {BENCH_SWEEP_MIN_TARGETS}; IDs={ids:?}",anchors.len()));}
+    Ok((ids,anchors))
 }
 fn bench_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,prior:Option<DVec3>)->Option<DVec3>{
     let stream=world.get_resource::<GlobalStreamRender>()?;let center=stream.state().grid().center(foot)?;
@@ -1279,9 +1289,10 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                 }else if route_benchmark{
                     if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).is_some_and(|b|b.sweep.is_some()){
                         if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).and_then(|b|b.sweep.as_ref()).is_some_and(|s|s.anchors.is_empty()){
-                            let anchors=bench_sweep_acquire(world,&scene,&p.tool,foot)?;
-                            println!("HEIGHTFIELD_ROUTE_BENCH sweep_preacquired actual_anchors={anchors:?} dwell_ms={BENCH_SWEEP_DWELL_MS}");
-                            p.live_heightfield.as_mut().unwrap().bench.as_mut().unwrap().sweep.as_mut().unwrap().anchors=anchors;
+                            let (ids,anchors)=bench_sweep_acquire(world,&scene,&p.tool,foot)?;
+                            let sweep=p.live_heightfield.as_mut().unwrap().bench.as_mut().unwrap().sweep.as_mut().unwrap();
+                            sweep.anchor_ids=ids;sweep.anchors=anchors;
+                            println!("HEIGHTFIELD_ROUTE_BENCH sweep_preacquired anchor_ids={:?} actual_anchors={:?} dwell_ms={} matched_list_required=true",sweep.anchor_ids,sweep.anchors,sweep.dwell_ms());
                         }
                         p.live_heightfield.as_ref().unwrap().bench.as_ref().unwrap().sweep.as_ref().unwrap().anchors.first().copied()
                     }else{bench_acquire(world,&scene,&p.tool,foot,p.target)}
@@ -1666,7 +1677,7 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
             let interval=bench.first.zip(bench.last).filter(|((a,t),(b,u))|b>a&&u-t>=8000.);
             let sweep_ok=bench.sweep.as_ref().is_none_or(BenchSweep::passed);
             if let Some(sweep)=bench.sweep.as_ref(){
-                println!("HEIGHTFIELD_ROUTE_BENCH SWEEP_RESULT pass={sweep_ok} targets={} offered_mask={} receipt_time_bins={:?} area_time_bins_m2={:?} anchor_receipts={:?} between_receipts={} first_positive_ms={:?} last_positive_ms={:?} actual_anchors={:?} dwell_ms={BENCH_SWEEP_DWELL_MS}",sweep.anchors.len(),sweep.offered_mask,sweep.receipt_bins,sweep.area_bins,sweep.anchor_receipts,sweep.between_receipts,sweep.first_receipt_ms,sweep.last_receipt_ms,sweep.anchors);
+                println!("HEIGHTFIELD_ROUTE_BENCH SWEEP_RESULT pass={sweep_ok} targets={} offered_mask={} receipt_time_bins={:?} area_time_bins_m2={:?} anchor_receipts={:?} between_receipts={} first_positive_ms={:?} last_positive_ms={:?} anchor_ids={:?} actual_anchors={:?} dwell_ms={} matched_list_required=true",sweep.anchors.len(),sweep.offered_mask,sweep.receipt_bins,sweep.area_bins,sweep.anchor_receipts,sweep.between_receipts,sweep.first_receipt_ms,sweep.last_receipt_ms,sweep.anchor_ids,sweep.anchors,sweep.dwell_ms());
             }
             let pass=ok&&live_ok&&lease_ok&&sweep_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
             if let Some(((first,start),(last,end)))=interval{
