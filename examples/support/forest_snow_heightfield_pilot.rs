@@ -39,10 +39,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // Only one currently selected Near chunk. No entire planet allocation.
 const MAX_BYTES: usize = 24 * 1024 * 1024;
 const MAX_SIDE: u32 = 8192;
-const MAX_JOURNAL_KEYS: usize = 4096;
+const MAX_JOURNAL_KEYS: usize = 131_072;
 const MAX_JOURNAL_RECEIPTS: usize = 256;
-const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
-const MAX_PATCH_RECTS: usize = 64;
+// Whole page is bounded independently of per-frame queue traffic.
+const MAX_PATCH_TOTAL_BYTES: usize = MAX_BYTES;
+const MAX_PATCH_TOTAL_RECTS: usize = 1024;
+const MAX_PATCH_FRAME_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PATCH_FRAME_RECTS: usize = 64;
 const MAPS: [&str; 3] = [
     "forest/claude/texturen/schnee_basecolor.png",
     "forest/claude/texturen/schnee_normal.png",
@@ -57,6 +60,31 @@ pub(super) struct PilotJournal {
     last: Option<u64>,
     rows: BTreeMap<u64, Vec<thaw::FrostTileKey>>,
     total: usize,
+    scope: Option<JournalScope>,
+}
+#[derive(Clone, Copy)]
+struct JournalScope {
+    rect: SnowHeightfieldRect,
+    tile_edge: u32,
+}
+impl JournalScope {
+    fn includes(self, key: thaw::FrostTileKey) -> bool {
+        let r = self.rect;
+        if key.face != r.face || self.tile_edge == 0 {
+            return false;
+        }
+        // A live pilot has pristine same-face edges. One actual extra cell
+        // on every side includes its gutter; pristine bands are separately
+        // re-certified by refresh_dirty_tiles from the new canonical cut.
+        let edge = u64::from(self.tile_edge);
+        let x = u64::from(key.x) * edge;
+        let y = u64::from(key.y) * edge;
+        let x0 = u64::from(r.x0.saturating_sub(1));
+        let y0 = u64::from(r.y0.saturating_sub(1));
+        let x1 = u64::from(r.x0) + u64::from(r.width) + 1;
+        let y1 = u64::from(r.y0) + u64::from(r.height) + 1;
+        x < x1 && y < y1 && x + edge > x0 && y + edge > y0
+    }
 }
 impl PilotJournal {
     pub(super) fn reset(&mut self, source: Option<u64>) {
@@ -68,6 +96,7 @@ impl PilotJournal {
         }
         self.rows.clear();
         self.total = 0;
+        self.scope = None;
     }
     pub(super) fn observe(
         &mut self,
@@ -95,16 +124,25 @@ impl PilotJournal {
                 if row.delta.changed_cells != 0 && row.delta.changed_tiles.is_empty() {
                     return None;
                 }
-                let keys: Vec<_> = row
-                    .delta
-                    .changed_tiles
-                    .iter()
-                    .map(|t| t.key)
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
+                // Canonical receipts already own the exact tile keys. Copy
+                // only relevant keys; dedup is done by the detached data
+                // worker, avoiding a large tree sort on the game thread.
+                let mut keys = Vec::new();
+                for key in row.delta.changed_tiles.iter().map(|t| t.key) {
+                    if self.scope.is_some_and(|scope| !scope.includes(key)) {
+                        continue;
+                    }
+                    if self
+                        .total
+                        .checked_add(keys.len())
+                        .is_none_or(|n| n >= MAX_JOURNAL_KEYS)
+                    {
+                        return None;
+                    }
+                    keys.push(key);
+                }
                 self.total = self.total.checked_add(keys.len())?;
-                if self.total > MAX_JOURNAL_KEYS || self.rows.len() >= MAX_JOURNAL_RECEIPTS {
+                if self.rows.len() >= MAX_JOURNAL_RECEIPTS {
                     return None;
                 }
                 self.rows.insert(seq, keys);
@@ -126,11 +164,19 @@ impl PilotJournal {
         {
             return None;
         }
-        let mut keys = BTreeSet::new();
+        let mut keys = Vec::new();
         for seq in base.checked_add(1)?..=target {
-            keys.extend(self.rows.get(&seq)?.iter().copied());
+            let row = self.rows.get(&seq)?;
+            if keys
+                .len()
+                .checked_add(row.len())
+                .is_none_or(|n| n > MAX_JOURNAL_KEYS)
+            {
+                return None;
+            }
+            keys.extend_from_slice(row);
         }
-        (keys.len() <= MAX_JOURNAL_KEYS).then(|| keys.into_iter().collect())
+        Some(keys)
     }
     fn prune(&mut self, through: u64) {
         self.rows.retain(|seq, _| *seq > through);
@@ -181,6 +227,14 @@ struct RenderMaskState {
     texture: TextureId,
     revision: u64,
     token: u64,
+    progress: Option<PatchProgress>,
+}
+#[derive(Clone, Copy)]
+struct PatchProgress {
+    token: u64,
+    base: u64,
+    target: u64,
+    next_rect: usize,
 }
 #[derive(Clone)]
 struct RenderWitness {
@@ -667,7 +721,7 @@ fn pack_patch(
 ) -> Result<PatchBatch, String> {
     let [w, h] = page.texture_dimensions();
     let mut total = 0usize;
-    if rects.len() > MAX_PATCH_RECTS || page.revision != target || target <= base {
+    if rects.len() > MAX_PATCH_TOTAL_RECTS || page.revision != target || target <= base {
         return Err("pilot patch rect/revision cap".into());
     }
     let mut packed = Vec::with_capacity(rects.len());
@@ -683,8 +737,11 @@ fn pack_patch(
             .checked_mul(rect.height as usize)
             .ok_or("patch size overflow")?;
         total = total.checked_add(len).ok_or("patch total overflow")?;
-        if total > MAX_PATCH_BYTES {
+        if total > MAX_PATCH_TOTAL_BYTES {
             return Err("pilot patch byte cap".into());
+        }
+        if len > MAX_PATCH_FRAME_BYTES {
+            return Err("single patch rect exceeds frame cap".into());
         }
         let mut bytes = Vec::with_capacity(len);
         for y in rect.y..rect.y + rect.height {
@@ -785,7 +842,12 @@ fn synchronize(world: &mut World) {
         if let Some((inflight,task))=state.worker.as_mut(){
             if let Some(result)=check_ready(task){let finished=*inflight;state.worker=None;
                 if key==Some(finished){match result{
-                    Ok((page,origin))=>{let candidate=stage(world,&mut state,finished,page,origin);state.candidate=candidate;if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(finished.source);}},
+                    Ok((page,origin))=>{let candidate=stage(world,&mut state,finished,page,origin);state.candidate=candidate;if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
+                        let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
+                        let mut play=world.resource_mut::<NativeSessionPlay>();
+                        let edge=play.bridge.surface().map(|f|f.tile_edge());
+                        if let Some(j)=play.heightfield_journal.as_mut(){j.prune(finished.source);j.scope=rect.zip(edge).map(|(rect,tile_edge)|JournalScope{rect,tile_edge});}
+                    }},
                     Err(e)=>{info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason={e}",finished.id,finished.source);state.rejected=Some(finished);},
                 }}
             }
@@ -802,6 +864,7 @@ fn synchronize(world: &mut World) {
         });
         if !bounded{state.rejected=Some(key);info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=page-budget",key.id,key.source);return;}
         let frost:FrostSurface=frost.clone();
+        if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
         let task=AsyncComputeTaskPool::get().spawn(async move{
             let geometry=build_chunk_mesh(&terrain,grid,key.request.spec).map_err(str::to_owned)?;
             let origin=geometry.chunk_origin_body;
@@ -810,6 +873,24 @@ fn synchronize(world: &mut World) {
         info!("SNOW_HEIGHTFIELD_PILOT submitted chunk={:?} source={}",key.id,key.source);
         state.worker=Some((key,task));
     });
+}
+/// Pure bound calculation shared by the real render submission cursor and
+/// CPU regression. An empty revision is a legitimate zero-byte final batch.
+fn frame_upload_count(lengths: impl Iterator<Item = usize>) -> Option<(usize, usize)> {
+    let mut count = 0usize;
+    let mut total = 0usize;
+    for len in lengths {
+        if len == 0 || len > MAX_PATCH_FRAME_BYTES {
+            return None;
+        }
+        let next = total.checked_add(len)?;
+        if count >= MAX_PATCH_FRAME_RECTS || next > MAX_PATCH_FRAME_BYTES {
+            break;
+        }
+        count += 1;
+        total = next;
+    }
+    Some((count, total))
 }
 fn apply_gpu_patch(
     probe: Option<Res<GpuProbe>>,
@@ -850,6 +931,7 @@ fn apply_gpu_patch(
             texture,
             revision: req.initial_revision,
             token: req.token,
+            progress: None,
         });
     }
     let Some(current) = state
@@ -879,33 +961,60 @@ fn apply_gpu_patch(
         || batch.token != req.token
         || batch.target <= batch.base
         || req.enabled
-        || batch.rects.len() > MAX_PATCH_RECTS
+        || batch.rects.len() > MAX_PATCH_TOTAL_RECTS
     {
         return;
     }
-    // Validate the entire batch before submission: no partial valid prefix.
-    let mut total = 0usize;
-    for p in &batch.rects {
-        let r = p.rect;
-        if r.width == 0
-            || r.height == 0
-            || r.x.checked_add(r.width).is_none_or(|x| x > desc.size.width)
-            || r.y
-                .checked_add(r.height)
-                .is_none_or(|y| y > desc.size.height)
-            || (r.width as usize).checked_mul(r.height as usize) != Some(p.bytes.len())
-        {
-            return;
+    // Validate the entire logical revision once before its first bounded
+    // render-frame slice. A partial texture always remains all-discard.
+    if current.progress.is_none() {
+        let mut total = 0usize;
+        for p in &batch.rects {
+            let r = p.rect;
+            if r.width == 0
+                || r.height == 0
+                || r.x.checked_add(r.width).is_none_or(|x| x > desc.size.width)
+                || r.y
+                    .checked_add(r.height)
+                    .is_none_or(|y| y > desc.size.height)
+                || (r.width as usize).checked_mul(r.height as usize) != Some(p.bytes.len())
+                || p.bytes.len() > MAX_PATCH_FRAME_BYTES
+            {
+                return;
+            }
+            let Some(sum) = total.checked_add(p.bytes.len()) else {
+                return;
+            };
+            total = sum;
+            if total > MAX_PATCH_TOTAL_BYTES {
+                return;
+            }
         }
-        let Some(sum) = total.checked_add(p.bytes.len()) else {
-            return;
-        };
-        total = sum;
-        if total > MAX_PATCH_BYTES {
-            return;
-        }
+        current.progress = Some(PatchProgress {
+            token: batch.token,
+            base: batch.base,
+            target: batch.target,
+            next_rect: 0,
+        });
     }
-    for p in &batch.rects {
+    let Some(progress) = current
+        .progress
+        .as_mut()
+        .filter(|p| p.token == batch.token && p.base == batch.base && p.target == batch.target)
+    else {
+        return;
+    };
+    let start = progress.next_rect;
+    if start > batch.rects.len() {
+        return;
+    }
+    let Some((count, frame_bytes)) =
+        frame_upload_count(batch.rects[start..].iter().map(|p| p.bytes.len()))
+    else {
+        return;
+    };
+    let end = start + count;
+    for p in &batch.rects[start..end] {
         let r = p.rect;
         queue.write_texture(
             TexelCopyTextureInfo {
@@ -931,8 +1040,21 @@ fn apply_gpu_patch(
             },
         );
     }
-    current.revision = batch.target;
-    current.token = batch.token;
+    progress.next_rect = end;
+    info!(
+        "SNOW_HEIGHTFIELD_PILOT gpu_patch_slice token={} target={} blocks={}..{}/{} bytes={}",
+        batch.token,
+        batch.target,
+        start,
+        end,
+        batch.rects.len(),
+        frame_bytes
+    );
+    if end == batch.rects.len() {
+        current.revision = batch.target;
+        current.token = batch.token;
+        current.progress = None;
+    }
 }
 fn observe_gpu(
     probe: Option<Res<GpuProbe>>,
@@ -998,6 +1120,7 @@ fn observe_gpu(
                 && m.texture == gpu.texture.id()
                 && m.revision == r.revision
                 && m.token == r.token
+                && m.progress.is_none()
         })
     });
     let ready = prepared
@@ -1048,6 +1171,47 @@ mod tests {
         j.reset(Some(12));
         assert!(j.generation > generation);
         assert!(j.keys(10, 12).is_none());
+    }
+    #[test]
+    fn realistic_dirty_page_upload_is_bounded_across_frames() {
+        // 316 full 256² R8 blocks are a conservative upper bound on the
+        // 19,096,576-byte measured real 800m² paired CPU fixture.
+        let sizes = vec![256usize * 256; 316];
+        let mut start = 0;
+        let mut frames = 0;
+        let mut sum = 0;
+        while start < sizes.len() {
+            let (count, bytes) = frame_upload_count(sizes[start..].iter().copied()).unwrap();
+            assert!(count > 0 && count <= MAX_PATCH_FRAME_RECTS && bytes <= MAX_PATCH_FRAME_BYTES);
+            start += count;
+            sum += bytes;
+            frames += 1;
+            if start < sizes.len() {
+                assert!(frames < 10);
+            }
+        }
+        assert_eq!(frames, 10);
+        assert_eq!(sum, sizes.iter().sum::<usize>());
+        assert_eq!(frame_upload_count(std::iter::empty()), Some((0, 0)));
+        assert!(frame_upload_count(std::iter::once(MAX_PATCH_FRAME_BYTES + 1)).is_none());
+    }
+    #[test]
+    fn journal_scope_keeps_actual_intersecting_gutter_tiles() {
+        let scope = JournalScope {
+            rect: SnowHeightfieldRect {
+                face: thaw::FrostFace::PosX,
+                x0: 32,
+                y0: 32,
+                width: 32,
+                height: 32,
+            },
+            tile_edge: 16,
+        };
+        let key = |face, x, y| thaw::FrostTileKey { face, x, y };
+        assert!(scope.includes(key(thaw::FrostFace::PosX, 1, 2)));
+        assert!(scope.includes(key(thaw::FrostFace::PosX, 4, 2)));
+        assert!(!scope.includes(key(thaw::FrostFace::PosX, 0, 2)));
+        assert!(!scope.includes(key(thaw::FrostFace::NegX, 2, 2)));
     }
     #[test]
     fn pilot_caps_full_exact_allocation() {
