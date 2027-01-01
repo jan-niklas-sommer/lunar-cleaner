@@ -2351,6 +2351,14 @@
       "text": "W1/W2/W3 actual Cloud proof received; no duplicate builds. Main 7fae68c6 verified story/audio subset, own snow GPU live proof still active. Worldpack productive adapter exact legacy/source recipe digest and existing station preparation contract acknowledged; coordinate exact reservation after snow, no parallel edits.",
       "commit": "7fae68c6",
       "at": "2027-01-01T17:20:34+00:00"
+    },
+    {
+      "id": "kernteam-a94875bf166f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual dry native GPU pilot PASS (43e5c75b) now exact opt-in sources Main25283d2c, normal default unchanged. 104.086m actual walk, same mesh/mask/materials, 7 receipts 6.2519m2, 320KiB bounded upload, actual coupled wall+texture GPU ack and 3342/3342 HUD, Exit0. Next work is duplicate CPU lane suppression by atomic buffering/ownership, not default enablement. Worldpack productive adapter can be coordinated separately after distinct file reservation.",
+      "commit": "25283d2c",
+      "at": "2027-01-01T18:01:05+00:00"
     }
   ],
   "claims": [
@@ -3098,8 +3106,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3108,8 +3116,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Native QA-only deterministic dry off-road route using existing real movement; exact pilot state/dirty acknowledgement via disjoint pilot API. No gameplay default/teleport; existing proof scope.",
-      "updated": "2027-01-01T16:54:27+00:00"
+      "note": "Actual verified offroad route 104.086m, before-after active captures, strict identity + true GPU ack and7 positive receipts, Exit0, exact opt-in Main25283d2c.",
+      "updated": "2027-01-01T18:01:00+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3189,40 +3197,40 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md",
         "examples/support/forest_snow_heightfield_pilot.rs"
       ],
-      "note": "4a1c1dc3 actual compile green coupled GPU wall+texture; expose read-only genuine active+ack snapshot for QA route, existing pilot file only.",
-      "updated": "2027-01-01T16:54:30+00:00"
+      "note": "Actual dry live chunk18298 source0→7 same mesh/mask/material and real GPU ack, 7 receipts and 6.2519m2, 3342/3342 HUD, Exit0; Main25283d2c opt-in. Old CPU lane retained, double-buffer work separate.",
+      "updated": "2027-01-01T18:00:57+00:00"
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_snow_heightfield_cpu.rs",
         "examples/forest_snow_heightfield_probe.rs",
         "examples/support/forest_snow_heightfield_proof.rs",
         "tools/snow_heightfield/benchmark.py"
       ],
-      "note": "Matched actual same-camera frozen/mixed/clear and shadow reference proof, no extra build by agent; exact source scope retained.",
-      "updated": "2027-01-01T16:27:22+00:00"
+      "note": "84 exact native matched frames and actual live active before-after proof 43e5c75b pass; actual dry only, visual full product and performance next.",
+      "updated": "2027-01-01T18:01:02+00:00"
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/forest_preview/global_snow_heightfield.wesl",
         "src/forest_planet/global_snow_heightfield_material.rs"
       ],
-      "note": "Bounded GPU procedural contour sidewall material prototype exact original Earth/top interpolation, positive/zero only, no production activation.",
-      "updated": "2027-01-01T16:28:58+00:00"
+      "note": "Exact c1281342 scoped procedural wall frustum fix actual live 43e5c75b PASS, genuine wall compile/visibility/ack; shader/source byte-identical verified subset Main25283d2c. Full road/water/art/Koop/perf remain.",
+      "updated": "2027-01-01T18:00:55+00:00"
     },
     {
       "task": "E353-STORY-EXACT-CORE",
@@ -3496,5 +3504,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T17:20:36+00:00"
+  "reported_at": "2027-01-01T18:01:06+00:00"
 }
