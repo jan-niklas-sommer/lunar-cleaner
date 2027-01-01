@@ -2215,6 +2215,14 @@
       "text": "All six assigned source packages complete; pinned merged 4df9c12f pushed to feature branch. Native Opt2 compile in progress, all-tool and stress/control series queued; status not accepted.",
       "commit": "4df9c12f",
       "at": "2027-01-01T10:34:11+00:00"
+    },
+    {
+      "id": "kernteam-4a98281b81ff",
+      "to": "doti",
+      "kind": "notice",
+      "text": "4df9c12f actual thirteen of fourteen tools pass, plus remote Lava and 10s stress/control. Zero observed blanks; stress p95 28.95 ms, 26 over33ms, max49.53, 29 receipts, gaps up to1.527s; plasma repeat true bounded drain failure. Exact stale pair cache retention and mixed kernel optimization now 8f27bdf2 feature pinned; normal Opt2 compile and serial repeat queued.",
+      "commit": "8f27bdf2",
+      "at": "2027-01-01T10:53:15+00:00"
     }
   ],
   "claims": [
@@ -2504,14 +2512,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Audit real residual mixed contour work and exact clear recipe with no density/quality reduction; source only, no compile/GPU.",
-      "updated": "2027-01-01T10:49:18+00:00"
+      "note": "ed6d86cc exact mixed deposit influence clipping, old/new actual contact parity test authored; native proof pending",
+      "updated": "2027-01-01T10:53:09+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2620,14 +2628,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Heat Chrome integration: companion frame_probe.rs only, coordinate real start/cutoff and proof summary with PERF-SNOW-ASYNC-CORE. No compile/native by agent.",
-      "updated": "2027-01-01T10:50:14+00:00"
+      "note": "d902216b actual frame probe heat owner and cutoff; normal and Chrome build proof pending",
+      "updated": "2027-01-01T10:53:05+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2979,8 +2987,8 @@
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Read-only audit actual 1.5s inter-receipt gaps and 527/570 pending intervals; preserve all canonical receipts/collision and fairness; no edits until coordinated.",
-      "updated": "2027-01-01T10:49:21+00:00"
+      "note": "8f27bdf2 Plasma second source real DEFERRED additional VMax on 18186 then 18242 Neighbor3 BLOCKED. Audit exact active connected group capability; no premature source edits, proof required.",
+      "updated": "2027-01-01T11:04:52+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3008,8 +3016,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Heat stress 29 receipts in 10s; 26 over33ms, max49.53ms. Add bounded explicit actual heat Chrome trace arm preserving ordinary proof.",
-      "updated": "2027-01-01T10:49:15+00:00"
+      "note": "8f27bdf2 measured actual 3-row active seam deferral; bounded atomic connected group async coordinator API companion only forest_snow_async.rs, central owns global_play.",
+      "updated": "2027-01-01T11:06:22+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3261,5 +3269,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:50:16+00:00"
+  "reported_at": "2027-01-01T11:06:24+00:00"
 }
