@@ -1070,6 +1070,42 @@ impl GuestPagedAux{
         }Ok(())
     }
 }
+/// A one-tick, configured-only pure resolution key. The caller owns an
+/// immutable scene/frame/terrain and configured queue admits only cosmetics
+/// here; real due impacts and all direct mutations are outside this memo.
+/// Bitwise equality deliberately rejects even tiny ray changes and -0/+0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SoloConfiguredResolveKey {
+    selected:usize,
+    radius:u32,
+    aim:[u64;8],
+}
+impl SoloConfiguredResolveKey {
+    fn current(selected:usize,radius:f32,aim:RuntimeHeatAim)->Self {
+        let origin=aim.camera.origin_body;
+        let forward=aim.camera.forward;
+        Self{selected,radius:radius.to_bits(),aim:[origin.x.to_bits(),origin.y.to_bits(),origin.z.to_bits(),
+            forward.x.to_bits(),forward.y.to_bits(),forward.z.to_bits(),aim.floor_eye_height_m().to_bits(),aim.snow_depth_m.to_bits()]}
+    }
+}
+fn resolve_configured_memo(
+    cached:&std::cell::Cell<Option<(SoloConfiguredResolveKey,SessionHeatTarget)>>,
+    key:Option<SoloConfiguredResolveKey>,
+    query:impl FnOnce()->Result<SessionHeatTarget,String>,
+)->Result<SessionHeatTarget,String>{
+    if let Some(key)=key {
+        if let Some((old,target))=cached.get().filter(|(old,_)|*old==key){
+            debug_assert_eq!(old,key);
+            solo_authority_trace!("game_authority_solo_resolve_memo_hit");
+            return Ok(target);
+        }
+    }
+    // Never preserve a previous result through an unrelated query or error.
+    cached.set(None);
+    let target=query()?;
+    cached.set(key.map(|key|(key,target)));
+    Ok(target)
+}
 /// Transient accepted configured effects, owned by the solo session only.
 struct SoloConfiguredEffects {
     queue: ConfiguredHeatQueue,
@@ -3723,6 +3759,20 @@ impl GlobalSessionBridge {
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
         let mut dispatched = {
+            // Until this runtime returns, the configured dispatcher only
+            // enqueues accepted events; the due loop below is the first
+            // configured canonical mutation. Real scene/terrain/frame and
+            // equipped profile remain immutable during these fixed slices.
+            // Never share this memo across frames, direct heat or due impacts.
+            let configured_target=std::cell::Cell::new(None);
+            let resolve_current=|f:&FrostSurface,e:&ForestEconomy,a:RuntimeHeatAim,radius:f32|{
+                let key=matches!(&e.selected().effect,ForestHeatEffect::Configured(_))
+                    .then(||SoloConfiguredResolveKey::current(e.selected_index(),radius,a));
+                resolve_configured_memo(&configured_target,key,||{
+                    resolve_heat_target_with_radius(world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,radius)
+                        .map_err(|e|format!("{e:?}"))
+                })
+            };
             solo_authority_trace!("game_authority_solo_runtime");
             self.runtime.tick_dispatched_configured_with_sweep_jetpack(
             terrain,
@@ -3739,8 +3789,7 @@ impl GlobalSessionBridge {
                 let (p,_)=if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)){
                     e.server_configured_profile(selected)
                 }else{e.server_pulse_profile(selected)}.ok_or("missing actual selected Solo heat terms")?;
-                let target=resolve_heat_target_with_radius(world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,p.radius_m)
-                .map_err(|e| format!("{e:?}"))?;
+                let target=resolve_current(f,e,a,p.radius_m)?;
                 let ground_contact = match target {
                     SessionHeatTarget::Ground(g) | SessionHeatTarget::ExposedGround(g) => Some(g),
                     _ => None,
@@ -3756,7 +3805,7 @@ impl GlobalSessionBridge {
                 if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)) {
                     // Initial real scene query supplies only cosmetic path
                     // length. No mutation or future hit grant at acceptance.
-                    let target=resolve_heat_target_with_radius(world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,p.radius_m).map_err(|err|format!("{err:?}"))?;
+                    let target=resolve_current(f,e,a,p.radius_m)?;
                     let serial=configured.next_serial()?;
                     let (distance,visual_end) = match target {
                         SessionHeatTarget::Ground(g)=>(g.distance_m,g.point),
@@ -3776,6 +3825,7 @@ impl GlobalSessionBridge {
                     ).map_err(|err|format!("{err:?}"))?;
                     return Ok(RuntimeRoutedPulse::Deferred(target));
                 }
+                configured_target.set(None);
                 let result = dispatch_consumed_pulse(
                     world,
                     scene,
@@ -4799,6 +4849,32 @@ mod scene_display_tests {
         layout::VegetationId,
     };
     use bevy::math::Vec3;
+
+    #[test]
+    fn configured_resolution_memo_hits_only_exact_current_inputs_and_never_errors(){
+        let aim=RuntimeHeatAim{camera:CameraPose{origin_body:DVec3::new(1.0,2.0,3.0),forward:DVec3::X,up:DVec3::Y,right:DVec3::Z},standing_eye_m:None,snow_depth_m:0.15};
+        let key=SoloConfiguredResolveKey::current(13,16.0,aim);
+        let cache=std::cell::Cell::new(None);
+        let expected=SessionHeatTarget::Blocked{distance_m:0.5};
+        assert_eq!(resolve_configured_memo(&cache,Some(key),||Ok(expected)),Ok(expected));
+        assert_eq!(resolve_configured_memo(&cache,Some(key),||panic!("identical query repeated")),Ok(expected));
+        let mut changed=aim;changed.camera.origin_body.x=f64::from_bits(aim.camera.origin_body.x.to_bits()+1);
+        assert_ne!(key,SoloConfiguredResolveKey::current(13,16.0,changed));
+        changed=aim;changed.camera.forward.y=-0.0;
+        assert_ne!(key,SoloConfiguredResolveKey::current(13,16.0,changed));
+        changed=aim;changed.standing_eye_m=Some(1.5);
+        assert_ne!(key,SoloConfiguredResolveKey::current(13,16.0,changed));
+        changed=aim;changed.snow_depth_m=0.16;
+        assert_ne!(key,SoloConfiguredResolveKey::current(13,16.0,changed));
+        assert_ne!(key,SoloConfiguredResolveKey::current(12,16.0,aim));
+        assert_ne!(key,SoloConfiguredResolveKey::current(13,17.0,aim));
+        let changed=SoloConfiguredResolveKey::current(13,17.0,aim);
+        assert!(resolve_configured_memo(&cache,Some(changed),||Err("denied".into())).is_err());
+        assert!(cache.get().is_none());
+        assert_eq!(resolve_configured_memo(&cache,Some(key),||Ok(SessionHeatTarget::Miss)),Ok(SessionHeatTarget::Miss));
+        assert_eq!(resolve_configured_memo(&cache,None,||Ok(expected)),Ok(expected));
+        assert!(cache.get().is_none());
+    }
 
     #[test]
     fn guest_scene_hint_uses_live_hit_not_rest_and_denies_dry_or_blocked() {

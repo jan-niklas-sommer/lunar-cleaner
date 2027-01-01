@@ -3,6 +3,7 @@
 //! Legacy/default German instruments retain their existing render contract.
 use super::*;
 use crate::locale::Language;
+use crate::control_settings::{BindingDevice,InputMethod,keyboard_label};
 use crate::global_progress_stats::Eta;
 
 fn num(value:f64,places:usize)->String {Language::En.plain_decimal(value,places)}
@@ -24,6 +25,193 @@ fn service(value:FieldService)->&'static str{match value{
 }}
 fn key(f:&Fleet,kb:&'static str,pad:&'static str)->&'static str{if f.gamepad{pad}else{kb}}
 fn camera(f:&Fleet)->&'static str{if f.cockpit{"External view"}else{"Cockpit"}}
+
+/// No shadow settings or remembered labels: read the actual same immutable
+/// controls as control_authority. Auto follows its last actual device (pad
+/// wins simultaneous input); explicit methods override a stale last device.
+pub(super) struct MappedHints<'a>{
+    settings:&'a ControlSettings,
+    device:BindingDevice,
+    lang:Language,
+}
+impl<'a> MappedHints<'a>{
+    pub(super) fn current(legacy:bool,settings:Option<&'a ControlSettings>,last_pad:bool,lang:Language)->Option<Self>{
+        if legacy{return None;}
+        let settings=settings?;
+        let device=match settings.input_method(){
+            InputMethod::KeyboardMouse=>BindingDevice::KeyboardMouse,
+            InputMethod::Gamepad=>BindingDevice::Gamepad,
+            InputMethod::Auto=>if last_pad{BindingDevice::Gamepad}else{BindingDevice::KeyboardMouse},
+        };
+        Some(Self{settings,device,lang})
+    }
+    fn t(&self,de:&'static str,en:&'static str)->&'static str{self.lang.text(de,en)}
+    fn label(&self,a:A)->String{
+        let label=if self.lang==Language::En{self.settings.label_en(a,self.device)}else{self.settings.label(a,self.device)};
+        // Only compact the separator of the canonical display labels, never
+        // guess controller families, scan codes or a binding from a caption.
+        label.replace(" / ","/")
+    }
+    fn pair(&self,a:A,b:A)->String{format!("{}/{}",self.label(a),self.label(b))}
+    fn move_axes(&self)->String{
+        if self.device==BindingDevice::Gamepad{
+            // The input owner reads sticks(settings), including Swap Sticks.
+            self.label(A::FleetForward)
+        }else{format!("{}/{}",self.pair(A::FleetForward,A::FleetBackward),self.pair(A::FleetLeft,A::FleetRight))}
+    }
+    fn look(&self)->String{
+        if self.device==BindingDevice::Gamepad{self.label(A::FleetAimLeft)}
+        else{self.t("Maus","Mouse").into()}
+    }
+    fn pitch(&self,f:&Fleet,i:usize)->String{
+        // Same exact context switch as Fleet::control_authority: road air
+        // pitch and the arcade aircraft are not the ordinary height axes.
+        let (up,down)=if f.arcade_aircraft(i)||f.unified&&f.profiles.road_suspension(i).is_some(){
+            (A::FlightClimb,A::FlightDescend)
+        }else{(A::FleetClimb,A::FleetDescend)};
+        self.pair(up,down)
+    }
+    fn menu_label(&self,a:A,f:&Fleet)->String{
+        // control_authority processes MenuBack first, then FleetGarage and
+        // direct slot selection, before it processes menu movement/activate.
+        // Menu/Fleet cross-context overlaps are allowed. A single safely
+        // usable keyboard alternative must survive an overlap of the other.
+        if a==A::MenuBack{return self.label(a);}
+        let shadowed=|has: &dyn Fn(A)->bool|has(A::FleetGarage)||!f.seat_switch_blocked()&&
+            [A::FleetSlot1,A::FleetSlot2,A::FleetSlot3,A::FleetSlot4,A::FleetSlot5].into_iter().any(has);
+        let conflict=||self.t("Tastenkonflikt","Binding conflict").to_owned();
+        match self.device{
+            BindingDevice::KeyboardMouse=>{
+                let keys=self.settings.keys(a);
+                if keys.is_empty(){return self.label(a);}
+                let usable=keys.iter().copied().filter(|key|!shadowed(&|earlier|self.settings.keys(earlier).contains(key)))
+                    .map(|key|keyboard_label(key,self.lang==Language::En)).collect::<Vec<_>>();
+                if usable.is_empty(){conflict()}else{usable.join("/")}
+            }
+            BindingDevice::Gamepad=>{
+                if self.settings.pad_button(a).is_some_and(|button|shadowed(&|earlier|self.settings.pad_button(earlier)==Some(button))){
+                    conflict()
+                }else{self.label(a)}
+            }
+        }
+    }
+}
+/// Exact existing owner notices which carried physical default keys. Keep the
+/// actual readiness, error and recall precedence; do not rewrite arbitrary
+/// diagnostics by replacing single letters or words like "Strg".
+pub(super) fn mapped_notice(f:&Fleet,play:&authority::Presentation<'_>,pilot:&Pilot,ready:bool,h:&MappedHints<'_>)->Option<String>{
+    if play.fatal_visual||!ready||f.recall>0.{return None;}
+    if !f.msg.is_empty(){
+        let recall=||h.label(A::FleetRecall);
+        return Some(match f.msg.as_str(){
+            "Zum Fahrzeugwechsel an die Basis - R halten"=>format!("{} · {} {}",h.t("Zum Fahrzeugwechsel an die Basis","Return to base to switch vehicles"),recall(),h.t("halten","hold")),
+            // The same old error also arises for airborne road vehicles.
+            // Pitch-down is not a guaranteed landing control in that mode.
+            "Erst mit Strg landen • R zur Basis"=>format!("{} · {} {}",h.t("Erst landen","Land first"),recall(),h.t("zur Basis halten","hold to return")),
+            "Ausgang versperrt • R für Rückholung halten"=>format!("{} · {} {}",h.t("Ausgang versperrt","Exit blocked"),recall(),h.t("zur Rückholung halten","hold to recall")),
+            "Laden an der Basis • R halten"=>format!("{} · {} {}",h.t("Laden an der Basis","Charge at base"),recall(),h.t("halten","hold")),
+            "Akku leer • R zur Basis halten, dann L zum Laden"=>format!("{} · {} {}, {} {}",h.t("Akku leer","Battery empty"),recall(),h.t("zur Basis halten","hold to return"),h.label(A::FleetCharge),h.t("laden","charge")),
+            _=>f.msg.clone(),
+        });
+    }
+    if !pilot.captured&&!f.menu{
+        // Exactly the forward keyboard edge or actual movement stick that
+        // the Fleet controller accepts to re-capture; not a hardcoded click.
+        return Some(format!("{} · {}",h.label(A::FleetForward),h.t("zum Fortfahren","to continue")));
+    }
+    None
+}
+/// Only interactive labels have a mapped counterpart. Their actual state,
+/// availability and text continue to be rendered in the same HUD cards.
+pub(super) fn mapped_value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availability:Option<&FleetAvailability>,
+    h:&MappedHints<'_>)->Option<String>{
+    if !matches!(k,Label::Action|Label::Guide|Label::Keys){return None;}
+    let lang=h.lang;
+    let i=f.index.unwrap_or(f.choice);
+    let vehicle=&f.profiles.tiers[i];
+    let energy_free=f.profiles.energy_free_players();
+    let flight=f.driven&&f.arcade_aircraft(i);
+    let t=|de,en|h.t(de,en);
+    let key=|a|h.label(a);
+    let board=||key(A::FleetBoard);
+    let garage=||key(A::FleetGarage);
+    let recall=||key(A::FleetRecall);
+    let view=||key(A::FleetView);
+    let camera=||if f.cockpit{t("Außenansicht","External view")}else{"Cockpit"};
+    let return_hint=||format!("{} {}",recall(),t("zur Basis halten","hold to return"));
+    let movement=||h.move_axes();
+    let pitch=||h.pitch(f,i);
+    let charge=||if energy_free{String::new()}else{format!(" · {} {}",key(A::FleetCharge),t("laden","charge"))};
+    Some(match k{
+        Label::Action=>{
+            let selection=format!("{}/{} {}",h.menu_label(A::MenuUp,f),h.menu_label(A::MenuDown,f),t("wählen","select"));
+            let close=format!("{} {}",h.menu_label(A::MenuBack,f),t("schließen","close"));
+            // Direct slot shortcuts are optional; show the ordinary actual
+            // selection path rather than imply unbound/overlapping 1–5.
+            let (action,available)=if let Some(a)=availability{
+                let row=a.tiers[a.selected];
+                let text=if a.selected_pad!=FieldService::Ready{
+                    if lang==Language::En{service(a.selected_pad)}else{a.selected_pad.label()}
+                }else{match row.ownership{
+                    TierAvailability::Owned=>t("einsteigen","board"),TierAvailability::Buy=>t("kaufen & einsteigen","buy & board"),
+                    TierAvailability::Predecessor=>t("Vorstufe fehlt","Previous tier required"),
+                    TierAvailability::Funds=>t("Zu wenig Geld","Insufficient funds"),
+                    TierAvailability::Unavailable=>t("Nicht aktiv","Unavailable"),
+                }};
+                (text,a.selected_pad==FieldService::Ready&&matches!(row.ownership,TierAvailability::Owned|TierAvailability::Buy))
+            }else{(if f.garage.owned[f.choice]{t("einsteigen","board")}else{t("kaufen und einsteigen","buy and board")},true)};
+            if available{format!("{selection} · {} {action} · {close}",h.menu_label(A::MenuActivate,f))}
+            else{format!("{selection} · {action} · {close}")}
+        },
+        Label::Guide if !f.driven=>format!("{} · {} {} · {} {} · {}",lang.equipment_name(&play.economy.selected().id,&play.economy.selected().name),
+            garage(),t("Garage","garage"),board(),t("einsteigen","board"),return_hint()),
+        Label::Keys if !f.driven=>format!("{} {} · {} {}",garage(),t("Garage","garage"),board(),t("Fahrzeug","vehicle")),
+        Label::Guide if flight=>{
+            let state=if !f.airborne_aircraft(){t("Boden / Anrollen","Ground / taxi")}
+            else if f.profiles.cessna_flight().is_some_and(|c|f.speed<c.stall_speed_m_s){t("WARNUNG: Strömungsabriss","WARNING: stall")}
+            else{t("Reiseflug","Cruise")};
+            format!("{} | {state} | {} {}",t("Transportflug","Transport flight"),view(),camera())
+        },
+        Label::Keys if flight=>format!("{} {} · {} {} · {} {} · {}",movement(),t("Gas/Kurve","throttle/turn"),
+            pitch(),t("Nase","pitch"),board(),t("nur am Boden","ground only"),return_hint()),
+        Label::Guide if i==PLANE=>format!("{} · {} m · {} {} · {} {}",t("Transportflug","Transport flight"),
+            lang.plain_decimal(f.altitude,1),pitch(),t("Höhe","altitude"),view(),camera()),
+        Label::Keys if i==PLANE=>format!("{} {} · {} {}{} · {} {} · {}",movement(),t("fliegen","fly"),board(),
+            t("aussteigen","leave"),charge(),garage(),t("Garage","garage"),return_hint()),
+        Label::Guide if !vehicle.can_heat()=>format!("{} · {} {} · {} {} · {} {}",t("Nur Transport","Transport only"),
+            movement(),t("fahren","drive"),view(),camera(),board(),t("aussteigen","leave")),
+        Label::Keys if !vehicle.can_heat()=>{
+            let road_pitch=if f.unified&&f.profiles.road_suspension(i).is_some(){format!(" · {} {}",pitch(),t("Luftneigung","air pitch"))}else{String::new()};
+            format!("{} {}{} · {} {} · {}{road_pitch}",key(A::FleetRecenter),t("Blick zentrieren","reset view"),charge(),
+                garage(),t("Garage","garage"),return_hint())
+        },
+        Label::Guide=>{
+            let action=match (f.work.mode,i==UFO){
+                (Mode::Off,_)=>format!("{} {}",key(A::FleetHeatMode),t("Automatik starten","start auto")),
+                (Mode::Auto,false) if f.work.tracker.building=>format!("{} · {} {}",t("Haus im Fokus","House in focus"),key(A::FleetHeatMode),t("manuell","manual")),
+                (Mode::Auto,false) if f.work.tracker.site.is_some()=>format!("{} · {} {}",t("Baum im Fokus","Tree in focus"),key(A::FleetHeatMode),t("manuell","manual")),
+                (Mode::Auto,false) if f.work.tracker.sweeping=>format!("{} · {} {}",t("Rundumsuche","Scanning around"),key(A::FleetHeatMode),t("manuell","manual")),
+                (Mode::Auto,_)=>format!("{} {}",key(A::FleetHeatMode),t("zu Manuell","to manual")),
+                (Mode::Manual,true)=>format!("{} {}",key(A::FleetHeat),t("halten zum Heizen","hold to heat")),
+                (Mode::Manual,false)=>format!("{} 360° · {} {}",h.look(),key(A::FleetHeat),t("heizen","heat")),
+            };
+            let altitude=if vehicle.climb_m_s>0.{format!(" · {} m {}",lang.plain_decimal(f.altitude,1),t("Höhe","altitude"))}else{String::new()};
+            let prefix=if vehicle.front_lead_m>0.{"Front + "}else{""};
+            format!("{prefix}{} · {action} · {} {}{altitude}",device(vehicle,lang),key(A::FleetHeatOff),t("aus","off"))
+        },
+        Label::Keys if f.manual_roof()=>format!("{} {} · {} {} · {} {} · {} {} · {} {} · {} {}",movement(),t("fahren","drive"),
+            key(A::FleetRecenter),t("nach vorn","forward"),view(),t("Zieloptik","aim view"),key(A::FleetHeatMode),t("Modus","mode"),
+            board(),t("aussteigen","leave"),garage(),t("Garage","garage")),
+        Label::Keys=>{
+            let climb=if vehicle.climb_m_s>0.{format!(" · {} {}",pitch(),t("Höhe","altitude"))}
+                else if f.unified&&f.profiles.road_suspension(i).is_some(){format!(" · {} {}",pitch(),t("Luftneigung","air pitch"))}
+                else{String::new()};
+            format!("{}{} · {} {}{} · {} {} · {} {} · {}",movement(),climb,view(),t("Sicht","view"),charge(),
+                board(),t("aussteigen","leave"),garage(),t("Garage","garage"),return_hint())
+        },
+        _=>return None,
+    })
+}
 pub(super) fn wallet(play:&authority::Presentation<'_>)->String{
     if play.economy.sandbox(){"Free play".into()}else{format!("{} €",num(play.economy.balance(),2))}
 }
@@ -163,5 +351,139 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
             format!("{}{} · {} view{} · {} leave · {} garage · {} return",key(f,"WASD","L-stick"),climb,key(f,"V","D-pad right"),charge,key(f,"F","X"),key(f,"G","Start"),key(f,"R","Select"))},
         // Static labels are independently handled by the same existing rows.
         _=>String::new(),
+    }
+}
+
+#[cfg(test)]
+mod mapped_hint_regressions{
+    use super::*;
+    use crate::control_settings::{CaptureOutcome,ControlCommand};
+    fn rebind(settings:&mut ControlSettings,action:A,key:KeyCode){
+        let mut keys=ButtonInput::default();
+        let mouse=ButtonInput::default();
+        settings.apply(ControlCommand::BeginCapture{action,device:BindingDevice::KeyboardMouse}).unwrap();
+        assert_eq!(settings.observe_capture(&keys,&mouse,None,true),CaptureOutcome::Waiting);
+        keys.press(key);
+        assert_eq!(settings.observe_capture(&keys,&mouse,None,true),CaptureOutcome::Applied);
+        assert!(settings.just_pressed(action,&keys,&mouse));
+        keys.release(key);keys.clear();
+        settings.observe_capture(&keys,&mouse,None,true);
+        settings.observe_capture(&keys,&mouse,None,true);
+        assert!(!settings.blocked());
+    }
+    fn rebind_pad(settings:&mut ControlSettings,action:A,button:GamepadButton){
+        let keys=ButtonInput::default();
+        let mouse=ButtonInput::default();
+        let mut pad=Gamepad::default();
+        settings.apply(ControlCommand::BeginCapture{action,device:BindingDevice::Gamepad}).unwrap();
+        assert_eq!(settings.observe_capture(&keys,&mouse,Some(&pad),true),CaptureOutcome::Waiting);
+        pad.digital_mut().press(button);
+        assert_eq!(settings.observe_capture(&keys,&mouse,Some(&pad),true),CaptureOutcome::Applied);
+        assert!(settings.pad_just_pressed(action,&pad));
+        pad.digital_mut().release(button);pad.digital_mut().clear();
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        assert!(!settings.blocked());
+    }
+    #[test]
+    fn current_device_and_exact_rebind_replace_legacy_hints(){
+        let mut settings=ControlSettings::default();
+        assert!(MappedHints::current(true,Some(&settings),false,Language::De).is_none());
+        assert!(MappedHints::current(false,None,true,Language::En).is_none());
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.move_axes(),"W/S/A/D");
+        assert_eq!(h.label(A::FleetBoard),"F");
+        rebind(&mut settings,A::FleetBoard,KeyCode::F12);
+        rebind(&mut settings,A::FleetForward,KeyCode::KeyI);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"F12");
+        assert_eq!(h.move_axes(),"I/S/A/D");
+        let h=MappedHints::current(false,Some(&settings),true,Language::En).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"X/Square");
+        assert_eq!(h.move_axes(),"Left stick");
+        settings.apply(ControlCommand::SetInputMethod(InputMethod::KeyboardMouse)).unwrap();
+        let h=MappedHints::current(false,Some(&settings),true,Language::En).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"F12");
+        settings.apply(ControlCommand::SetInputMethod(InputMethod::Gamepad)).unwrap();
+        settings.apply(ControlCommand::SetSwapSticks(true)).unwrap();
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"X/Square");
+        assert_eq!(h.move_axes(),"Right stick");
+        assert_eq!(h.look(),"Left stick");
+        rebind_pad(&mut settings,A::FleetBoard,GamepadButton::DPadLeft);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"Steuerkreuz links");
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.label(A::FleetBoard),"D-pad left");
+    }
+    fn menu_alternatives(settings:&ControlSettings,target:A,actions:&[A])->ControlSettings{
+        let mut table:toml::Value=toml::from_str(&settings.to_toml().unwrap()).unwrap();
+        let rows=table.get_mut("bindings").unwrap().as_array_mut().unwrap();
+        let keys=actions.iter().map(|action|rows[*action as usize]["keys"].as_array().unwrap().first().unwrap().clone()).collect();
+        rows[target as usize]["keys"]=toml::Value::Array(keys);
+        ControlSettings::from_toml(&toml::to_string(&table).unwrap()).unwrap()
+    }
+    #[test]
+    fn menu_hints_keep_usable_aliases_and_first_priority_back(){
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let profiles=FleetProfiles::load_for_global(&root,262_144).unwrap();
+        let f=Fleet::new_unified(profiles,DVec3::Y,DVec3::X,false).unwrap();
+        let defaults=ControlSettings::default();
+        for sources in [[A::FleetGarage,A::MenuActivate],[A::MenuActivate,A::FleetGarage]]{
+            let settings=menu_alternatives(&defaults,A::MenuActivate,&sources);
+            let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+            assert_eq!(h.menu_label(A::MenuActivate,&f),"Enter");
+            // Both actual alternatives are usable semantic events, but the
+            // G edge also hits the earlier garage toggle in control_authority.
+            let mut keys=ButtonInput::default();let mouse=ButtonInput::default();
+            keys.press(KeyCode::Enter);
+            assert!(settings.just_pressed(A::MenuActivate,&keys,&mouse));
+            assert!(!settings.just_pressed(A::FleetGarage,&keys,&mouse));
+            keys.release(KeyCode::Enter);keys.clear();keys.press(KeyCode::KeyG);
+            assert!(settings.just_pressed(A::MenuActivate,&keys,&mouse));
+            assert!(settings.just_pressed(A::FleetGarage,&keys,&mouse));
+        }
+        let settings=menu_alternatives(&defaults,A::MenuActivate,&[A::FleetRecenter,A::MenuActivate]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"C/Enter");
+        let settings=menu_alternatives(&defaults,A::MenuActivate,&[A::FleetSlot1,A::FleetGarage]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Tastenkonflikt");
+        let settings=menu_alternatives(&defaults,A::MenuBack,&[A::FleetGarage,A::FleetSlot1]);
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuBack,&f),"G/1");
+        // MenuBack always consumes and returns before either shared edge.
+        let mut settings=defaults;
+        rebind_pad(&mut settings,A::MenuActivate,GamepadButton::Start);
+        let h=MappedHints::current(false,Some(&settings),true,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Binding conflict");
+        assert_eq!(h.menu_label(A::OpenJournal,&f),"Unbound");
+    }
+    #[test]
+    fn mapped_menu_collision_and_flight_context_are_not_guessed(){
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let legacy=Fleet::new(FleetProfiles::load(&root).unwrap(),DVec3::Y,DVec3::X,false);
+        let profiles=FleetProfiles::load_for_global(&root,262_144).unwrap();
+        let f=Fleet::new_unified(profiles,DVec3::Y,DVec3::X,false).unwrap();
+        let mut settings=ControlSettings::default();
+        rebind(&mut settings,A::MenuActivate,KeyCode::KeyG);
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Binding conflict");
+        assert_eq!(h.menu_label(A::MenuBack,&f),"Esc");
+        rebind(&mut settings,A::MenuActivate,KeyCode::Digit1);
+        let h=MappedHints::current(false,Some(&settings),false,Language::En).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"Binding conflict");
+        rebind(&mut settings,A::MenuActivate,KeyCode::F11);
+        rebind(&mut settings,A::FlightClimb,KeyCode::F12);
+        let h=MappedHints::current(false,Some(&settings),false,Language::De).unwrap();
+        assert_eq!(h.menu_label(A::MenuActivate,&f),"F11");
+        // Flight context is only selected by a real unified road-suspension
+        // or arcade-aircraft profile; ordinary vertical travel stays Fleet.
+        assert_eq!(h.pitch(&legacy,UFO),"Leertaste/Strg L");
+        assert!(f.profiles.road_suspension(0).is_some());
+        assert_eq!(h.pitch(&f,0),"F12/Strg L");
+        assert!(f.arcade_aircraft(PLANE));
+        assert_eq!(h.pitch(&f,PLANE),"F12/Strg L");
+        assert_eq!(h.pitch(&f,UFO),"Leertaste/Strg L");
     }
 }

@@ -183,28 +183,193 @@ fn home(bridge:&GlobalSessionBridge,layout:Option<&ForestLayout>)->Option<HomeRe
         ||h.clearing_radius_m.to_bits()!=world.layout.patch_half_extent_m.to_bits(){return None;}
     Some(HomeRead{village:h.id,ground:h.ground_position,confirmed_progress:bridge.story().and_then(|story|story.village(h.id.0))})
 }
+const MAX_NEAR_PER_KIND: usize = 8;
+type NearConnector = (f64, BuildingId);
+
+/// Fixed-size ordered top-k using exactly the previous sort key. Every real
+/// row participates; the ninth and later need not be materialized or sorted.
+struct NearestConnectors {
+    rows: [NearConnector; MAX_NEAR_PER_KIND],
+    len: usize,
+}
+impl NearestConnectors {
+    fn new() -> Self {
+        Self {
+            rows: [(0., BuildingId(0)); MAX_NEAR_PER_KIND],
+            len: 0,
+        }
+    }
+
+    fn as_slice(&self) -> &[NearConnector] {
+        &self.rows[..self.len]
+    }
+
+    fn insert(&mut self, candidate: NearConnector) {
+        let at = self.as_slice().partition_point(|row| {
+            row.0.total_cmp(&candidate.0).then(row.1.cmp(&candidate.1)).is_lt()
+        });
+        if at == MAX_NEAR_PER_KIND {
+            return;
+        }
+        let end = self.len.min(MAX_NEAR_PER_KIND - 1);
+        // Keep only the best eight, evicting the old last entry when full.
+        self.rows.copy_within(at..end, at + 1);
+        self.rows[at] = candidate;
+        self.len = (self.len + 1).min(MAX_NEAR_PER_KIND);
+    }
+}
+
 /// Limit menu targets to the nearest actual paid connectors. The fieldbook
 /// is a paged view, not an all-pairs topology solver. Current geometric
 /// eligibility, two routes, price and payment are checked by the real owner.
 fn generator_targets(rows:&BTreeMap<BuildingId,Building>,actor:DVec3)->Vec<BuildKind>{
-    const MAX_NEAR_PER_KIND:usize=8;
     if !actor.is_finite(){return Vec::new();}
-    let mut gas=Vec::new();let mut storage=Vec::new();
+    let mut gas=NearestConnectors::new();let mut storage=NearestConnectors::new();
     for (&id,b) in rows{
         let d=actor.distance_squared(b.ground);if !d.is_finite(){continue;}
-        match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>gas.push((d,id)),
-            BuildKind::Speicher=>storage.push((d,id)),_=>{}}
+        match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>gas.insert((d,id)),
+            BuildKind::Speicher=>storage.insert((d,id)),_=>{}}
     }
-    let by_distance=|a:&(f64,BuildingId),b:&(f64,BuildingId)|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-    gas.sort_by(by_distance);storage.sort_by(by_distance);
     let mut targets=Vec::new();
-    for &(_,from) in gas.iter().take(MAX_NEAR_PER_KIND){for &(_,speicher) in storage.iter().take(MAX_NEAR_PER_KIND){
+    for &(_,from) in gas.as_slice(){for &(_,speicher) in storage.as_slice(){
         // Both actual route legs must fit the native local 16m scale; a
         // generous chord cutoff removes only clearly unrelated pairs.
         if rows[&from].ground.distance_squared(rows[&speicher].ground)<=34.*34.{targets.push(BuildKind::GasGenerator{from,speicher});}
     }}
     targets
 }
+
+#[cfg(test)]
+mod generator_target_tests {
+    use super::*;
+
+    // Original full sort and cutoff, using the concrete Building/BuildingId
+    // and BuildKind types. Fixtures are synthetic, not a live paid ledger.
+    fn full_sort_reference(rows: &BTreeMap<BuildingId, Building>, actor: DVec3) -> Vec<BuildKind> {
+        if !actor.is_finite() {
+            return Vec::new();
+        }
+        let mut gas = Vec::new();
+        let mut storage = Vec::new();
+        for (&id, b) in rows {
+            let d = actor.distance_squared(b.ground);
+            if !d.is_finite() {
+                continue;
+            }
+            match b.kind {
+                BuildKind::Gasanschluss { .. } | BuildKind::Pipeline { .. } => gas.push((d, id)),
+                BuildKind::Speicher => storage.push((d, id)),
+                _ => {}
+            }
+        }
+        let by_distance = |a: &(f64, BuildingId), b: &(f64, BuildingId)| {
+            a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
+        };
+        gas.sort_by(by_distance);
+        storage.sort_by(by_distance);
+        let mut targets = Vec::new();
+        for &(_, from) in gas.iter().take(8) {
+            for &(_, speicher) in storage.iter().take(8) {
+                if rows[&from].ground.distance_squared(rows[&speicher].ground) <= 34. * 34. {
+                    targets.push(BuildKind::GasGenerator { from, speicher });
+                }
+            }
+        }
+        targets
+    }
+
+    fn add(
+        rows: &mut BTreeMap<BuildingId, Building>,
+        id: u32,
+        kind: BuildKind,
+        ground: DVec3,
+    ) {
+        let id = BuildingId(id);
+        assert!(rows.insert(id, Building { id, kind, ground }).is_none());
+    }
+
+    #[test]
+    fn generator_top_k_keeps_exact_tie_ids_and_pair_order() {
+        let mut rows = BTreeMap::new();
+        for i in (0u32..18).rev() {
+            let kind = if i % 2 == 0 {
+                BuildKind::Gasanschluss { field: GasFieldId(i) }
+            } else {
+                BuildKind::Pipeline { from: BuildingId(100 + (i - 1) * 3) }
+            };
+            add(&mut rows, 100 + 3 * i, kind, DVec3::new(0., 2., 0.));
+            add(&mut rows, 500 + 7 * i, BuildKind::Speicher, DVec3::new(0., 3., 0.));
+        }
+        let expected = (0u32..8).flat_map(|i| (0u32..8).map(move |j| {
+            BuildKind::GasGenerator {
+                from: BuildingId(100 + 3 * i),
+                speicher: BuildingId(500 + 7 * j),
+            }
+        })).collect::<Vec<_>>();
+        let got = generator_targets(&rows, DVec3::ZERO);
+        assert_eq!(got, expected);
+        assert_eq!(got, full_sort_reference(&rows, DVec3::ZERO));
+    }
+
+    #[test]
+    fn generator_top_k_matches_reference_with_mixed_distances_and_nonfinite_rows() {
+        let mut rows = BTreeMap::new();
+        for i in 0u32..120 {
+            let pos = DVec3::new(
+                f64::from((i * 13 + 19) % 71) - 35.,
+                f64::from((i * 5 + 2) % 7),
+                f64::from((i * 37 + 3) % 43) - 21.,
+            );
+            let kind = match i % 4 {
+                0 => BuildKind::Gasanschluss { field: GasFieldId(i) },
+                1 => BuildKind::Pipeline { from: BuildingId(1000 + 2 * (i - 1)) },
+                2 => BuildKind::Speicher,
+                _ => BuildKind::Solarzelle { speicher: BuildingId(1000 + 2 * (i - 1)) },
+            };
+            add(&mut rows, 1000 + 2 * i, kind, pos);
+        }
+        add(&mut rows, 1, BuildKind::Gasanschluss { field: GasFieldId(0) }, DVec3::splat(f64::NAN));
+        add(&mut rows, 2, BuildKind::Speicher, DVec3::splat(f64::INFINITY));
+        // Even finite coordinates whose squared distance overflows are rejected.
+        add(&mut rows, 3, BuildKind::Speicher, DVec3::splat(f64::MAX));
+        add(&mut rows, 4, BuildKind::GasGenerator { from: BuildingId(1000), speicher: BuildingId(1004) }, DVec3::ZERO);
+        for actor in [
+            DVec3::ZERO, DVec3::new(-8., 1., 7.), DVec3::new(32., 0., -19.),
+            DVec3::splat(f64::NAN), DVec3::splat(f64::INFINITY), DVec3::splat(f64::MAX),
+        ] {
+            let expected = full_sort_reference(&rows, actor);
+            let got = generator_targets(&rows, actor);
+            assert_eq!(got, expected);
+            assert!(got.len() <= 64);
+        }
+    }
+
+    #[test]
+    fn generator_top_k_preserves_inclusive_cutoff_and_does_not_backfill() {
+        let mut rows = BTreeMap::new();
+        add(&mut rows, 1, BuildKind::Gasanschluss { field: GasFieldId(1) }, DVec3::ZERO);
+        add(&mut rows, 2, BuildKind::Speicher, DVec3::new(34., 0., 0.));
+        add(&mut rows, 3, BuildKind::Speicher, DVec3::new(34.0000001, 0., 0.));
+        let got = generator_targets(&rows, DVec3::ZERO);
+        assert_eq!(got, full_sort_reference(&rows, DVec3::ZERO));
+        assert_eq!(got, vec![BuildKind::GasGenerator {
+            from: BuildingId(1), speicher: BuildingId(2),
+        }]);
+
+        rows.clear();
+        add(&mut rows, 1, BuildKind::Gasanschluss { field: GasFieldId(1) }, DVec3::new(32., 0., 0.));
+        for i in 0u32..8 {
+            add(&mut rows, 10 + i, BuildKind::Speicher, DVec3::new(-3. - f64::from(i), 0., 0.));
+        }
+        // Ninth by actor distance, but close enough to the gas connector.
+        // Old behavior applies the cutoff AFTER top-k, so no backfill.
+        add(&mut rows, 99, BuildKind::Speicher, DVec3::new(15., 0., 0.));
+        let got = generator_targets(&rows, DVec3::ZERO);
+        assert_eq!(got, full_sort_reference(&rows, DVec3::ZERO));
+        assert!(got.is_empty());
+    }
+}
+
 /// Only the actual frozen Solo generator or explicitly selected V19 Host.
 /// The common V17 station/Fleet/track binding is insufficient: it has no
 /// generator terms and must keep its historical quote/read/flow semantics.

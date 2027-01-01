@@ -97,9 +97,14 @@ fn wet_rim(distance_in_cell:f32, wet:f32, neighbour:f32)->f32 {
 }
 fn melt_wet_optics(p:vec3<f32>,span:f32,detail:bool)->MeltWetOptics {
     let wet_header = wet_bytes(0u,0u);
-    if wet_header.y==0u || wet_header.y>64u || wet_header.z==0u || wet_header.z>16u || wet_header.x>18u || span>=0.25 { return MeltWetOptics(0.0,0.0); }
+    // The Rust atlas permits 16 * (u16::MAX + 1) cells per face: 2^20.
+    // Each tile coordinate still fits the two stored bytes (0..65535).
+    if wet_header.y==0u || wet_header.y>64u || wet_header.z==0u || wet_header.z>16u || wet_header.x>20u || wet_header.w!=0u || span>=0.25 { return MeltWetOptics(0.0,0.0); }
     let face = wet_face(p);
     let resolution = 1u << wet_header.x;
+    // Match the actual CPU tile edge; otherwise even a valid exponent
+    // could address tiles beyond the two-byte coordinate range.
+    if wet_header.z != min(16u,resolution) { return MeltWetOptics(0.0,0.0); }
     let grid = wet_grid(wet_uv(face,p),resolution);
     let cell = wet_grid_cell(grid,resolution);
     let wet = wet_cell(face,cell,wet_header.z,wet_header.y);

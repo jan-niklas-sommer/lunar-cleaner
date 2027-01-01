@@ -578,7 +578,9 @@ fn pipe_plan_with_parts(world:&World,home:DVec3,frame:LocalFrame,from:BuildingId
     if frost.is_some_and(|f|!frost_matches_terrain(&view.terrain,f)){return None;}
     let mut checks=Vec::with_capacity(pieces.len());
     for part in &pieces{
-        let center=frame.local_to_body(part.bounds.center().as_dvec3());let dir=center.try_normalize()?;let earth=view.terrain.sample(dir)?.ground_position();let local=model_frame(earth)?;
+        // This center supplies only the exact radial earth position. The
+        // full footprint/water/grade checks below still need real samples.
+        let center=frame.local_to_body(part.bounds.center().as_dvec3());let dir=center.try_normalize()?;let earth=view.terrain.ground_position(dir)?;let local=model_frame(earth)?;
         let bounds=conservative(mapped_bounds(frame,part.bounds,local));let radius=footprint_radius(bounds)+0.05;
         if industry_arc(home,dir,&view.terrain)>INDUSTRY_YARD_M||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
             ||!native_gas::NativeGasSites::clear_of_reserved_except(world,earth,radius,gas){return None;}
@@ -693,7 +695,7 @@ fn plan_generator_links_with_read(world:&World,actual:&generator_geometry::Gener
     // segment footprint even on detached restore, not only its samples.
     for b in &power_boxes{
         let center=frame.local_to_body(b.center().as_dvec3());let dir=center.try_normalize()?;
-        let ground=view.terrain.sample(dir)?.ground_position();let local=model_frame(ground)?;
+        let ground=view.terrain.ground_position(dir)?;let local=model_frame(ground)?;
         if !all_frost_clear(frost,local,mapped_bounds(frame,*b,local)){return None;}
     }
     // Check true existing candidate roots in detached topology as well.
@@ -727,7 +729,7 @@ fn generator_route_rects(world:&World,frost:&FrostSurface,plan:&GeneratorSitePla
     let mut rects=vec![frost_rect(frost,frame,plan.bounds)?];
     for part in &plan.pipe{
         let center=frame.local_to_body(part.bounds.center().as_dvec3());
-        let local=model_frame(view.terrain.sample(center.try_normalize()?)?.ground_position())?;
+        let local=model_frame(view.terrain.ground_position(center.try_normalize()?)?)?;
         rects.push(frost_rect(frost,local,conservative(mapped_bounds(frame,part.bounds,local)))?);
     }
     for &point in plan.cable.iter().skip(1).take(plan.cable.len().saturating_sub(2)){
@@ -735,7 +737,7 @@ fn generator_route_rects(world:&World,frost:&FrostSurface,plan:&GeneratorSitePla
     }
     for bounds in cable_boxes(frame,&plan.cable){
         let center=frame.local_to_body(bounds.center().as_dvec3());
-        let local=model_frame(view.terrain.sample(center.try_normalize()?)?.ground_position())?;
+        let local=model_frame(view.terrain.ground_position(center.try_normalize()?)?)?;
         rects.push(frost_rect(frost,local,mapped_bounds(frame,bounds,local))?);
     }
     // Never truncate the checked set; equivalent rectangles may be shared.
@@ -1965,6 +1967,68 @@ impl IndustryPresentation{
 #[cfg(test)]
 mod prepared_route_tests{
     use super::*;
+    /// This is the old full-sample ground read used by the original pipe
+    /// and power-box proof loops. Compare exact double bits and their actual
+    /// downstream frame/frost-read-set, including cube face rejection.
+    #[test]
+    fn radial_industry_ground_keeps_exact_geometry_and_frost_rectangles() {
+        use crate::terrain::{biome::BIOME_RECIPE_VERSION, ForestTerrainSettings, SelectedPlanetRecipe};
+        let bounds = Bounds { min: Vec3::splat(-0.15), max: Vec3::splat(0.15) };
+        for (size_id, radius, resolution, side, villages, links, subdivisions) in [
+            (0, 1000., 131_072, 28, 6, 2, 8),
+            (1, 2000., 262_144, 56, 24, 5, 8),
+            (2, 6250., 1_048_576, 128, 120, 16, 11),
+        ] {
+            // The compact store is initially empty, even on the large raster.
+            let frost = FrostSurface::new_compact(radius, resolution).unwrap();
+            for (seed, version) in [(42, 0), (95, 1), (237, 2)] {
+                let settings = ForestTerrainSettings::default();
+                let terrain = if version == 0 {
+                    ForestTerrain::with_settings(seed, radius, settings)
+                } else {
+                    ForestTerrain::with_selected_recipe(seed, radius, settings, SelectedPlanetRecipe {
+                        size_id, version, face_resolution: resolution, graph_face_side: side,
+                        village_count: villages, additional_links: links,
+                        vegetation_subdivisions: subdivisions, biome_version: BIOME_RECIPE_VERSION,
+                    })
+                }.unwrap();
+                for dir in (0..32).map(|i| {
+                    let y = 1. - 2. * (f64::from(i) + 0.5) / 32.;
+                    let angle = f64::from(i) * 2.399_963_229_728_653;
+                    let r = (1. - y * y).sqrt();
+                    DVec3::new(r * angle.cos(), y, r * angle.sin())
+                }).chain([
+                    DVec3::X, DVec3::Y, -DVec3::Y, DVec3::Z, -DVec3::Z,
+                    DVec3::new(1., 1., 0.), DVec3::new(-1., 1., 1.),
+                    DVec3::new(1., 1_f64.next_down(), 1_f64.next_up()),
+                    DVec3::new(3., -4., 5.), DVec3::ZERO,
+                    DVec3::new(f64::NAN, 1., 2.), DVec3::new(1., f64::INFINITY, 2.),
+                    DVec3::new(f64::MAX, f64::MAX, -f64::MAX/2.),
+                    DVec3::new(f64::MIN_POSITIVE, 2.*f64::MIN_POSITIVE, f64::MIN_POSITIVE),
+                ]) {
+                    let old_sample = terrain.sample(dir);
+                    let old_ground = old_sample.map(|s| s.ground_position());
+                    let actual_ground = terrain.ground_position(dir);
+                    assert_eq!(
+                        actual_ground.map(|p| p.to_array().map(f64::to_bits)),
+                        old_ground.map(|p| p.to_array().map(f64::to_bits)),
+                        "seed={seed} size={size_id} version={version} dir={dir:?}",
+                    );
+                    // Same exact fail-closed classification used by both
+                    // independent remote-avatar admission reads below.
+                    assert_eq!(terrain.water_kind(dir), old_sample.map(|s| s.water));
+                    let expected_frame = old_ground.and_then(model_frame);
+                    let actual_frame = actual_ground.and_then(model_frame);
+                    assert_eq!(actual_frame, expected_frame);
+                    assert_eq!(
+                        actual_frame.and_then(|f| frost_rect(&frost, f, bounds)),
+                        expected_frame.and_then(|f| frost_rect(&frost, f, bounds)),
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn retained_frost_rectangle_rechecks_exact_live_clear_tiles(){
         let mut frost=FrostSurface::new(12.,64).unwrap();
