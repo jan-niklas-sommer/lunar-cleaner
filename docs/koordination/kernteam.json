@@ -2980,15 +2980,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "e30e130c safe exact same epoch/live row cache retention across stale pair; native proof pending",
-      "updated": "2027-01-01T10:53:12+00:00"
+      "note": "8f27bdf2 Plasma second source real DEFERRED additional VMax on 18186 then 18242 Neighbor3 BLOCKED. Audit exact active connected group capability; no premature source edits, proof required.",
+      "updated": "2027-01-01T11:04:52+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3269,5 +3269,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:53:17+00:00"
+  "reported_at": "2027-01-01T11:04:53+00:00"
 }
