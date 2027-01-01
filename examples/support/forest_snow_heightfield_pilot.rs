@@ -305,6 +305,8 @@ struct RenderWitness {
 struct GpuProbe {
     request: Option<RenderWitness>,
     ack: Arc<AtomicU64>,
+    // Separate actual active-draw acknowledgement for QA, never a gameplay gate.
+    active_ack: Arc<AtomicU64>,
 }
 struct Candidate {
     key: Key,
@@ -397,6 +399,155 @@ fn load_maps(server: Res<AssetServer>, mut state: ResMut<PilotState>) {
         load(MAPS[1], false),
         load(MAPS[2], false),
     ]);
+}
+/// Explicit native QA readback only. No pending/provisional or merely
+/// prepared staging candidate can pass this actual active-render witness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PilotQaSnapshot {
+    pub chunk: ChunkId,
+    pub source: u64,
+    pub token: u64,
+    pub frontier: u64,
+    pub mesh: AssetId<Mesh>,
+    pub mask: AssetId<Image>,
+    pub staged_material: UntypedAssetId,
+    pub active_material: UntypedAssetId,
+    pub wall_records: usize,
+    pub wall_revision: u64,
+    pub fallback_suppressed: bool,
+    pub gpu_ack: u64,
+}
+pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
+    let state = world.get_resource::<PilotState>()?;
+    let c = state.candidate.as_ref()?;
+    let probe = world.get_resource::<GpuProbe>()?;
+    let r = probe.request.as_ref()?;
+    let wall_records = c.wall_cpu.as_ref()?.count();
+    let ack = probe.active_ack.load(Ordering::Acquire);
+    let wall_matches = match (&r.wall, &c.wall) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.entity == b.entity
+                && a.mesh == b.mesh.id()
+                && a.buffer == b.buffer.id()
+                && a.staged == b.staged.id().untyped()
+                && a.active == b.active.id().untyped()
+                && a.count == b.count
+        }
+        _ => false,
+    };
+    if !wall_matches
+        || !c.suppresses_fallback
+        || c.upload_target.is_some()
+        || state.patch_worker.is_some()
+        || current_key(world) != Some(c.key)
+        || !candidate_valid(world, c)
+        || !candidate_geometry_valid(world, c)
+        || !r.enabled
+        || r.token != c.token
+        || r.revision != c.key.source
+        || r.wall_revision != c.key.source
+        || r.wall_count != wall_records
+        || r.wall_count != c.wall.as_ref().map_or(0, |w| w.count)
+        || r.candidate != c.entity
+        || r.camera != c.camera
+        || r.mesh != c.mesh.id()
+        || r.images[0] != c.mask.id()
+        || r.staged != c.staged.id().untyped()
+        || r.active != c.active.id().untyped()
+        || probe.ack.load(Ordering::Acquire) != c.token
+        || ack != c.token
+    {
+        return None;
+    }
+    Some(PilotQaSnapshot {
+        chunk: c.key.id,
+        source: c.key.source,
+        token: c.token,
+        frontier: c.key.frontier,
+        mesh: c.mesh.id(),
+        mask: c.mask.id(),
+        staged_material: c.staged.id().untyped(),
+        active_material: c.active.id().untyped(),
+        wall_records,
+        wall_revision: r.wall_revision,
+        fallback_suppressed: true,
+        gpu_ack: ack,
+    })
+}
+/// Cheap preliminary route filter for actual nearby resident chunks. A dry
+/// center/corner and current no-water render row are not the full dry proof;
+/// the detached actual pilot candidate must still pass rendered_dry_chunk.
+pub(super) fn qa_route_candidate(world: &World, id: ChunkId) -> bool {
+    (|| -> Option<()> {
+        world.get_resource::<PilotState>()?;
+        let play = world.get_resource::<NativeSessionPlay>()?;
+        let stream = world.get_resource::<GlobalStreamRender>()?;
+        let view = world.get_resource::<WorldView>()?;
+        let snow = world.get_resource::<GlobeSnow>()?;
+        let grid = stream.state().grid();
+        let (_, u, v) = grid.cell_coords(id)?;
+        if u == 0
+            || v == 0
+            || u + 1 >= grid.side()
+            || v + 1 >= grid.side()
+            || play.pending.contains(&id)
+            || snow.async_snow.has_open_edge(id)
+        {
+            return None;
+        }
+        let request = stream.active_request(id)?;
+        let (parent, water) = stream.active_entities(id)?;
+        let row = snow.resident.get(&id)?;
+        let marker = world.get::<GlobalStreamChunkPart>(parent)?;
+        if water.is_some()
+            || request.spec.lod != streaming::ChunkLod::Near
+            || row.parent != parent
+            || row.request != request
+            || row.part.is_none()
+            || marker.staged
+            || marker.layer != StreamSurfaceLayer::Earth
+            || marker.request != request
+            || world.get::<Visibility>(parent) != Some(&Visibility::Visible)
+        {
+            return None;
+        }
+        for edge in streaming::ChunkEdge::ALL {
+            let peer = grid.neighbor(id, edge)?;
+            let other = stream.active_request(peer)?;
+            if !request.compatible_edge(other, grid, edge)
+                || play.pending.contains(&peer)
+                || snow.async_snow.has_open_edge(peer)
+                || snow.resident.get(&peer).is_none_or(|r| {
+                    r.request != other
+                        || stream.active_entities(peer).is_none_or(|p| p.0 != r.parent)
+                })
+            {
+                return None;
+            }
+        }
+        let bounds = grid.bounds(id)?;
+        if view
+            .layout
+            .road_near(
+                bounds.center,
+                bounds.cap_radius_rad * view.terrain.radius_m() + 1.,
+            )
+            .is_some()
+        {
+            return None;
+        }
+        for d in std::iter::once(bounds.center).chain(bounds.corners) {
+            if view.terrain.water_kind(d) != Some(terrain::WaterKind::Dry)
+                || view.terrain.ground_radius_m(d)?.to_bits()
+                    != view.terrain.frost_support_radius_m(d)?.to_bits()
+            {
+                return None;
+            }
+        }
+        Some(())
+    })()
+    .is_some()
 }
 fn current_key(world: &World) -> Option<Key> {
     let play = world.get_resource::<NativeSessionPlay>()?;
@@ -518,6 +669,7 @@ fn clear_probe(world: &mut World) {
     let mut probe = world.resource_mut::<GpuProbe>();
     probe.request = None;
     probe.ack.store(0, Ordering::Release);
+    probe.active_ack.store(0, Ordering::Release);
 }
 fn retire(world: &mut World, mut candidate: Candidate) {
     if let Some(w) = candidate.wall.take() {
@@ -995,6 +1147,7 @@ fn stage(
     };
     let mut probe = world.resource_mut::<GpuProbe>();
     probe.ack.store(0, Ordering::Release);
+    probe.active_ack.store(0, Ordering::Release);
     probe.request = Some(witness);
     info!(
         "SNOW_HEIGHTFIELD_PILOT staged chunk={:?} source={} token={} texture={}x{} mesh={:?} mask={:?} staged_material={:?} active_material={:?} wall_records={} wall_capacity={}",
@@ -1058,7 +1211,9 @@ fn restore_fallback(world: &mut World, c: &mut Candidate) {
             w.bind(world, false);
         }
         c.suppresses_fallback = false;
-        if let Some(req) = world.resource_mut::<GpuProbe>().request.as_mut() {
+        let mut probe = world.resource_mut::<GpuProbe>();
+        probe.active_ack.store(0, Ordering::Release);
+        if let Some(req) = probe.request.as_mut() {
             req.enabled = false;
         }
     }
@@ -1151,7 +1306,7 @@ fn synchronize(world: &mut World) {
                             if let Some(old)=c.wall.take(){old.retire(world);}c.wall=wall;c.wall_cpu=Some(wall_cpu);
                             c.page=Some(page);c.upload_target=Some(target);c.wait_frames=0;
                             let token=batch.token;
-                            let mut probe=world.resource_mut::<GpuProbe>();probe.ack.store(0,Ordering::Release);
+                            let mut probe=world.resource_mut::<GpuProbe>();probe.ack.store(0,Ordering::Release);probe.active_ack.store(0,Ordering::Release);
                             if let Some(req)=probe.request.as_mut(){req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.enabled=false;req.wall=c.wall.as_ref().map(WallCandidate::witness);req.wall_revision=target.source;req.wall_count=wall_count;}
                             info!("SNOW_HEIGHTFIELD_PILOT patch queued chunk={:?} base={} target={} token={} wall_records={} wall_capacity={}",target.id,c.key.source,target.source,token,wall_count,c.wall.as_ref().map_or(0,|w|w.capacity));
                         }
@@ -1574,6 +1729,29 @@ fn observe_gpu(
         } else {
             r.enabled && probe.ack.load(Ordering::Acquire) == r.token
         });
+    // Actual active QA ack requires the real render-world material binding
+    // and visible pipeline after Render, not the preparatory all-discard ack.
+    let wall_visibly_active = r.wall.as_ref().is_none_or(|wall| {
+        let e = MainEntity::from(wall.entity);
+        instances
+            .instances
+            .get(&e)
+            .is_some_and(|m| m.asset_id == wall.active)
+            && views.iter().any(|(view, visible)| {
+                view.retained_view_entity == key
+                    && visible.classes.values().any(|c| {
+                        c.entities_cpu_culling.iter().any(|(_, main)| *main == e)
+                            || c.entities_gpu_culling.contains_key(&e)
+                    })
+            })
+    });
+    if ready && r.enabled && visible && wall_visibly_active {
+        probe.active_ack.store(r.token, Ordering::Release);
+    } else if !ready || !r.enabled {
+        let _ = probe
+            .active_ack
+            .compare_exchange(r.token, 0, Ordering::AcqRel, Ordering::Relaxed);
+    }
     if ready {
         probe.ack.store(r.token, Ordering::Release);
     } else {
