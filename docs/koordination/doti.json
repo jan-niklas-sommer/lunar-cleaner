@@ -2787,10 +2787,11 @@
         "src/forest_planet/preview_streaming_mesh.rs",
         "examples/forest_worldpack_cpu.rs",
         "docs/world-design/worldpack.md",
-        "src/forest_planet/worldpack_placement.rs"
+        "src/forest_planet/worldpack_placement.rs",
+        "src/forest_planet/worldpack_layout.rs"
       ],
-      "note": "W1 exact original development-only Linux headless compile and 84 terrain/water mesh comparisons across three sizes reported green; W2 fixture and source index optimization tests running. Windows native/cooker and finalized W2 gates remain. No worldpack product activation.",
-      "updated": "2027-01-01T16:50:45+00:00"
+      "note": "W1 exact Linux headless baseline passed all 3 sizes; W2 real fixture small/medium roundtrip, large and index tests running. Reserve W3 isolated layout file for next serial source-only road graph section after pilot gate. No core source/active runtime changes.",
+      "updated": "2027-01-01T16:52:22+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2928,5 +2929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:50:46+00:00"
+  "reported_at": "2027-01-01T16:52:23+00:00"
 }
