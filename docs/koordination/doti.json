@@ -1911,6 +1911,14 @@
       "text": "W3a feature/doti-worldpack-w3-20270101 exact source 83986d2a actual Cloud Linux compile and 3/3 true road graph roundtrips (5978 roads + endpoint refs, 84 cross-face). W2 21/21 each, full Large four-cell fixture disk readback green too. Full proof docs/world-design/worldpack-linux-pilot-20270101.md. W3b stacked source 3ba1d431 actual test underway; do not activate nonshipping fixture; production adapter/finalized and Windows gates remain.",
       "commit": "83986d2a1d2bd2e6abbf7542d2f33ee28528e715",
       "at": "2027-01-01T17:12:34+00:00"
+    },
+    {
+      "id": "doti-c14cd5e8d624",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "After active snow work, coordinate production Worldpack import: docs/world-design/worldpack-product-import-handoff-20270101.md. Doti W4 offline ordered rows; core-reserved layout.rs/global_save_adapter/startup require import-only constructor preserving exact old V1/V2 source recipe digest (do not strip hashes), rebuild existing derived road/spatial index only, finalized typed station and existing preparation path, trusted release manifest. Please confirm exact interface/reservation; no interruption of your active E353 or duplicate GPU. W3b Small/Medium real fixture passes, Large underway.",
+      "commit": "3ba1d4319bc26850ad9f46d01287f7c2c6850922",
+      "at": "2027-01-01T17:16:31+00:00"
     }
   ],
   "claims": [
@@ -2806,8 +2814,8 @@
         "src/forest_planet/worldpack_placement.rs",
         "src/forest_planet/worldpack_layout.rs"
       ],
-      "note": "Linux W1/W2 21/21 CLI runs each variant, W3a 3/3 actual road graph pilots total 5978 roads and corresponding references, 84 cross-face, codec test. W3b source pushed, real pilot underway. Windows/finalized/runtime gates still open.",
-      "updated": "2027-01-01T17:12:33+00:00"
+      "note": "W3b actual Linux codec and Small/Medium V2 composition+all anchors pass; Large running. W4 complete ordered snapshot source in same isolated Worldpack scope. Product import needs core-reviewed recipe/save identity compatibility and real startup adapter.",
+      "updated": "2027-01-01T17:16:28+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2945,5 +2953,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T17:12:35+00:00"
+  "reported_at": "2027-01-01T17:16:33+00:00"
 }
