@@ -2488,14 +2488,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "f2dde7c3 source+exact boundary-row cache tests; no mesh limits changed, native/CPU gates pending.",
-      "updated": "2027-01-01T10:08:11+00:00"
+      "note": "Actual plasmawerfer source1 799.99m2, chunk18186 686 triangles, only four per retry, 120 retries still206 pending; inspect exact clear-interior fast path without contour seam/quality or budget relaxation.",
+      "updated": "2027-01-01T10:26:11+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3017,13 +3017,13 @@
     },
     {
       "task": "PERF-ICE-SHELL-TEMPLATE-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/ice_shell/mod.rs"
       ],
-      "note": "Source candidate: bounded verified immutable inactive coating template reuse; actual equality witness and no stale source/session. Separate from pinned d611af3c native run.",
-      "updated": "2027-01-01T10:22:09+00:00"
+      "note": "Exact bounded immutable coat cache source and regression fixtures ready; no native acceptance.",
+      "updated": "2027-01-01T10:26:08+00:00"
     }
   ],
   "acks": [
@@ -3245,5 +3245,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:22:29+00:00"
+  "reported_at": "2027-01-01T10:26:13+00:00"
 }
