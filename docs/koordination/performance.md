@@ -112,3 +112,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:16 UTC – Doti – H2 controller LAN focus / W2
 - Candidate 9d3fdde82f2cca35c50833366d7d04b1c23b614d. ProductIpv4 actual edit marker enters existing D-pad scope/port/back traversal and keeps validation + focus restrictions; real ECS regression authored, not run; parse/diff green.
 - Next W2 static vegetation pages on same Worldpack foundation, no second format/renderer, exact finalized layout identity (including exclusions), bounded sparse page loading; W1 actual pilot pending core.
+
+### 2027-01-01 14:30 UTC – Doti – W2 static vegetation pages
+- Candidate 1dfae4f565b2b0abab7ea96966912e574ac8277d: exact original layout admitted 73B vegetation rows, same indexed sectioned Worldpack V2 and bounded reader, explicit finalized certificate+Homebase reservation bytes, fixture separate, missing vs empty, exact shared provenance. Independent review & hardening, Rustfmt parse x3 and diff pass; actual tests/pilot not executed. No active runtime adapter or complete baked worlds.
+- Next B15 safe native Split cache/write optimization, only own split camera file, central player/camera authority remains unchanged.
