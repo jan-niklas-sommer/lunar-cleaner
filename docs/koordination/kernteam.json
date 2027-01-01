@@ -3064,8 +3064,8 @@
     },
     {
       "task": "PERF-LIGHTING-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "examples/support/forest_session_visuals.rs",
@@ -3073,13 +3073,13 @@
         "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "507855c7 integrated 3959 native sync walk all 1244 frames continuous optical surface and stable weather after one Off-Scene transition. No authority bypass.",
-      "updated": "2026-12-31T23:34:44+00:00"
+      "note": "User actual Lava beam missing object and intermittent held animation; exact forest_session_visuals.rs presentation-only fix; authority unchanged.",
+      "updated": "2027-01-01T13:27:35+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3088,8 +3088,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "71c685e8 actual essential HUD observation flag source ready; pending native proof and Doti interface handback.",
-      "updated": "2027-01-01T11:51:04+00:00"
+      "note": "Native actual drawable beam, endpoint and lever continuity proof; exact road_walk harness only.",
+      "updated": "2027-01-01T13:27:38+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3160,6 +3160,20 @@
       ],
       "note": "b52a868a exact post tile read and compensated ordered uniform region sum; parity test authored, native pending",
       "updated": "2027-01-01T12:00:50+00:00"
+    },
+    {
+      "task": "E353-TOOL-FX-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_heat_volume.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "src/forest_planet/tool_vfx/strokes.rs",
+        "src/forest_planet/tool_vfx/mount.rs"
+      ],
+      "note": "User actual object beam and mounted animation; current receiver visual proof only, no authority or gameplay changes.",
+      "updated": "2027-01-01T13:27:41+00:00"
     }
   ],
   "acks": [
@@ -3381,5 +3395,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:09:34+00:00"
+  "reported_at": "2027-01-01T13:27:43+00:00"
 }
