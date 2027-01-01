@@ -1060,7 +1060,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let b=p.burst.as_mut().unwrap();
             while b.route.get(b.at).is_some_and(|target|target.normalize().distance(dir)*body.length()<0.65){b.at+=1;}
             let access_clear=!b.route.is_empty()&&b.at>=b.route.len();
-            let access_target=b.route.get(b.at).copied();
+            let access_target=b.route.get(b.at).copied();let route_at=b.at;let route_len=b.route.len();
             let live=p.live_heightfield.as_mut().unwrap();
             let start=*live.start_body.get_or_insert(body);
             if let Some(last)=live.last_seek_body.replace(body){let step=body.distance(last);if !step.is_finite()||step>2.{return Err("nonordinary live route body step".into());}live.seek_moved+=step;}
@@ -1076,7 +1076,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             if live.last_seek_probe.is_none_or(|(at,_,_)|at.elapsed()>=Duration::from_secs(3)){
                 let progress=live.last_seek_probe.map_or(0.,|(_,old,_)|body.distance(old));
                 let approach=live.last_seek_probe.map_or(0.,|(_,_,previous)|previous-remaining);
-                println!("HEIGHTFIELD_LIVE_PROOF seek body={body:?} foot={foot:?} route_at={}/{} candidate={:?} remaining_m={remaining} step_last_3s_m={progress} approach_last_3s_m={approach} seek_walk_m={} at_center={at_center}",b.at,b.route.len(),live.candidate,live.seek_moved);
+                println!("HEIGHTFIELD_LIVE_PROOF seek body={body:?} foot={foot:?} route_at={}/{} candidate={:?} remaining_m={remaining} step_last_3s_m={progress} approach_last_3s_m={approach} seek_walk_m={} at_center={at_center}",route_at,route_len,live.candidate,live.seek_moved);
                 if !at_center&&live.candidate.is_some()&&remaining>3.&&live.last_seek_probe.is_some()&&progress<0.10&&approach<0.10 {
                     let blocked=live.candidate.take().unwrap();live.rejected.insert(blocked);live.target=None;live.last_seek_probe=None;
                     println!("HEIGHTFIELD_LIVE_PROOF candidate_blocked={blocked:?} real_collision_or_no_motion=true");
