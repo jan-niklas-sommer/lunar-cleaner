@@ -572,11 +572,12 @@ fn hud_actual_mask(world:&mut World,hud:&mut HudContinuity,window:Entity)->u8{
     mask
 }
 type TopSlotIdentity=(bevy::asset::AssetId<Image>,bevy::asset::UntypedAssetId,bevy::asset::UntypedAssetId);
+type WallSlotIdentity=(bevy::asset::AssetId<Mesh>,bevy::asset::AssetId<bevy::render::storage::ShaderBuffer>,bevy::asset::UntypedAssetId,bevy::asset::UntypedAssetId);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct LiveTopWitness{
     chunk:ChunkId,source:u64,frontier:u64,mesh:bevy::asset::AssetId<Mesh>,token:u64,gpu_ack:u64,
     fallback_suppressed:bool,wall_records:usize,wall_revision:u64,
-    slots:[Option<TopSlotIdentity>;2],slot_sources:[Option<u64>;2],active_slot:usize,
+    slots:[Option<TopSlotIdentity>;2],slot_sources:[Option<u64>;2],active_slot:usize,simple_edge:bool,wall_slots:[Option<WallSlotIdentity>;2],
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct LeaseCpuWitness{
@@ -597,8 +598,8 @@ fn live_cpu_suppressed(pre:LeaseCpuWitness,now:LeaseCpuWitness,top:LiveTopWitnes
         &&snow.resident.get(&now.chunk).is_some_and(|r|r.request==now.request&&r.parent==now.parent&&r.built_tick==pre.baseline_built_tick)
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum RouteBenchMode{Old,Pilot,Lease}
-impl RouteBenchMode{fn key(self)->&'static str{match self{Self::Old=>"old",Self::Pilot=>"pilot",Self::Lease=>"lease"}}}
+enum RouteBenchMode{Old,Pilot,Lease,SimpleEdge}
+impl RouteBenchMode{fn key(self)->&'static str{match self{Self::Old=>"old",Self::Pilot=>"pilot",Self::Lease=>"lease",Self::SimpleEdge=>"simple"}}fn leased(self)->bool{matches!(self,Self::Lease|Self::SimpleEdge)}}
 const BENCH_DRY_CHUNK:ChunkId=ChunkId(18298);
 const BENCH_SWEEP_TARGETS:usize=12;
 const BENCH_SWEEP_MIN_TARGETS:usize=7;
@@ -649,33 +650,44 @@ struct LiveHeightfieldProof {
     start_body:Option<DVec3>, candidate:Option<ChunkId>, target:Option<DVec3>,
     rejected:std::collections::BTreeSet<ChunkId>,last_seek_probe:Option<(Instant,DVec3,f64)>,seek_moved:f64,last_seek_body:Option<DVec3>,
     before:Option<(LiveTopWitness,u64)>,after:Option<LiveTopWitness>,pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
-    lease:bool,bench:Option<RouteBench>,lease_ack_slots:u8,cpu_before:Option<LeaseCpuWitness>,cpu_after:Option<LeaseCpuWitness>,
+    lease:bool,bench:Option<RouteBench>,lease_ack_slots:u8,wall_digest_before:Option<u64>,wall_digest_after:Option<(u64,u64)>,cpu_before:Option<LeaseCpuWitness>,cpu_after:Option<LeaseCpuWitness>,
 }
-impl LiveHeightfieldProof{fn old_bench(&self)->bool{self.bench.as_ref().is_some_and(|b|b.mode==RouteBenchMode::Old)}}
+impl LiveHeightfieldProof{
+    fn old_bench(&self)->bool{self.bench.as_ref().is_some_and(|b|b.mode==RouteBenchMode::Old)}
+    fn simple_bench(&self)->bool{self.bench.as_ref().is_some_and(|b|b.mode==RouteBenchMode::SimpleEdge)}
+}
 fn live_top_snapshot(world:&World,lease:bool)->Option<LiveTopWitness>{
     if lease{
         let q=forest_snow_heightfield_pilot::qa_lease_snapshot(world)?;
         let active=q.slots.get(q.active_slot)?;
         let slots=q.slots.map(|s|(s.mask,s.staged_material,s.active_material));
+        let wall_slots=q.slots.map(|s|Some((s.wall_mesh?,s.wall_buffer?,s.wall_staged_material?,s.wall_active_material?)));
+        if q.simple_edge{
+            let (Some(a),Some(b))=(wall_slots[0],wall_slots[1])else{return None;};
+            // Actual shared fixed wall mesh and independent preallocated slot
+            // buffers/materials, not an env flag or a count-only claim.
+            if a.0!=b.0||a.1==b.1||a.2==a.3||b.2==b.3||a.2==b.2||a.2==b.3||a.3==b.2||a.3==b.3{return None;}
+        }
         if slots[0].0==slots[1].0||slots[0].1==slots[1].1||slots[0].2==slots[1].2||slots[0].1==slots[0].2||slots[1].1==slots[1].2||slots[0].1==slots[1].2||slots[1].1==slots[0].2
             ||active.source!=q.source||q.slots.iter().any(|s|s.source>q.source)||active.wall_records>0&&active.wall_buffer.is_none(){return None;}
         Some(LiveTopWitness{chunk:q.chunk,source:q.source,frontier:q.frontier,mesh:q.mesh,token:q.token,gpu_ack:q.gpu_ack,fallback_suppressed:q.fallback_suppressed,
-            wall_records:active.wall_records,wall_revision:active.source,slots:slots.map(Some),slot_sources:q.slots.map(|s|Some(s.source)),active_slot:q.active_slot})
+            wall_records:active.wall_records,wall_revision:active.source,slots:slots.map(Some),slot_sources:q.slots.map(|s|Some(s.source)),active_slot:q.active_slot,simple_edge:q.simple_edge,wall_slots})
     }else{
         let q=forest_snow_heightfield_pilot::qa_snapshot(world)?;
         Some(LiveTopWitness{chunk:q.chunk,source:q.source,frontier:q.frontier,mesh:q.mesh,token:q.token,gpu_ack:q.gpu_ack,fallback_suppressed:q.fallback_suppressed,
-            wall_records:q.wall_records,wall_revision:q.wall_revision,slots:[Some((q.mask,q.staged_material,q.active_material)),None],slot_sources:[Some(q.source),None],active_slot:0})
+            wall_records:q.wall_records,wall_revision:q.wall_revision,slots:[Some((q.mask,q.staged_material,q.active_material)),None],slot_sources:[Some(q.source),None],active_slot:0,simple_edge:false,wall_slots:[None,None]})
     }
 }
 fn live_same_top(pre:LiveTopWitness,now:LiveTopWitness)->bool{
-    pre.mesh==now.mesh&&pre.slots==now.slots
+    pre.mesh==now.mesh&&pre.slots==now.slots&&pre.simple_edge==now.simple_edge&&(!pre.simple_edge||pre.wall_slots==now.wall_slots)
 }
 fn live_capture_saved(capture:&Option<CaptureReceipt>)->bool{
     capture.as_ref().is_some_and(|r|std::fs::metadata(&r.path).is_ok_and(|m|m.is_file()&&m.len()>0))
 }
-fn live_mesh_digest(world:&World,snapshot:LiveTopWitness)->Option<u64>{
+fn live_mesh_digest(world:&World,snapshot:LiveTopWitness)->Option<u64>{live_asset_mesh_digest(world,snapshot.mesh)}
+fn live_asset_mesh_digest(world:&World,id:bevy::asset::AssetId<Mesh>)->Option<u64>{
     use std::hash::{Hash,Hasher};
-    let mesh=world.get_resource::<Assets<Mesh>>()?.get(snapshot.mesh)?;
+    let mesh=world.get_resource::<Assets<Mesh>>()?.get(id)?;
     if mesh.count_vertices()==0{return None;}
     let mut hash=std::collections::hash_map::DefaultHasher::new();
     for (attribute,values) in mesh.attributes(){attribute.name.hash(&mut hash);values.get_bytes().hash(&mut hash);}
@@ -727,18 +739,20 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         return Err("live heightfield proof requires selected pilot and nonremote native ground heat:lava_gun or heat:plasmagewehr quick/stress".into());
     }
     let bench_mode=match std::env::var("FOREST_HEIGHTFIELD_ROUTE_BENCH").as_deref(){
-        Ok("old")=>Some(RouteBenchMode::Old),Ok("pilot")=>Some(RouteBenchMode::Pilot),Ok("lease")=>Some(RouteBenchMode::Lease),Err(std::env::VarError::NotPresent)=>None,
-        _=>return Err("route benchmark requires old, pilot or lease".into())};
+        Ok("old")=>Some(RouteBenchMode::Old),Ok("pilot")=>Some(RouteBenchMode::Pilot),Ok("lease")=>Some(RouteBenchMode::Lease),Ok("simple")=>Some(RouteBenchMode::SimpleEdge),Err(std::env::VarError::NotPresent)=>None,
+        _=>return Err("route benchmark requires old, pilot, lease or simple".into())};
     let bench_sweep=match std::env::var("FOREST_HEIGHTFIELD_BENCH_SWEEP").as_deref(){Ok("1")=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("benchmark sweep flag requires 1".into())};
     if bench_sweep&&(bench_mode.is_none()||!requested.is_some_and(|(id,remote,mode)|id=="lava_gun"&&!remote&&mode==BurstMode::Stress)){return Err("benchmark sweep is a separate matched Lava-Gun route stress only".into());}
     if let Some(mode)=bench_mode{
         let pilot_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()==Ok("1");
         let lease_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
-        if live_heightfield||pilot_on!=(mode!=RouteBenchMode::Old)||lease_on!=(mode==RouteBenchMode::Lease)||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmagewehr"|"plasmawerfer")&&mode==BurstMode::Stress)||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()||bench_qpc_ms().is_none(){
-            return Err("route benchmark requires distinct flags: old no pilot/lease, pilot only, lease both; isolated nonremote actual heat stress and Windows QPC; no live proof flag".into());
+        let simple_on=std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1");
+        if live_heightfield||pilot_on!=(mode!=RouteBenchMode::Old)||lease_on!=mode.leased()||simple_on!=(mode==RouteBenchMode::SimpleEdge)||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmagewehr"|"plasmawerfer")&&mode==BurstMode::Stress)||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()||bench_qpc_ms().is_none(){
+            return Err("route benchmark requires distinct flags: old no pilot/lease, pilot only, lease both, simple both plus FOREST_SNOW_SIMPLE_EDGE=1; isolated nonremote actual heat stress and Windows QPC; no live proof flag".into());
         }
     }
     let lease=(live_heightfield||bench_mode.is_some())&&std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
+    if live_heightfield&&std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1"){return Err("simple edge requires distinct route benchmark mode, not legacy live proof".into());}
     let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
     let hud_enabled=match std::env::var("FOREST_HEAT_HUD_PROOF"){Ok(v) if v=="1"=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("explicit HUD continuity flag requires value 1".into())};
     if hud_enabled&&trace{return Err("HUD continuity capture is separate from zero-screenshot Chrome trace".into());}
@@ -1248,7 +1262,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             }
             // The real render owner must confirm fallback-suppressed coupled
             // page+wall and actual active GPU ack before ordinary heat begins.
-            if !live.old_bench()&&live_top_snapshot(world,live.lease).is_none_or(|q|q.chunk!=foot||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
+            if !live.old_bench()&&live_top_snapshot(world,live.lease).is_none_or(|q|q.chunk!=foot||q.simple_edge!=live.simple_bench()||q.gpu_ack!=q.token||q.token==0||!q.fallback_suppressed){return Ok(());}
         }
         let mut candidate=None;
         let mut aligned=false;
@@ -1332,7 +1346,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     println!("HEIGHTFIELD_ROUTE_BENCH preflight mode={} chunk={foot:?} body={body:?} camera={:?} fixed_actual_target={candidate:?} source={} area={}",bench.mode.key(),camera.forward,before.source,before.area);
                 }
                 if !live.old_bench(){
-                let Some(snapshot)=live_top_snapshot(world,live.lease).filter(|q|q.chunk==foot&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
+                let Some(snapshot)=live_top_snapshot(world,live.lease).filter(|q|q.chunk==foot&&q.simple_edge==live.simple_bench()&&q.source==before.source&&q.frontier==before.frontier&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed)else{return Ok(());};
                 let Some(digest)=live_mesh_digest(world,snapshot)else{return Err("actual active heightfield top mesh attributes unavailable".into());};
                 let walked=live.seek_moved;
                 if walked<0.5 {return Err("live pilot route lacked genuine body movement".into());}
@@ -1340,6 +1354,11 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     let Some(cpu)=live_cpu_snapshot(snow).filter(|c|c.chunk==snapshot.chunk&&c.source==snapshot.source&&c.frontier==snapshot.frontier&&c.active&&!c.owed)else{return Ok(());};
                     if !snow.resident.get(&cpu.chunk).is_some_and(|r|r.request==cpu.request&&r.parent==cpu.parent&&r.built_tick==cpu.baseline_built_tick){return Err("lease initial CPU fallback identity mismatch".into());}
                     live.cpu_before=Some(cpu);println!("HEIGHTFIELD_LEASE_PROOF cpu_before={cpu:?}");
+                }
+                if live.simple_bench(){
+                    let wall_mesh=snapshot.wall_slots[0].ok_or("actual simple edge wall mesh/slots absent")?.0;
+                    live.wall_digest_before=Some(live_asset_mesh_digest(world,wall_mesh).ok_or("actual fixed simple wall mesh attributes unavailable")?);
+                    println!("HEIGHTFIELD_SIMPLE_EDGE_PROOF armed actual_mode={} wall_slots={:?} fixed_wall_digest={:016x}",snapshot.simple_edge,snapshot.wall_slots,live.wall_digest_before.unwrap());
                 }
                 live.before=Some((snapshot,digest));live.lease_ack_slots=1u8<<snapshot.active_slot;
                 println!("HEIGHTFIELD_LIVE_PROOF before={snapshot:?} mesh_digest={digest:016x} actual_walk_m={walked} target={candidate:?}");
@@ -1673,13 +1692,18 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
             }else{println!("HEIGHTFIELD_LEASE_PROOF RESULT pass=false reason=missing_actual_cpu_witness before={:?} after={:?} active_slot_acks={}",live.cpu_before,live.cpu_after,live.lease_ack_slots);}
             pass
         }else{true};
+        let simple_ok=if live.simple_bench(){
+            let pass=ok&&live_ok&&lease_ok&&live.before.zip(live.after).is_some_and(|((pre,_),now)|pre.simple_edge&&now.simple_edge&&live_same_top(pre,now)&&now.wall_records>0&&now.gpu_ack==now.token&&now.fallback_suppressed&&live.wall_digest_before.zip(live.wall_digest_after).is_some_and(|(d,(token,after))|token==now.token&&d==after));
+            println!("HEIGHTFIELD_SIMPLE_EDGE_PROOF RESULT pass={pass} actual_mode_from_slots=true before={:?} after={:?} fixed_wall_digest_before={:?} fixed_wall_digest_after={:?} actual_receipts={} blank_frames={} pixels_review_required=true",live.before,live.after,live.wall_digest_before,live.wall_digest_after,p.impacts.len(),p.blank);
+            pass
+        }else{true};
         let bench_ok=if let Some(bench)=live.bench.as_ref(){
             let interval=bench.first.zip(bench.last).filter(|((a,t),(b,u))|b>a&&u-t>=8000.);
             let sweep_ok=bench.sweep.as_ref().is_none_or(BenchSweep::passed);
             if let Some(sweep)=bench.sweep.as_ref(){
                 println!("HEIGHTFIELD_ROUTE_BENCH SWEEP_RESULT pass={sweep_ok} targets={} offered_mask={} receipt_time_bins={:?} area_time_bins_m2={:?} anchor_receipts={:?} between_receipts={} first_positive_ms={:?} last_positive_ms={:?} anchor_ids={:?} actual_anchors={:?} dwell_ms={} matched_list_required=true",sweep.anchors.len(),sweep.offered_mask,sweep.receipt_bins,sweep.area_bins,sweep.anchor_receipts,sweep.between_receipts,sweep.first_receipt_ms,sweep.last_receipt_ms,sweep.anchor_ids,sweep.anchors,sweep.dwell_ms());
             }
-            let pass=ok&&live_ok&&lease_ok&&sweep_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
+            let pass=ok&&live_ok&&lease_ok&&simple_ok&&sweep_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
             if let Some(((first,start),(last,end)))=interval{
                 let mode=if p.burst.as_ref().is_some_and(|b|b.configured){"configured"}else{"sustained"};
                 println!("SNOW_HEIGHTFIELD_BENCH_WINDOW mode={mode} qpc_start_ms={start:.6} qpc_end_ms={end:.6} survey_queries_in_window={} warmup_ready={}",bench.survey_queries,bench.warmup_ready);
@@ -1687,7 +1711,7 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
             }else{println!("HEIGHTFIELD_ROUTE_BENCH RESULT mode={} pass=false reason=missing_actual_bounded_qpc_window",bench.mode.key());}
             pass
         }else{true};
-        ok&=live_ok&&lease_ok&&bench_ok;
+        ok&=live_ok&&lease_ok&&simple_ok&&bench_ok;
         println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} actual_pre_capture={:?} actual_post_capture={:?} pixels_review_required=true",ok&&live_ok&&lease_ok,live.before,live.after,p.impacts.len(),p.blank,live.seek_moved,live.pre_capture,live.post_capture);
     }
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
@@ -2009,7 +2033,14 @@ fn heat_observe(world:&mut World){
                         if live.after!=Some(now){println!("HEIGHTFIELD_LIVE_PROOF patch_ack before={pre:?} after={now:?} unchanged_mesh_digest={digest:016x} actual_receipts={} actual_area={}",receipt_count,actual.area);live.after=Some(now);live.post_capture=None;}
                         if live.lease{
                             let suppressed=live.cpu_before.zip(current_cpu).is_some_and(|(pre,cpu)|world.get_resource::<GlobeSnow>().is_some_and(|snow|live_cpu_suppressed(pre,cpu,now,snow)));
-                            live.cpu_after=if suppressed{current_cpu}else{None};suppressed&&live.lease_ack_slots==3
+                            live.cpu_after=if suppressed{current_cpu}else{None};
+                            let wall_ok=if live.simple_bench(){
+                                if live.wall_digest_after.is_none_or(|(token,_)|token!=now.token){
+                                    live.wall_digest_after=now.wall_slots[0].and_then(|w|live_asset_mesh_digest(world,w.0)).map(|d|(now.token,d));
+                                }
+                                now.simple_edge&&live.wall_digest_before.zip(live.wall_digest_after).is_some_and(|(pre,(token,d))|token==now.token&&pre==d)
+                            }else{true};
+                            suppressed&&wall_ok&&live.lease_ack_slots==3
                         }else{true}
                     }else{live.after=None;live.post_capture=None;live.cpu_after=None;false}
                     }
