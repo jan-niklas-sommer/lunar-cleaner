@@ -2677,10 +2677,11 @@
       "scopes": [
         "src/forest_planet/frost_tile_store.rs",
         "src/forest_planet/global_paged_frost.rs",
-        "docs/abnahme/performance-sprint/memory.md"
+        "docs/abnahme/performance-sprint/memory.md",
+        "src/forest_planet/frost_clear_runs.rs"
       ],
-      "note": "34/34 standalone passing, 1 prior deliberate ignore, replay median 133.638->39.620ms; central runtime gate pending",
-      "updated": "2026-12-31T17:53:22+00:00"
+      "note": "Root-only exact COW compact-cut equality helper for async worker; no full scan, existing memory guards retained.",
+      "updated": "2027-01-01T16:00:49.765024+00:00"
     },
     {
       "task": "PERF-AUDIO-FX-CORE",
@@ -3491,5 +3492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T15:58:25+00:00"
+  "reported_at": "2027-01-01T16:00:49.765024+00:00"
 }
