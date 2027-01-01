@@ -135,7 +135,15 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     if corner==1u {point=bottom_b;}
     if corner==2u {point=top_a;}
     if corner==3u {point=top_b;}
-    return ContourVertex(point,n,slot.x);
+    // Snow banks scatter upward-facing light instead of reading like a dark
+    // rock trench. Blend the genuine oriented cut normal with the genuine
+    // Earth support normal at the same endpoint. Only lighting changes:
+    // displaced positions, closed geometry, depth and shadow coverage do not.
+    let weights=select(a,b,corner==1u || corner==3u);
+    let support_normal=normalize(decode_normal(record.uv_oct0.zw)*weights.x
+        +decode_normal(record.uv_oct1.zw)*weights.y+decode_normal(record.uv_oct2.zw)*weights.z);
+    let scatter_normal=normalize(n*0.35+support_normal*0.65);
+    return ContourVertex(point,scatter_normal,slot.x);
 }
 @vertex
 fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
@@ -236,6 +244,12 @@ fn fragment(in:pass_io::VertexOutput,@builtin(front_facing) is_front:bool)->pass
     let dx=body_from_world*dpdx(in.world_position.xyz);
     let dy=body_from_world*dpdy(in.world_position.xyz);
     let span=max(length(dx),length(dy));
+    // The wall normal is already outward-oriented; keep its support-facing
+    // component for snow scatter even when the no-cull curtain is viewed from
+    // the other side. Normal prepass uses the identical oriented normal.
+    @if(SNOW_CONTOUR_WALL)
+    var input=pbr_input_from_standard_material(in,true);
+    @if(!SNOW_CONTOUR_WALL)
     var input=pbr_input_from_standard_material(in,is_front);
     require_visible_frost(in.color);
     // COLOR contains chart coordinates and must not tint the PBR material.
