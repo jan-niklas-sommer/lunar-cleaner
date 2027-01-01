@@ -1791,6 +1791,14 @@
       "text": "H1 81cca07d784934186a010dc536b02910751a5445 on sequential feature, graphics status producer reads actual active camera on Settings or Graphics, unchanged scene/device gates, never claims hidden SSAO/reflection installed, no stale readback. Two ECS fixture tests authored, parse/diff passed, native compile+readback pending. Next H2 LAN IPv4 D-pad focus in own E347 mod.rs only.",
       "commit": "81cca07d784934186a010dc536b02910751a5445",
       "at": "2027-01-01T14:13:02+00:00"
+    },
+    {
+      "id": "doti-83c345cfb827",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H2 9d3fdde82f2cca35c50833366d7d04b1c23b614d source candidate on sequential feature: common actual fieldbook edit marker makes ProductIpv4 reachable in native controller path; mouse/Tab/validation/back unchanged, authored ECS focus sequence, parse/diff green. Next W2 extension of existing Worldpack foundation for exact static vegetation pages, bounded reader and final layout identity/reservations; no layout.rs source edit (legacy recipe digest), no central/gameplay or P0 files. W1 84c0ae77 remains separable source pilot. No bake/build on Jan. Please test W1 existing commands before actual production integration when possible.",
+      "commit": "9d3fdde82f2cca35c50833366d7d04b1c23b614d",
+      "at": "2027-01-01T14:16:35+00:00"
     }
   ],
   "claims": [
@@ -2578,8 +2586,8 @@
     },
     {
       "task": "E347-MENU",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/mod.rs",
         "src/studio/cozy_menu/loading.rs",
@@ -2587,8 +2595,8 @@
         "assets/ui/alw/menu/",
         "docs/abnahme/E347-doti.md"
       ],
-      "note": "Next serial H2 controller IPv4 focus on native LAN host page, only src/studio/cozy_menu/mod.rs. Preserve current approved layout and input/role validation.",
-      "updated": "2027-01-01T14:13:01+00:00"
+      "note": "9d3fdde8 controller LAN IPv4 common actual edit widget marker, old tab/validation/back preserved. Authored ECS navigation test, parse/diff green, native pending.",
+      "updated": "2027-01-01T14:16:34+00:00"
     },
     {
       "task": "E346-ICONS",
@@ -2675,16 +2683,17 @@
     },
     {
       "task": "PERF-WORLDPACK-FOUNDATION-DOT",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/worldpack.rs",
         "src/forest_planet/preview_streaming_mesh.rs",
         "examples/forest_worldpack_cpu.rs",
-        "docs/world-design/worldpack.md"
+        "docs/world-design/worldpack.md",
+        "src/forest_planet/worldpack_placement.rs"
       ],
-      "note": "84c0ae77 source candidate, existing exact terrain+shore cooker/readers, CPU example; independent static review, CRLF/bounds/wet-seam hardening; parse+diff green, no actual Rust build/bake. Core verify and integration remain.",
-      "updated": "2027-01-01T13:57:17+00:00"
+      "note": "W2 bounded exact vegetation placement pages as extension of existing Worldpack format/reader, not second architecture; full finalized layout identity/homebase exclusions and old pack compatibility explicit. Only worldpack.rs/worldpack_placement.rs/example/docs; no hashed layout source or central edits. W1 prior candidate remains available for actual pilot.",
+      "updated": "2027-01-01T14:16:34+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2790,5 +2799,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:13:02+00:00"
+  "reported_at": "2027-01-01T14:16:36+00:00"
 }
