@@ -358,6 +358,16 @@ fn heat_bar_values(now:CatalogHeat,next:CatalogHeat)->Option<(f32,f32)>{
     if !a.is_finite()||!b.is_finite()||a<=0.||b<=0.{return None;}
     let max=a.max(b);Some(((a/max) as f32,(b/max) as f32))
 }
+/// Direction denotes the current equipment and inspected selection, never
+/// a numeric inequality (including equal or weaker offers). Different units
+/// get separate captions and no shared scale/arrow.
+fn comparison_labels(lang:Language,like_units:bool)->(&'static str,Option<&'static str>){
+    if like_units{
+        (lang.text("Aktuell → Auswahl (max.)","Current → selected (max.)"),Some("→"))
+    }else{
+        (lang.text("Aktuell | Auswahl (max.)","Current | selected (max.)"),None)
+    }
+}
 fn selected_comparison(data:&BookData,item:&CatalogItem)->Option<(usize,CatalogHeat,CatalogHeat)>{
     let candidate=item.live?.heat?;
     let (index,baseline)=data.catalog.iter().enumerate().find_map(|(i,row)|{
@@ -532,7 +542,7 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
     let (x,y,w)=if narrow{(314.,276.,294.)}else{(725.,476.,630.)};
     if let Some((prior,now,next))=selected_comparison(data,item){
         let baseline=&data.catalog[prior];let ratios=heat_bar_values(now,next);
-        let header=if ratios.is_some(){lang.text("Auftaufläche (max.)","Max. thawed area")}else{lang.text("Effektwerte (max.)","Max. effect values")};
+        let (header,separator)=comparison_labels(lang,ratios.is_some());
         text(c,p,a,header,x,y,w,if narrow{17.}else{22.},true,brand::ICE);
         let (ix,iy,isize,tx,ty,tw,fs,bary,barw,barh,details_y,detail_size)=if narrow{
             (0.,22.,25.,29.,23.,111.,16.,48.,104.,7.,58.,15.)
@@ -549,7 +559,13 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
             if let Some(f)=fraction{bar(c,p,left+if narrow{15.}else{tx},y+bary,barw,barh,f,color);}
             text(c,p,a,&heat_detail(heat,lang,narrow),left,y+details_y,if narrow{145.}else{310.},detail_size,false,brand::MUTED);
         }
-        if ratios.is_some(){text(c,p,a,">",x+if narrow{140.}else{304.},y+if narrow{23.}else{37.},if narrow{12.}else{36.},if narrow{18.}else{28.},true,WARM);}
+        if let Some(separator)=separator{
+            // The compact gutter is only 14 px; the existing Fira arrow
+            // advances 12.6 px at 14 px. Keep it between the two value rows.
+            let (offset,width,size)=if narrow{(140.,14.,14.)}else{(305.,40.,24.)};
+            let t=text(c,p,a,separator,x+offset,y+if narrow{23.}else{37.},width,size,true,brand::MUTED);
+            c.entity(t).insert(TextLayout::justify(Justify::Center));
+        }
     }else if let Some(heat)=item.live.and_then(|r|r.heat){
         text(c,p,a,&heat_value(heat,lang),x,y+10.,w,if narrow{23.}else{32.},true,WARM);
         text(c,p,a,&heat_detail(heat,lang,narrow),x,y+if narrow{43.}else{58.},w,if narrow{17.}else{21.},false,brand::MUTED);
@@ -708,6 +724,25 @@ mod tests{
         chosen.live=None;assert!(selected_comparison(&data,&chosen).is_none());
         assert!(CatalogHeat::from_offer(1.,0.,0.8,false).is_none());
         assert_eq!(CatalogHeat::from_offer(1.,2.,3.,true),Some(CatalogHeat::Configured{area_m2_pulse:1.,cadence_s:2.,reach_m:3.}));
+    }
+    #[test]fn comparison_direction_never_claims_an_improvement_and_keeps_cadence(){
+        let weaker=CatalogHeat::from_offer(1.,1.,0.8,false).unwrap();
+        let stronger=CatalogHeat::from_offer(2.,1.,2.,false).unwrap();
+        for (now,next,expected) in [
+            (weaker,stronger,(0.5,1.)),(stronger,weaker,(1.,0.5)),(weaker,weaker,(1.,1.)),
+        ]{
+            let ratios=heat_bar_values(now,next);
+            assert_eq!(ratios,Some(expected));
+            assert_eq!(comparison_labels(Language::De,ratios.is_some()),("Aktuell → Auswahl (max.)",Some("→")));
+            assert_eq!(comparison_labels(Language::En,ratios.is_some()),("Current → selected (max.)",Some("→")));
+        }
+        let pulse=CatalogHeat::from_offer(1.,2.,3.,true).unwrap();
+        let same_area_different_cadence=CatalogHeat::from_offer(1.,4.,3.,true).unwrap();
+        assert_eq!(heat_bar_values(pulse,same_area_different_cadence),Some((1.,1.)));
+        assert_ne!(heat_detail(pulse,Language::En,true),heat_detail(same_area_different_cadence,Language::En,true));
+        assert!(heat_bar_values(weaker,pulse).is_none());
+        assert_eq!(comparison_labels(Language::De,false),("Aktuell | Auswahl (max.)",None));
+        assert_eq!(comparison_labels(Language::En,false),("Current | selected (max.)",None));
     }
     #[test]fn unapproved_icon_and_completed_rank_keep_read_only_presentation(){
         let row=item("e349-test-unapproved",CatalogActionLabel::Unavailable,"-",false);

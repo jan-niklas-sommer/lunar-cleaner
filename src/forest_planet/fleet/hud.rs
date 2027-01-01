@@ -23,7 +23,21 @@ pub(super) enum Dock {
     Message,
     Garage,
 }
+/// The legacy route owns the on-foot guide/wallet. The native fieldbook
+/// owns that presentation on the modern route; its Fleet cards are visible
+/// only when seated or in the garage. Use one guard for both hiding and paint.
+fn fleet_cards_active(legacy:bool,driven:bool,menu:bool)->bool{
+    legacy||driven||menu
+}
 impl Dock {
+    fn visible(self,legacy:bool,driven:bool,menu:bool,shop:bool,has_message:bool)->bool{
+        !shop&&fleet_cards_active(legacy,driven,menu)&&match self{
+            Self::Garage=>menu,
+            Self::Instrument=>!menu&&driven,
+            Self::Message=>!menu&&has_message,
+            _=>!menu,
+        }
+    }
     fn size(self) -> Vec2 {
         match self {
             Self::Wallet => Vec2::new(252., 109.),
@@ -522,9 +536,44 @@ pub(super) fn paint(
         Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>),
 ) {
     let (Some(f),Some(play)) = (f,play.view()) else {
-        for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
+        for (_, _, mut vis, _) in &mut cards { vis.set_if_neq(Visibility::Hidden); }
         *progression.5=LanguagePaintCache::default();return;
     };
+    // The historical on-foot help/shop is a separate visible owner.
+    if play.legacy {
+        for parent in &old {
+            if let Ok(mut n) = original.get_mut(parent.parent()) {
+                let display = if play.shop {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+                if n.display != display {
+                    n.display = display;
+                }
+            }
+        }
+    }
+    let size = Vec2::new(window.width(), window.height()) / scale.0.max(0.01);
+    if size.min_element() <= 0. {
+        *progression.5=LanguagePaintCache::default();return;
+    }
+    // Keep Lunex's actual safe-area root current even when none of our
+    // cards are visible. A resize on foot must be reflected on opening.
+    if ***viewport != size {
+        ***viewport = size;
+    }
+    if !fleet_cards_active(play.legacy,f.driven,f.menu) {
+        // All the native on-foot Fleet cards have always been hidden. Only
+        // enforce visibility here; don't build their notices/price labels,
+        // alter tints or lay them out. The actual fieldbook/HUD still owns
+        // native on-foot help, controls and notifications. No stale render
+        // cache survives a reopen: the active path paints all current rows,
+        // including the static garage language on the very next entry.
+        for (_, _, mut vis, _) in &mut cards { vis.set_if_neq(Visibility::Hidden); }
+        *progression.5=LanguagePaintCache::default();
+        return;
+    }
     // Historical/preview paths never change their old German labels even if
     // an unrelated Resource exists. The native fieldbook has one actual
     // current local language choice, not a Fleet-specific preference.
@@ -536,26 +585,6 @@ pub(super) fn paint(
     // their exact originally spawned captions.
     let static_language=(!play.legacy).then_some(language.unwrap_or_default());
     *progression.5=LanguagePaintCache{open:f.menu,language};
-    for parent in &old {
-        if !play.legacy { break; }
-        if let Ok(mut n) = original.get_mut(parent.parent()) {
-            let display = if play.shop {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if n.display != display {
-                n.display = display;
-            }
-        }
-    }
-    let size = Vec2::new(window.width(), window.height()) / scale.0.max(0.01);
-    if size.min_element() <= 0. {
-        *progression.5=LanguagePaintCache::default();return;
-    }
-    if ***viewport != size {
-        ***viewport = size;
-    }
     let extent = Vec2::new(safe.x, safe.y);
     let margin = if extent.min_element() > 0. {
         ((size - extent) * 0.5).clamp(Vec2::ZERO, Vec2::splat(32.))
@@ -567,13 +596,7 @@ pub(super) fn paint(
     let ready=f.ready && stream.observers_ready() && play.snow_ready;
     let msg=if english{hud_locale::notice(&f,&play,&pilot,ready)}else{notice(&f,&play,&pilot,ready)};
     for (d, mut node, mut vis, mut transform) in &mut cards {
-        let show = !play.shop && (play.legacy || f.driven || f.menu)
-            && match d {
-                Dock::Garage => f.menu,
-                Dock::Instrument => !f.menu && f.driven,
-                Dock::Message => !f.menu && !msg.is_empty(),
-                _ => !f.menu,
-            };
+        let show=d.visible(play.legacy,f.driven,f.menu,play.shop,!msg.is_empty());
         vis.set_if_neq(if show {
             Visibility::Inherited
         } else {
@@ -810,5 +833,38 @@ pub(super) fn paint(
         if text.0 != value {
             text.0 = value;
         }
+    }
+}
+
+#[cfg(test)]
+mod fleet_hud_visibility_regressions {
+    use super::*;
+    #[test]
+    fn native_hidden_foot_path_never_suppresses_a_legacy_or_active_card() {
+        let docks=[Dock::Wallet,Dock::Instrument,Dock::Guide,Dock::Message,Dock::Garage];
+        // Native foot path is the only mode excluded from dynamic painting.
+        // Include all combinations of modal/mounted state and notice text,
+        // comparing with the original per-card visibility contract.
+        for legacy in [false,true] { for driven in [false,true] { for menu in [false,true] {
+            assert_eq!(fleet_cards_active(legacy,driven,menu),legacy||driven||menu);
+            for shop in [false,true] { for has_message in [false,true] {
+                for dock in docks {
+                    let before=!shop&&(legacy||driven||menu)&&match dock {
+                        Dock::Garage=>menu,
+                        Dock::Instrument=>!menu&&driven,
+                        Dock::Message=>!menu&&has_message,
+                        _=>!menu,
+                    };
+                    assert_eq!(dock.visible(legacy,driven,menu,shop,has_message),before);
+                    if !fleet_cards_active(legacy,driven,menu){
+                        assert!(!before);
+                    }
+                }
+            }}
+        }}}
+        assert!(Dock::Guide.visible(true,false,false,false,false));
+        assert!(Dock::Message.visible(true,false,false,false,true));
+        assert!(Dock::Instrument.visible(false,true,false,false,false));
+        assert!(Dock::Garage.visible(false,false,true,false,false));
     }
 }
