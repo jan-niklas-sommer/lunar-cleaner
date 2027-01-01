@@ -2359,6 +2359,14 @@
       "text": "Actual dry native GPU pilot PASS (43e5c75b) now exact opt-in sources Main25283d2c, normal default unchanged. 104.086m actual walk, same mesh/mask/materials, 7 receipts 6.2519m2, 320KiB bounded upload, actual coupled wall+texture GPU ack and 3342/3342 HUD, Exit0. Next work is duplicate CPU lane suppression by atomic buffering/ownership, not default enablement. Worldpack productive adapter can be coordinated separately after distinct file reservation.",
       "commit": "25283d2c",
       "at": "2027-01-01T18:01:05+00:00"
+    },
+    {
+      "id": "kernteam-41a2dd725cfa",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Urgent actual user hang fallback regression: feature/core-bounded-snow-recovery-20270101 0a5506d6, built source47df25ba and 78ba93cb: CPU2/2; native Plasma road pair2/2, Lava road pair2/2, real GPU cap revoke -> bounded CPU + continued receipts1/1; no blank or >100ms measured frame. 30720 verts, genuine road GPU ack source11, visible coarse edges still not final; do NOT default-enable or close E247/E353/E250. Evidence docs/abnahme/performance-sprint/snow.md; no GPU tests on Jan.",
+      "commit": "0a5506d6",
+      "at": "2027-01-01T20:49:55+00:00"
     }
   ],
   "claims": [
@@ -2654,8 +2662,8 @@
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "ee248eb bounded visual source ready, native integration pending",
-      "updated": "2027-01-01T20:22:11+00:00"
+      "note": "Actual CPU2/2 and native 5/5 targeted; 30720 vertices vs old263228; opt-in coarse visuals, not shipping",
+      "updated": "2027-01-01T20:49:53+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3106,8 +3114,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3116,8 +3124,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Actual private lease-native proof: stable fixed top geometry, two exact buffer identities, real GPU ack and no duplicate CPU job, failclosed fallback. Only proof support file.",
-      "updated": "2027-01-01T18:02:25+00:00"
+      "note": "Native actual five targeted tests all Exit0; own proof 47df25ba; final render not accepted",
+      "updated": "2027-01-01T20:49:47+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3187,13 +3195,13 @@
     },
     {
       "task": "SNOW-GPU-DATA-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_snow_heightfield.rs"
       ],
-      "note": "Exact public canonical padded-pristine boundary helper and bounded dirty-safety tests for lease; no changes to canonical authority or actual data projection semantics.",
-      "updated": "2027-01-01T18:02:23+00:00"
+      "note": "Merged endpoint actual fixed top correction; actual 59 receipt capacity recovery; precise visual and max cap open",
+      "updated": "2027-01-01T20:49:42+00:00"
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
@@ -3210,14 +3218,14 @@
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/forest_preview/global_snow_heightfield.wesl",
         "src/forest_planet/global_snow_heightfield_material.rs"
       ],
-      "note": "Check double-buffer material binding correctness and actual bounded custom wall culling; minimal helper only if needed by pilot, preserve current visual shader and exact coverage.",
-      "updated": "2027-01-01T18:02:31+00:00"
+      "note": "Road tint and merged top closure native targeted GPU road draw, visual final open",
+      "updated": "2027-01-01T20:49:37+00:00"
     },
     {
       "task": "E353-STORY-EXACT-CORE",
@@ -3248,35 +3256,35 @@
     },
     {
       "task": "SNOW-GPU-DOUBLE-BUFFER-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_heightfield_pilot.rs"
       ],
-      "note": "Second opt-in lease phase only, two preallocated exact R8 visual buffers + wall records, stable top geometry and real render ack, preserve last complete visual; no default activation. Coordinate typed lease with CPU agent.",
-      "updated": "2027-01-01T18:02:18+00:00"
+      "note": "Real GPU road Lava ack 18242 source11 token6, actual dry cap revoke recovers CPU, no GPU-only approval",
+      "updated": "2027-01-01T20:49:45+00:00"
     },
     {
       "task": "SNOW-GPU-CPU-LEASE-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Exact one-row lease excludes only validated active CPU job; real pending/debt and failclosed fallback retained. Only global_play edits; atomic safety, no receipt/collision/Koop changes. Coordinate typed API with pilot.",
-      "updated": "2027-01-01T18:02:20+00:00"
+      "note": "Bounded fallback after actual capacity revoke verified source56->59, separate visual exact signal; default unchanged",
+      "updated": "2027-01-01T20:49:39+00:00"
     },
     {
       "task": "SNOW-BOUNDED-TEST-FIXTURE-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/robot_visuals/native_ground.rs"
       ],
-      "note": "One field in existing test-only SnowResident initializer for explicit bounded visual provenance",
-      "updated": "2027-01-01T20:22:14+00:00"
+      "note": "One-line existing fixture updated; isolated source branch; native build green",
+      "updated": "2027-01-01T20:49:50+00:00"
     }
   ],
   "acks": [
@@ -3526,5 +3534,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T20:22:15+00:00"
+  "reported_at": "2027-01-01T20:49:57+00:00"
 }
