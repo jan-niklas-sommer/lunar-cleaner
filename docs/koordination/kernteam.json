@@ -2223,6 +2223,30 @@
       "text": "4df9c12f actual thirteen of fourteen tools pass, plus remote Lava and 10s stress/control. Zero observed blanks; stress p95 28.95 ms, 26 over33ms, max49.53, 29 receipts, gaps up to1.527s; plasma repeat true bounded drain failure. Exact stale pair cache retention and mixed kernel optimization now 8f27bdf2 feature pinned; normal Opt2 compile and serial repeat queued.",
       "commit": "8f27bdf2",
       "at": "2027-01-01T10:53:15+00:00"
+    },
+    {
+      "id": "kernteam-c524b484c5bd",
+      "to": "doti",
+      "kind": "notice",
+      "text": "8f27bdf2 real two-row retry improvement (1–3 attempts vs21–26); actual Plasma second source still blocked by third adjacent row. New group candidate 78807c08 feature pinned, normal build after preceding batch, native all-tool queue. No acceptance claim.",
+      "commit": "78807c08",
+      "at": "2027-01-01T11:11:00+00:00"
+    },
+    {
+      "id": "kernteam-e01c9a0e7d79",
+      "to": "doti",
+      "kind": "notice",
+      "text": "78807c08 normal build native all 14/14 tool routes + remote Lava + ten-second stress + control =17/17 actual exit0 and 86/86 real screenshots; zero observed blank frames. Actual Plasma two receipts1451.77m2, three live rows 18130/18186/18242 atomically published with exact witness, no deadline. Lava55 receipts/52 ticks; max gap0.478s vs1.527s; residual app frame p95 50.52ms, 53>33ms, not smooth performance. Heat Chrome build running, E250/E353 open.",
+      "commit": "78807c08",
+      "at": "2027-01-01T11:30:51+00:00"
+    },
+    {
+      "id": "kernteam-8615d1ff80dc",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Correction: actual 17/17 native runs saved 92/92 screenshots (14 tools x6, remote x6, stress/control x1), not 86. All 17 actual result rows zero blank. Earlier notice otherwise unchanged.",
+      "commit": "78807c08",
+      "at": "2027-01-01T11:31:13+00:00"
     }
   ],
   "claims": [
@@ -2980,15 +3004,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "8f27bdf2 Plasma second source real DEFERRED additional VMax on 18186 then 18242 Neighbor3 BLOCKED. Audit exact active connected group capability; no premature source edits, proof required.",
-      "updated": "2027-01-01T11:04:52+00:00"
+      "note": "a78a7d20 same-face <=6 connected group, exact reciprocal witness and atomic publication, actual three-row regression authored; native proof pending",
+      "updated": "2027-01-01T11:10:57+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3006,8 +3030,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3016,8 +3040,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "8f27bdf2 measured actual 3-row active seam deferral; bounded atomic connected group async coordinator API companion only forest_snow_async.rs, central owns global_play.",
-      "updated": "2027-01-01T11:06:22+00:00"
+      "note": "aeea4162 bounded 2..6 exact connected near rows and same worker; source parse and diff passed; native group gate pending",
+      "updated": "2027-01-01T11:10:55+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3269,5 +3293,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:06:24+00:00"
+  "reported_at": "2027-01-01T11:31:14+00:00"
 }
