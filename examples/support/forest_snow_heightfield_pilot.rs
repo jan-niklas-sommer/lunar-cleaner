@@ -255,6 +255,7 @@ struct PatchProgress {
 // extraction's rebuilt owner tiles are replaced. Support arrays are precisely
 // the same f32 attributes as the fixed uploaded top mesh.
 struct WallSupport {
+    origin:DVec3,
     positions: Vec<[f32; 3]>,
     uv: Vec<[f32; 2]>,
     oct: Vec<[f32; 2]>,
@@ -262,6 +263,7 @@ struct WallSupport {
 }
 #[derive(Clone)]
 struct WallCpu {
+    simple_edge:bool,
     support: Arc<WallSupport>,
     tiles: BTreeMap<thaw::FrostTileKey, Vec<GpuWallRecord>>,
 }
@@ -378,6 +380,7 @@ struct PilotState {
     next_token: u64,
     standby: Option<Candidate>,
     lease_requested: bool,
+    simple_edge:bool,
     lease_armed: bool,
     lease_failed: bool,
     active_slot: usize,
@@ -388,8 +391,11 @@ pub(super) fn install(app: &mut App) {
     if app.get_sub_app(RenderApp).is_none() {
         return;
     }
+    let lease_requested=std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
+    let simple_edge=lease_requested&&std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1");
+    if simple_edge{info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE opt-in approximate vertical contour runs; exact canonical coverage and normal lease gates retained");}
     app.add_plugins(SnowHeightfieldPlugin)
-        .insert_resource(PilotState { lease_requested:std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1"), ..Default::default() })
+        .insert_resource(PilotState { lease_requested,simple_edge, ..Default::default() })
         .init_resource::<GpuProbe>()
         .add_plugins(ExtractResourcePlugin::<GpuProbe>::default())
         .add_systems(Startup, load_maps)
@@ -476,14 +482,15 @@ fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:boo
     Some(PilotWorkLease{chunk:certified.id,world:certified.world,source:certified.source,frontier:certified.frontier,epoch:certified.epoch,request:certified.request,parent:certified.parent,earth_mesh:certified.earth_mesh,journal_generation:certified.journal_generation,oldest_source:a.key.source.min(b.key.source),rect:a.page.as_ref()?.rect})
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) struct PilotLeaseSlotIdentity{pub mask:AssetId<Image>,pub staged_material:UntypedAssetId,pub active_material:UntypedAssetId,pub source:u64,pub wall_buffer:Option<AssetId<ShaderBuffer>>,pub wall_records:usize}
+pub(super) struct PilotLeaseSlotIdentity{pub mask:AssetId<Image>,pub staged_material:UntypedAssetId,pub active_material:UntypedAssetId,pub source:u64,pub wall_buffer:Option<AssetId<ShaderBuffer>>,pub wall_mesh:Option<AssetId<Mesh>>,pub wall_staged_material:Option<UntypedAssetId>,pub wall_active_material:Option<UntypedAssetId>,pub wall_records:usize}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) struct PilotLeaseQaSnapshot{pub slots:[PilotLeaseSlotIdentity;2],pub active_slot:usize,pub chunk:ChunkId,pub source:u64,pub frontier:u64,pub mesh:AssetId<Mesh>,pub token:u64,pub gpu_ack:u64,pub fallback_suppressed:bool}
+pub(super) struct PilotLeaseQaSnapshot{pub slots:[PilotLeaseSlotIdentity;2],pub active_slot:usize,pub chunk:ChunkId,pub source:u64,pub frontier:u64,pub mesh:AssetId<Mesh>,pub token:u64,pub gpu_ack:u64,pub fallback_suppressed:bool,pub simple_edge:bool}
 pub(super) fn qa_lease_snapshot(world:&World)->Option<PilotLeaseQaSnapshot>{
     let l=work_lease(world)?;let current=qa_snapshot(world)?;let s=world.resource::<PilotState>();let a=s.candidate.as_ref()?;let b=s.standby.as_ref()?;
-    let slot=|c:&Candidate|PilotLeaseSlotIdentity{mask:c.mask.id(),staged_material:c.staged.id().untyped(),active_material:c.active.id().untyped(),source:c.key.source,wall_buffer:c.wall.as_ref().map(|w|w.buffer.id()),wall_records:c.wall.as_ref().map_or(0,|w|w.count)};
+    let slot=|c:&Candidate|PilotLeaseSlotIdentity{mask:c.mask.id(),staged_material:c.staged.id().untyped(),active_material:c.active.id().untyped(),source:c.key.source,wall_buffer:c.wall.as_ref().map(|w|w.buffer.id()),wall_mesh:c.wall.as_ref().map(|w|w.mesh.id()),wall_staged_material:c.wall.as_ref().map(|w|w.staged.id().untyped()),wall_active_material:c.wall.as_ref().map(|w|w.active.id().untyped()),wall_records:c.wall.as_ref().map_or(0,|w|w.count)};
     let slots=if s.active_slot==0{[slot(a),slot(b)]}else{[slot(b),slot(a)]};
-    Some(PilotLeaseQaSnapshot{slots,active_slot:s.active_slot,chunk:l.chunk,source:l.source,frontier:l.frontier,mesh:current.mesh,token:current.token,gpu_ack:current.gpu_ack,fallback_suppressed:true})
+    let simple_edge=a.wall_cpu.as_ref()?.simple_edge;if b.wall_cpu.as_ref().is_none_or(|cpu|cpu.simple_edge!=simple_edge){return None;}
+    Some(PilotLeaseQaSnapshot{slots,active_slot:s.active_slot,chunk:l.chunk,source:l.source,frontier:l.frontier,mesh:current.mesh,token:current.token,gpu_ack:current.gpu_ack,fallback_suppressed:true,simple_edge})
 }
 /// Explicit native QA readback only. No pending/provisional or merely
 /// prepared staging candidate can pass this actual active-render witness.
@@ -907,6 +914,7 @@ fn wall_support(page: &SnowHeightfieldPage, origin: DVec3) -> Result<Arc<WallSup
         .map(|v| frame.vector_to_local(v.body_normal).as_vec3())
         .collect();
     Ok(Arc::new(WallSupport {
+        origin,
         positions: p.clone(),
         uv: u.clone(),
         oct: n.clone(),
@@ -918,6 +926,22 @@ fn prepare_walls(
     mut cpu: WallCpu,
     dirty: Option<&[thaw::FrostTileKey]>,
 ) -> Result<(WallCpu, Option<PreparedWall>), String> {
+    if cpu.simple_edge {
+        let runs=page.extract_simple_edges(dirty,LEASE_WALL_CAPACITY)?;
+        if dirty.is_none(){cpu.tiles.clear();} else {for key in &runs.rebuilt_tiles{cpu.tiles.remove(key);}}
+        for r in runs.records {
+            let start=(r.body_a-cpu.support.origin).as_vec3();let end=(r.body_b-cpu.support.origin).as_vec3();
+            // Fixed approximate 90-degree visual side; exact run texel
+            // start/length/orientation remains encoded in each GPU record.
+            let na=r.normal_a.as_vec3();let nb=r.normal_b.as_vec3();
+            // Same signed octahedral encoding as the actual fixed top UV1.
+            let oct=|n:Vec3|->Option<Vec2>{let d=n.abs().element_sum();if !n.is_finite()||d<=0.{return None;}let n=n/d;let sign=|v:f32|if v<0.{-1.}else{1.};Some(if n.z<0.{Vec2::new((1.-n.y.abs())*sign(n.x),(1.-n.x.abs())*sign(n.y))}else{n.truncate()})};
+            let step=match (r.tangent_axis,r.tangent_step){(0,d) if d.abs()==1=>IVec2::new(i32::from(d),0),(1,d) if d.abs()==1=>IVec2::new(0,i32::from(d)),_=>return Err("invalid simple edge step".into())};
+            let outward=(end-start).cross((na+nb).normalize_or_zero()).normalize_or_zero();
+            let gpu=GpuWallRecord::new_merged_run(start,end,Vec2::from_array(r.uv_a),Vec2::from_array(r.uv_b),oct(na).ok_or("simple normal A")?,oct(nb).ok_or("simple normal B")?,UVec2::from_array(r.positive_texel),UVec2::from_array(r.zero_texel),step,r.length,outward).ok_or("invalid merged contour record")?;
+            cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
+        }
+    } else {
     let extraction = page.extract_contour_walls(dirty, MAX_SNOW_CONTOUR_WALL_SEGMENTS)?;
     if dirty.is_none() {
         cpu.tiles.clear();
@@ -966,11 +990,19 @@ fn prepare_walls(
         .ok_or("invalid contour wall record")?;
         cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
     }
+    }
     let count = cpu
         .tiles
         .values()
         .try_fold(0usize, |n, rows| n.checked_add(rows.len()))
         .ok_or("wall count overflow")?;
+    if cpu.simple_edge{
+        if count>LEASE_WALL_CAPACITY{return Err("retained simple edge run cap".into());}
+        info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE prepared revision={} records={count}",page.revision);
+        // Simple mode requires the preallocated two-slot lane, so no compact
+        // intermediate wall mesh/buffer is allocated per dirty revision.
+        return Ok((cpu,None));
+    }
     if count > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
         return Err("retained contour cap".into());
     }
@@ -1985,6 +2017,7 @@ fn synchronize(world: &mut World) {
         if !bounded{state.rejected=Some(key);info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=page-budget",key.id,key.source);return;}
         let frost:FrostSurface=frost.clone();
         if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
+        let simple_edge=state.simple_edge;
         let task=AsyncComputeTaskPool::get().spawn(async move{
             // Existing CPU snow tint uses this exact road-cap admission.
             // Until the experimental shader carries the same packed-road
@@ -1995,7 +2028,7 @@ fn synchronize(world: &mut World) {
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
             let page=SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?;
-            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{support,tiles:BTreeMap::new()},None)?;
+            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,support,tiles:BTreeMap::new()},None)?;
             Ok((page,origin,wall_cpu,prepared))
         });
         info!("SNOW_HEIGHTFIELD_PILOT submitted chunk={:?} source={}",key.id,key.source);
