@@ -5,14 +5,14 @@
 //! the material binding and suppress only the same owned fallback entity.
 use super::*;
 use crate::global_snow_heightfield::{
-    SnowHeightfieldPage, SnowHeightfieldRect, SnowHeightfieldUpload, certify_live_pilot_boundary,
+    SnowHeightfieldPage, SnowHeightfieldRect, SnowHeightfieldUpload, SnowSimpleContourRun, certify_live_pilot_boundary,
 };
 use crate::global_snow_heightfield_material::{
     MAX_SNOW_CONTOUR_WALL_SEGMENTS, SNOW_CONTOUR_WALL_RECORD_BYTES, SnowContourWallMaterial,
     SnowContourWallRecord as GpuWallRecord, SnowHeightfieldMaterial, SnowHeightfieldPlugin,
     exact_heightfield_image, padded_snow_aabb, snow_contour_wall_buffer,
     snow_contour_wall_capacity, snow_contour_wall_material, snow_contour_wall_mesh,
-    snow_heightfield_material, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
+    snow_heightfield_material, snow_heightfield_with_road_tint, exact_road_tint_image, snow_heightfield_road_tint_binding, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
 };
 use bevy::{
     asset::{AssetId, RenderAssetUsages, UntypedAssetId},
@@ -264,6 +264,7 @@ struct WallSupport {
 #[derive(Clone)]
 struct WallCpu {
     simple_edge:bool,
+    simple_runs:BTreeMap<thaw::FrostTileKey,Vec<SnowSimpleContourRun>>,
     support: Arc<WallSupport>,
     tiles: BTreeMap<thaw::FrostTileKey, Vec<GpuWallRecord>>,
 }
@@ -302,6 +303,12 @@ struct WallWitness {
     storage_records: usize,
     stable:bool,
 }
+// Immutable visual road packed field. Actual road classifier, one bounded
+// background chart raster per owned page; no per-melt recomputation.
+struct RoadTintCpu {size:[u32;2],bytes:Vec<u8>}
+#[derive(Clone)]
+struct RoadTintGpu {handle:Handle<Image>,size:[u32;2]}
+impl RoadTintGpu{fn witness(&self)->(AssetId<Image>,[u32;2]){(self.handle.id(),self.size)}}
 #[derive(Clone)]
 struct RenderWitness {
     token: u64,
@@ -309,6 +316,7 @@ struct RenderWitness {
     camera: Entity,
     mesh: AssetId<Mesh>,
     images: [AssetId<Image>; 4],
+    road_tint:Option<(AssetId<Image>,[u32;2])>,
     staged: UntypedAssetId,
     active: UntypedAssetId,
     enabled: bool,
@@ -338,6 +346,7 @@ struct Candidate {
     entity: Entity,
     mesh: Handle<Mesh>,
     mask: Handle<Image>,
+    road_tint:Option<RoadTintGpu>,
     staged: Handle<SnowHeightfieldMaterial>,
     active: Handle<SnowHeightfieldMaterial>,
     suppresses_fallback: bool,
@@ -358,7 +367,7 @@ struct PilotState {
     maps: Option<[Handle<Image>; 3]>,
     worker: Option<(
         Key,
-        Task<Result<(SnowHeightfieldPage, DVec3, WallCpu, Option<PreparedWall>), String>>,
+        Task<Result<(SnowHeightfieldPage, DVec3, WallCpu, Option<PreparedWall>,Option<RoadTintCpu>), String>>,
     )>,
     candidate: Option<Candidate>,
     patch_worker: Option<(
@@ -385,6 +394,7 @@ struct PilotState {
     lease_failed: bool,
     active_slot: usize,
     swap_transition:Option<SwapTransition>,
+    simple_blocked_owner:Option<Key>,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -468,7 +478,7 @@ impl PilotWorkLeaseRead<'_>{pub(super) fn work_lease(&self)->Option<PilotWorkLea
 pub(super) fn work_lease(world:&World)->Option<PilotWorkLease>{lease_certificate(world.get_resource::<PilotState>()?,world.get_resource::<GpuProbe>()?,false)}
 fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:bool)->Option<PilotWorkLease>{
     let a=state.candidate.as_ref()?;let b=state.standby.as_ref()?;let r=probe.request.as_ref()?;let standby=probe.standby.as_ref()?;
-    if !state.lease_requested || !state.lease_armed || state.lease_failed || !a.suppresses_fallback || b.suppresses_fallback || !r.enabled || standby.enabled || r.token!=a.token || r.revision!=a.key.source || r.wall_revision!=a.key.source || probe.ack.load(Ordering::Acquire)!=a.token || r.images[0]!=a.mask.id() || standby.images[0]!=b.mask.id() || !a.key.same_geometry(b.key) || a.mask==b.mask || a.mesh!=b.mesh {return None;}
+    if !state.lease_requested || !state.lease_armed || state.lease_failed || !a.suppresses_fallback || b.suppresses_fallback || !r.enabled || standby.enabled || r.token!=a.token || r.revision!=a.key.source || r.wall_revision!=a.key.source || probe.ack.load(Ordering::Acquire)!=a.token || r.images[0]!=a.mask.id() || standby.images[0]!=b.mask.id() || r.road_tint!=a.road_tint.as_ref().map(RoadTintGpu::witness) || standby.road_tint!=b.road_tint.as_ref().map(RoadTintGpu::witness) || r.road_tint!=standby.road_tint || !a.key.same_geometry(b.key) || a.mask==b.mask || a.mesh!=b.mesh {return None;}
     let certified=if probe.active_ack.load(Ordering::Acquire)==a.token {a.key} else {
         // Prior actual active acknowledgement was checked at atomic swap.
         // Current active preparation is still exact (ack above). The typed
@@ -484,13 +494,14 @@ fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:boo
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) struct PilotLeaseSlotIdentity{pub mask:AssetId<Image>,pub staged_material:UntypedAssetId,pub active_material:UntypedAssetId,pub source:u64,pub wall_buffer:Option<AssetId<ShaderBuffer>>,pub wall_mesh:Option<AssetId<Mesh>>,pub wall_staged_material:Option<UntypedAssetId>,pub wall_active_material:Option<UntypedAssetId>,pub wall_records:usize}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) struct PilotLeaseQaSnapshot{pub slots:[PilotLeaseSlotIdentity;2],pub active_slot:usize,pub chunk:ChunkId,pub source:u64,pub frontier:u64,pub mesh:AssetId<Mesh>,pub token:u64,pub gpu_ack:u64,pub fallback_suppressed:bool,pub simple_edge:bool}
+pub(super) struct PilotLeaseQaSnapshot{pub slots:[PilotLeaseSlotIdentity;2],pub active_slot:usize,pub chunk:ChunkId,pub source:u64,pub frontier:u64,pub mesh:AssetId<Mesh>,pub token:u64,pub gpu_ack:u64,pub fallback_suppressed:bool,pub simple_edge:bool,pub road_tint:Option<AssetId<Image>>}
 pub(super) fn qa_lease_snapshot(world:&World)->Option<PilotLeaseQaSnapshot>{
     let l=work_lease(world)?;let current=qa_snapshot(world)?;let s=world.resource::<PilotState>();let a=s.candidate.as_ref()?;let b=s.standby.as_ref()?;
     let slot=|c:&Candidate|PilotLeaseSlotIdentity{mask:c.mask.id(),staged_material:c.staged.id().untyped(),active_material:c.active.id().untyped(),source:c.key.source,wall_buffer:c.wall.as_ref().map(|w|w.buffer.id()),wall_mesh:c.wall.as_ref().map(|w|w.mesh.id()),wall_staged_material:c.wall.as_ref().map(|w|w.staged.id().untyped()),wall_active_material:c.wall.as_ref().map(|w|w.active.id().untyped()),wall_records:c.wall.as_ref().map_or(0,|w|w.count)};
     let slots=if s.active_slot==0{[slot(a),slot(b)]}else{[slot(b),slot(a)]};
     let simple_edge=a.wall_cpu.as_ref()?.simple_edge;if b.wall_cpu.as_ref().is_none_or(|cpu|cpu.simple_edge!=simple_edge){return None;}
-    Some(PilotLeaseQaSnapshot{slots,active_slot:s.active_slot,chunk:l.chunk,source:l.source,frontier:l.frontier,mesh:current.mesh,token:current.token,gpu_ack:current.gpu_ack,fallback_suppressed:true,simple_edge})
+    let road_tint=a.road_tint.as_ref().map(|r|r.handle.id());if road_tint!=b.road_tint.as_ref().map(|r|r.handle.id()){return None;}
+    Some(PilotLeaseQaSnapshot{slots,active_slot:s.active_slot,chunk:l.chunk,source:l.source,frontier:l.frontier,mesh:current.mesh,token:current.token,gpu_ack:current.gpu_ack,fallback_suppressed:true,simple_edge,road_tint})
 }
 /// Explicit native QA readback only. No pending/provisional or merely
 /// prepared staging candidate can pass this actual active-render witness.
@@ -547,6 +558,7 @@ pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
         || r.camera != c.camera
         || r.mesh != c.mesh.id()
         || r.images[0] != c.mask.id()
+        || r.road_tint!=c.road_tint.as_ref().map(RoadTintGpu::witness)
         || r.staged != c.staged.id().untyped()
         || r.active != c.active.id().untyped()
         || probe.ack.load(Ordering::Acquire) != c.token
@@ -572,7 +584,9 @@ pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
 /// Cheap preliminary route filter for actual nearby resident chunks. A dry
 /// center/corner and current no-water render row are not the full dry proof;
 /// the detached actual pilot candidate must still pass rendered_dry_chunk.
-pub(super) fn qa_route_candidate(world: &World, id: ChunkId) -> bool {
+pub(super) fn qa_route_candidate(world: &World, id: ChunkId) -> bool {qa_candidate_kind(world,id,false)}
+pub(super) fn qa_road_route_candidate(world:&World,id:ChunkId)->bool{qa_candidate_kind(world,id,true)}
+fn qa_candidate_kind(world:&World,id:ChunkId,road:bool)->bool{
     (|| -> Option<()> {
         // Baseline routing needs the same actual terrain/owner checks even
         // when no experimental pilot plugin is installed.
@@ -628,7 +642,7 @@ pub(super) fn qa_route_candidate(world: &World, id: ChunkId) -> bool {
                 bounds.center,
                 bounds.cap_radius_rad * view.terrain.radius_m() + 1.,
             )
-            .is_some()
+            .is_some() != road
         {
             return None;
         }
@@ -928,9 +942,19 @@ fn prepare_walls(
 ) -> Result<(WallCpu, Option<PreparedWall>), String> {
     if cpu.simple_edge {
         let runs=page.extract_simple_edges(dirty,LEASE_WALL_CAPACITY)?;
-        if dirty.is_none(){cpu.tiles.clear();} else {for key in &runs.rebuilt_tiles{cpu.tiles.remove(key);}}
-        for r in runs.records {
+        if dirty.is_none(){cpu.simple_runs.clear();} else {for key in &runs.rebuilt_tiles{cpu.simple_runs.remove(key);}}
+        for r in runs.records {cpu.simple_runs.entry(r.owner_tile).or_default().push(r);}
+        // A dirty fine cell can change one of the shared coarse support
+        // vertices of a retained run outside its own dirty tiles. Recompute
+        // the bounded fixed top support once, then re-encode retained runs
+        // from their exact endpoint barycentric witnesses. No re-extraction
+        // of unrelated contour owners or per-cell source-triangle splits.
+        let frame=LocalFrame::from_axes(cpu.support.origin,DVec3::X,DVec3::Y,DVec3::Z).map_err(str::to_owned)?;
+        let displaced=page.simple_displaced_vertices(frame,SNOW_M as f32)?;
+        cpu.tiles.clear();
+        for r in cpu.simple_runs.values().flatten() {
             let start=(r.body_a-cpu.support.origin).as_vec3();let end=(r.body_b-cpu.support.origin).as_vec3();
+            let [top_a,top_b]=r.interpolated_tops(&displaced).ok_or("invalid merged top endpoint witness")?;
             // Fixed approximate 90-degree visual side; exact run texel
             // start/length/orientation remains encoded in each GPU record.
             let na=r.normal_a.as_vec3();let nb=r.normal_b.as_vec3();
@@ -938,7 +962,7 @@ fn prepare_walls(
             let oct=|n:Vec3|->Option<Vec2>{let d=n.abs().element_sum();if !n.is_finite()||d<=0.{return None;}let n=n/d;let sign=|v:f32|if v<0.{-1.}else{1.};Some(if n.z<0.{Vec2::new((1.-n.y.abs())*sign(n.x),(1.-n.x.abs())*sign(n.y))}else{n.truncate()})};
             let step=match (r.tangent_axis,r.tangent_step){(0,d) if d.abs()==1=>IVec2::new(i32::from(d),0),(1,d) if d.abs()==1=>IVec2::new(0,i32::from(d)),_=>return Err("invalid simple edge step".into())};
             let outward=(end-start).cross((na+nb).normalize_or_zero()).normalize_or_zero();
-            let gpu=GpuWallRecord::new_merged_run(start,end,Vec2::from_array(r.uv_a),Vec2::from_array(r.uv_b),oct(na).ok_or("simple normal A")?,oct(nb).ok_or("simple normal B")?,UVec2::from_array(r.positive_texel),UVec2::from_array(r.zero_texel),step,r.length,outward).ok_or("invalid merged contour record")?;
+            let gpu=GpuWallRecord::new_merged_run_with_top(start,end,Vec2::from_array(r.uv_a),Vec2::from_array(r.uv_b),oct(na).ok_or("simple normal A")?,oct(nb).ok_or("simple normal B")?,UVec2::from_array(r.positive_texel),UVec2::from_array(r.zero_texel),step,r.length,outward,top_a,top_b).ok_or("invalid merged contour record")?;
             cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
         }
     } else {
@@ -1146,6 +1170,27 @@ impl WallCandidate {
         mats.remove(self.active.id());
     }
 }
+fn packed_road_field(layout:&ForestLayout,terrain:&ForestTerrain,grid:streaming::ChunkGrid,page:&SnowHeightfieldPage,n:u32)->Result<RoadTintCpu,String>{
+    let bound=grid.bounds(page.spec.id).ok_or("invalid road tint bounds")?;
+    let rect=page.rect;let radius=terrain.radius_m();
+    if n==0 || !radius.is_finite() || radius<=0. {return Err("invalid road tint chart".into());}
+    // Map differential on a normalized cube face is at most one, so this
+    // conservative chart arc step bounds the raster approximation. Old CPU
+    // tint is per-shell-vertex, this is a sampled immutable visual field.
+    let dim=|cells:u32|((2.*radius*f64::from(cells)/f64::from(n)/0.15).ceil() as u32).max(2);
+    let size=[dim(rect.width),dim(rect.height)];if size.iter().any(|&v|v>1024){return Err("road tint page budget".into());}
+    let mut bytes=Vec::with_capacity((size[0]*size[1]) as usize);
+    let roads=layout.roads_in_cap(bound.center,bound.cap_radius_rad,0.45);
+    for y in 0..size[1]{for x in 0..size[0]{
+        let u=2.*(f64::from(rect.x0)+(f64::from(x)+0.5)*f64::from(rect.width)/f64::from(size[0]))/f64::from(n)-1.;
+        let v=2.*(f64::from(rect.y0)+(f64::from(y)+0.5)*f64::from(rect.height)/f64::from(size[1]))/f64::from(n)-1.;
+        let d=rect.face.direction(u,v);
+        let packed=roads.road_near(d).map_or(0.,|hit|((hit.half_width_m+0.45-hit.centerline_distance_m)/0.8).clamp(0.,1.));
+        if !packed.is_finite(){return Err("invalid packed-road scalar".into());}bytes.push((packed*255.).round() as u8);
+    }}
+    if !bytes.iter().any(|&b|b!=0){info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE road cap includes no positive sampled packed influence chunk={:?}",page.spec.id);}
+    Ok(RoadTintCpu{size,bytes})
+}
 fn stage(
     world: &mut World,
     state: &mut PilotState,
@@ -1154,6 +1199,7 @@ fn stage(
     origin: DVec3,
     wall_cpu: WallCpu,
     prepared_wall: Option<PreparedWall>,
+    road_field:Option<RoadTintCpu>,
 ) -> Option<Candidate> {
     let [width, height] = page.texture_dimensions();
     if page.revision != key.source
@@ -1225,6 +1271,11 @@ fn stage(
         return None;
     }
     let token = state.next_token.checked_add(1)?;
+    let road_tint=if let Some(field)=road_field {
+        let mut road=Image::new(Extent3d{width:field.size[0],height:field.size[1],depth_or_array_layers:1},TextureDimension::D2,field.bytes,TextureFormat::R8Unorm,RenderAssetUsages::MAIN_WORLD|RenderAssetUsages::RENDER_WORLD);
+        road.sampler=ImageSampler::linear();if !exact_road_tint_image(&road){return None;}
+        Some(RoadTintGpu{handle:world.resource_mut::<Assets<Image>>().add(road),size:field.size})
+    }else{None};
     let mask = world.resource_mut::<Assets<Image>>().add(image);
     let corners = page.corner_texels.map(UVec2::from_array);
     let make = |visible| {
@@ -1240,12 +1291,15 @@ fn stage(
             Mat3::IDENTITY,
             origin.as_vec3(),
             visible,
-        )
+        ).map(|m|if let Some(r)=&road_tint{snow_heightfield_with_road_tint(&m,r.handle.clone())}else{m})
     };
     let (Some(a), Some(b)) = (make(false), make(true)) else {
         world.resource_mut::<Assets<Image>>().remove(mask.id());
         return None;
     };
+    let road_id=road_tint.as_ref().map(|r|r.handle.id());
+    if let Some(r)=&road_tint{info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE actual packed road tint chunk={:?} asset={:?} dimensions={:?}",key.id,r.handle.id(),r.size);}
+    if snow_heightfield_road_tint_binding(&a)!=road_id||snow_heightfield_road_tint_binding(&b)!=road_id{return None;}
     state.next_token = token;
     let (staged, active) = {
         let mut mats = world.resource_mut::<Assets<SnowHeightfieldMaterial>>();
@@ -1300,6 +1354,7 @@ fn stage(
         camera,
         mesh: mesh.id(),
         images: [mask.id(), maps[0].id(), maps[1].id(), maps[2].id()],
+        road_tint:road_tint.as_ref().map(RoadTintGpu::witness),
         staged: staged.id().untyped(),
         active: active.id().untyped(),
         enabled: false,
@@ -1336,6 +1391,7 @@ fn stage(
         entity,
         mesh,
         mask,
+        road_tint,
         staged,
         active,
         suppresses_fallback: false,
@@ -1357,6 +1413,7 @@ fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option
     let bounds=world.get::<Aabb>(a.entity).copied()?;
     let mask=world.resource_mut::<Assets<Image>>().add(image);
     let (Some(st),Some(ac))=(snow_heightfield_rebind(&template,mask.clone(),core,false),snow_heightfield_rebind(&template,mask.clone(),core,true))else{world.resource_mut::<Assets<Image>>().remove(mask.id());return None;};
+    let road_tint=a.road_tint.clone();let road_id=road_tint.as_ref().map(|r|r.handle.id());if snow_heightfield_road_tint_binding(&st)!=road_id||snow_heightfield_road_tint_binding(&ac)!=road_id{world.resource_mut::<Assets<Image>>().remove(mask.id());return None;}
     let (staged,active)={let mut mats=world.resource_mut::<Assets<SnowHeightfieldMaterial>>();(mats.add(st),mats.add(ac))};
     let prepared=lease_wall(&wall_cpu)?;
     let mut wall=install_wall(world,a.key.parent,bounds,&staged,&active,Some(prepared)).ok()??;
@@ -1366,10 +1423,10 @@ fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option
     let entity=world.spawn((Name::new("Opt-in inactive fixed snow heightfield slot"),Mesh3d(mesh.clone()),MeshMaterial3d(staged.clone()),Transform::IDENTITY,Visibility::Inherited,ChildOf(key.parent),SceneContactTag::Ignore,bounds)).id();
     let token=state.next_token.checked_add(1)?;state.next_token=token;
     let maps=state.maps.as_ref()?;
-    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
+    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],road_tint:road_tint.as_ref().map(RoadTintGpu::witness),staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
     let mut probe=world.resource_mut::<GpuProbe>();probe.standby=Some(witness);probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
     info!("SNOW_HEIGHTFIELD_LEASE standby staged chunk={:?} source={} token={} shared_mesh={:?} mask={:?} wall_buffer={:?}",key.id,key.source,token,mesh.id(),mask.id(),wall.buffer.id());
-    Some(Candidate{key,token,camera,entity,mesh,mask,staged,active,suppresses_fallback:false,page:Some(page),upload_target:None,wait_frames:0,debt_frames:0,wall_cpu:Some(wall_cpu),wall:Some(wall)})
+    Some(Candidate{key,token,camera,entity,mesh,mask,road_tint,staged,active,suppresses_fallback:false,page:Some(page),upload_target:None,wait_frames:0,debt_frames:0,wall_cpu:Some(wall_cpu),wall:Some(wall)})
 }
 fn reset_journal_if_needed(world: &mut World) {
     if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>() {
@@ -1459,7 +1516,7 @@ fn presentation_switch(
             let grid=st.state().grid();
             let clean_edges=streaming::ChunkEdge::ALL.into_iter().all(|edge|grid.neighbor(k.id,edge).is_some_and(|peer|st.active_request(peer).is_some_and(|other|k.request.compatible_edge(other,grid,edge)&&!p.pending.contains(&peer)&&!sn.async_snow.has_open_edge(peer)&&sn.resident.get(&peer).is_some_and(|row|row.request==other&&st.active_entities(peer).is_some_and(|e|e.0==row.parent)))));
             let exact_latest=b.key.same_geometry(a.key)&&k.source>a.key.source&&bridge.source_sequence()==Some(k.source)&&bridge.area_m2().is_some_and(|x|x.to_bits()==k.area_bits)&&p.pending.frontier(k.id)==k.frontier&&!sn.async_snow.has_open_edge(k.id)&&clean_edges&&p.heightfield_journal.as_ref().is_some_and(|j|j.generation==k.journal_generation&&j.last==Some(k.source))&&b.page.as_ref().is_some_and(|page|page.revision==k.source&&page.pristine_boundary.iter().all(|x|*x))&&b.upload_target.is_none()&&state.patch_worker.is_none();
-            let actual_standby=r.token==b.token&&r.revision==k.source&&r.wall_revision==k.source&&!r.enabled&&r.candidate==b.entity&&r.mesh==b.mesh.id()&&r.images[0]==b.mask.id()&&r.staged==b.staged.id().untyped()&&r.active==b.active.id().untyped()&&b.wall.as_ref().is_some_and(|w|r.wall.as_ref().is_some_and(|rw|rw.entity==w.entity&&rw.buffer==w.buffer.id()&&rw.mesh==w.mesh.id()&&rw.count==w.count&&rw.staged==w.staged.id().untyped()&&rw.active==w.active.id().untyped()&&rw.storage_records==w.storage_records))&&probe.standby_ack.load(Ordering::Acquire)==b.token;
+            let actual_standby=r.token==b.token&&r.revision==k.source&&r.wall_revision==k.source&&!r.enabled&&r.candidate==b.entity&&r.mesh==b.mesh.id()&&r.images[0]==b.mask.id()&&r.road_tint==b.road_tint.as_ref().map(RoadTintGpu::witness)&&r.staged==b.staged.id().untyped()&&r.active==b.active.id().untyped()&&b.wall.as_ref().is_some_and(|w|r.wall.as_ref().is_some_and(|rw|rw.entity==w.entity&&rw.buffer==w.buffer.id()&&rw.mesh==w.mesh.id()&&rw.count==w.count&&rw.staged==w.staged.id().untyped()&&rw.active==w.active.id().untyped()&&rw.storage_records==w.storage_records))&&probe.standby_ack.load(Ordering::Acquire)==b.token;
             let hidden_fallback=shells.get_mut(a.key.fallback).ok().is_some_and(|(p,m,v,l)|p.parent()==k.parent&&m.0.id()==a.key.fallback_mesh&&*v==Visibility::Inherited&&*l==RenderLayers::none());
             if !exact_latest || !actual_standby || !hidden_fallback || !actual_slot(b,false,&mut tops,&mut walls) || probe.active_ack.load(Ordering::Acquire)!=a.token || probe.ack.load(Ordering::Acquire)!=a.token{return;}
             // Validate every exact component first, then swap pre-culling in
@@ -1584,6 +1641,7 @@ fn presentation_switch(
             || request.camera != c.camera
             || request.mesh != c.mesh.id()
             || request.images[0] != c.mask.id()
+            || request.road_tint!=c.road_tint.as_ref().map(RoadTintGpu::witness)
             || request.staged != c.staged.id().untyped()
             || request.active != c.active.id().untyped()
             || !match (&request.wall, &c.wall) {
@@ -1737,7 +1795,11 @@ fn persistent_owner(world: &World, key: Key) -> Result<(), &'static str> {
     Ok(())
 }
 fn candidate_geometry_valid(world: &World, c: &Candidate) -> bool {
-    world.get::<Camera>(c.camera).is_some()
+    let road_id=c.road_tint.as_ref().map(|r|r.handle.id());
+    let materials=world.resource::<Assets<SnowHeightfieldMaterial>>();
+    let wall_materials=world.resource::<Assets<SnowContourWallMaterial>>();
+    let road_matches=[&c.staged,&c.active].into_iter().all(|m|materials.get(m).is_some_and(|m|snow_heightfield_road_tint_binding(m)==road_id))&&c.wall.as_ref().is_none_or(|w|[&w.staged,&w.active].into_iter().all(|m|wall_materials.get(m).is_some_and(|m|snow_heightfield_road_tint_binding(&m.base)==road_id)))&&c.road_tint.as_ref().is_none_or(|r|world.resource::<Assets<Image>>().get(&r.handle).is_some_and(exact_road_tint_image));
+    road_matches && world.get::<Camera>(c.camera).is_some()
         && c.wall
             .as_ref()
             .is_none_or(|w| w.valid(world, c.key.parent, c.suppresses_fallback))
@@ -1816,7 +1878,7 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     if state.lease_failed {
         state.lease_armed=false;
         if !a.suppresses_fallback {
-            let b=state.standby.take().unwrap();let a=state.candidate.take().unwrap();state.rejected=Some(a.key);retire(world,b);retire(world,a);state.patch_worker=None;
+            let b=state.standby.take().unwrap();let a=state.candidate.take().unwrap();state.rejected=key.or(Some(a.key));retire(world,b);retire(world,a);state.patch_worker=None;
             info!("SNOW_HEIGHTFIELD_LEASE retired after CPU handover");
         }
         return;
@@ -1862,7 +1924,9 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
                     req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.wall=Some(w.witness());req.wall_revision=target.source;req.wall_count=count;
                     info!("SNOW_HEIGHTFIELD_LEASE patch queued slot={} base={} target={} token={} mask={:?} wall_buffer={:?}",1-state.active_slot,b.key.source,target.source,token,b.mask.id(),w.buffer.id());
                 }
-                Err(e)=>{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked patch={e}");}
+                Err(e)=>{state.lease_failed=true;
+                    if state.simple_edge && (e.contains("cap")||e.contains("capacity")||e.contains("budget")) {state.simple_blocked_owner=Some(target);info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE bounded fallback owner chunk={:?} source={} reason={e}",target.id,target.source);}
+                    info!("SNOW_HEIGHTFIELD_LEASE revoked patch={e}");}
             }
         }
         return;
@@ -1993,7 +2057,7 @@ fn synchronize(world: &mut World) {
         if let Some((inflight,task))=state.worker.as_mut(){
             if let Some(result)=check_ready(task){let finished=*inflight;state.worker=None;
                 if key==Some(finished){match result{
-                    Ok((page,origin,wall_cpu,prepared))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared);state.candidate=candidate;if state.lease_requested {if let Some(a)=state.candidate.take(){state.active_slot=0;state.lease_armed=false;state.swap_transition=None;state.standby=create_standby(world,&mut state,&a);state.lease_failed=state.standby.is_none();state.candidate=Some(a);}}if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
+                    Ok((page,origin,wall_cpu,prepared,road_field))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared,road_field);state.candidate=candidate;if state.lease_requested {if let Some(a)=state.candidate.take(){state.active_slot=0;state.lease_armed=false;state.swap_transition=None;state.standby=create_standby(world,&mut state,&a);state.lease_failed=state.standby.is_none();state.candidate=Some(a);}}if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
                         let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
                         let mut play=world.resource_mut::<NativeSessionPlay>();
                         let edge=play.bridge.surface().map(|f|f.tile_edge());
@@ -2005,6 +2069,10 @@ fn synchronize(world: &mut World) {
             return;
         }
         let Some(key)=key.filter(|k|state.rejected!=Some(*k))else{return;};
+        if let Some(blocked)=state.simple_blocked_owner {
+            if key.same_geometry(blocked){return;}
+            state.simple_blocked_owner=None;
+        }
         if state.maps.as_ref().is_none_or(|maps|maps.iter().any(|h|world.resource::<Assets<Image>>().get(h).is_none())){return;}
         if camera(world).is_none(){return;}
         let terrain=Arc::clone(&world.resource::<WorldView>().terrain);
@@ -2019,17 +2087,18 @@ fn synchronize(world: &mut World) {
         if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
         let simple_edge=state.simple_edge;
         let task=AsyncComputeTaskPool::get().spawn(async move{
-            // Existing CPU snow tint uses this exact road-cap admission.
-            // Until the experimental shader carries the same packed-road
-            // tint contract, refuse rather than silently alter the road.
+            // Same old CPU road cap. Only explicit simple lease supports the
+            // immutable visual packed field; old exact mode remains unchanged.
             let bound=grid.bounds(key.id).ok_or("invalid pilot chart bounds")?;
-            if layout.road_near(bound.center,bound.cap_radius_rad*terrain.radius_m()+1.).is_some(){return Err("packed-road-tint-unmatched".into());}
+            let road=layout.road_near(bound.center,bound.cap_radius_rad*terrain.radius_m()+1.).is_some();
+            if road&&!simple_edge{return Err("packed-road-tint-unmatched".into());}
             let geometry=build_chunk_mesh(&terrain,grid,key.request.spec).map_err(str::to_owned)?;
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
             let page=SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?;
-            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,support,tiles:BTreeMap::new()},None)?;
-            Ok((page,origin,wall_cpu,prepared))
+            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None)?;
+            let road_field=if road{Some(packed_road_field(&layout,&terrain,grid,&page,frost.face_resolution())?)}else{None};
+            Ok((page,origin,wall_cpu,prepared,road_field))
         });
         info!("SNOW_HEIGHTFIELD_PILOT submitted chunk={:?} source={}",key.id,key.source);
         state.worker=Some((key,task));
@@ -2286,6 +2355,7 @@ fn observe_gpu_one(r:&RenderWitness,ack:&AtomicU64,active_ack:&AtomicU64,meshes:
     });
     let prepared = meshes.get(r.mesh).is_some()
         && r.images.iter().all(|id| images.get(*id).is_some())
+        && r.road_tint.is_none_or(|(id,size)|images.get(id).is_some_and(|g|g.had_data&&g.texture_descriptor.format==TextureFormat::R8Unorm&&g.texture_descriptor.dimension==TextureDimension::D2&&g.texture_descriptor.mip_level_count==1&&[g.texture_descriptor.size.width,g.texture_descriptor.size.height]==size))
         && materials.get(r.staged).is_some()
         && materials.get(r.active).is_some();
     let actual_binding = instances.instances.get(&actual).is_some_and(|m| {
