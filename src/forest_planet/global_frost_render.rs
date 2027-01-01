@@ -3497,6 +3497,29 @@ pub struct GlobalFrostShell {
     terrain_settings: crate::terrain::ForestTerrainSettings,
     nominal: f64,
 }
+/// Borrowed preparation for one immutable native group member. The exact
+/// selection, ordering and per-vertex canonical reads are made once. Every
+/// build still independently charges the original work budget, verifies
+/// every retained tile witness and requires complete reciprocal seam proof.
+pub struct PreparedNativeRefinement<'a> {
+    geometry: &'a ChunkGeometry,
+    terrain: &'a ForestTerrain,
+    frost: &'a FrostSurface,
+    nominal: f64,
+    original_order: &'a [usize],
+    depth: Vec<u8>,
+    triangles: Vec<RefinementTriangle>,
+    selections: Vec<Result<Option<[bool; 3]>, RefinementError>>,
+    work_order: Vec<usize>,
+    work_original: Vec<usize>,
+    outer_count: usize,
+    initial_stats: GlobalFrostStats,
+}
+impl PreparedNativeRefinement<'_> {
+    pub fn build(&self, cache: &mut ExactRefinementCache) -> Result<GlobalFrostShell, String> {
+        GlobalFrostShell::build_prepared_native(self, cache)
+    }
+}
 /// Owned actual outer-edge proof for a complete monolithic candidate. It
 /// contains only indexed snow boundary segments and their immutable source
 /// edge support. The native transaction must separately bind both candidates
@@ -4560,8 +4583,25 @@ impl GlobalFrostShell {
         nominal: f64,
         cache: &mut ExactRefinementCache,
         original_order: &[usize],
-        mut select: impl FnMut(&RefinementTriangle) -> Result<Option<[bool; 3]>, RefinementError>,
+        select: impl FnMut(&RefinementTriangle) -> Result<Option<[bool; 3]>, RefinementError>,
     ) -> Result<Self, String> {
+        Self::prepare_native_refinement(geometry, terrain, frost, nominal, cache, original_order, select)?
+            .build(cache)
+    }
+
+    /// Compute the exact immutable input to repeated bounded native solves.
+    /// A handle borrows the actual geometry, canonical FrostSurface, terrain
+    /// and ordering for its lifetime; it cannot outlive or be rebound to a
+    /// new immutable cut. The caller must prepare anew for a new seam policy.
+    pub fn prepare_native_refinement<'a>(
+        geometry: &'a ChunkGeometry,
+        terrain: &'a ForestTerrain,
+        frost: &'a FrostSurface,
+        nominal: f64,
+        cache: &mut ExactRefinementCache,
+        original_order: &'a [usize],
+        mut select: impl FnMut(&RefinementTriangle) -> Result<Option<[bool; 3]>, RefinementError>,
+    ) -> Result<PreparedNativeRefinement<'a>, String> {
         if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
             return Err("Forest snow/terrain reference radius mismatch".into());
         }
@@ -4711,6 +4751,30 @@ impl GlobalFrostShell {
         preserve_certified_coarse_edges(&earth.indices, &mut selections)?;
         #[cfg(feature = "perf-chrome-trace")]
         drop(select_span);
+        Ok(PreparedNativeRefinement {
+            geometry, terrain, frost, nominal, original_order, depth, triangles,
+            selections, work_order, work_original, outer_count, initial_stats: stats,
+        })
+    }
+
+    fn build_prepared_native(
+        prepared: &PreparedNativeRefinement<'_>,
+        cache: &mut ExactRefinementCache,
+    ) -> Result<Self, String> {
+        let geometry = prepared.geometry;
+        let terrain = prepared.terrain;
+        let frost = prepared.frost;
+        let nominal = prepared.nominal;
+        let earth = &geometry.earth;
+        let n = prepared.triangles.len();
+        let original_order = prepared.original_order;
+        let depth = &prepared.depth;
+        let triangles = &prepared.triangles;
+        let selections = &prepared.selections;
+        let work_order = &prepared.work_order;
+        let work_original = &prepared.work_original;
+        let outer_count = prepared.outer_count;
+        let mut stats = prepared.initial_stats.clone();
         #[cfg(feature = "perf-chrome-trace")]
         let solve_span = bevy::log::info_span!("forest_snow_native_resolve").entered();
         // Selected exact fragments remain immutable and shared. No work
@@ -4855,7 +4919,7 @@ impl GlobalFrostShell {
                 vertices: Vec::with_capacity(earth.vertices.len() + extra_vertices),
                 indices: Vec::with_capacity(stats.coarse_triangles * 3 + extra_indices),
             };
-            for (&v, &scalar) in earth.vertices.iter().zip(&depth) {
+            for (&v, &scalar) in earth.vertices.iter().zip(depth) {
                 shell
                     .vertices
                     .push(displaced_snow_vertex(v, scalar, nominal));
@@ -4884,7 +4948,7 @@ impl GlobalFrostShell {
                 )),
             )
         };
-        Ok(Self {
+        Ok(GlobalFrostShell {
             spec: geometry.spec,
             chunk_origin_body: geometry.chunk_origin_body,
             shell,
@@ -8159,6 +8223,17 @@ mod tests {
         let snapshot = frost.compact_snapshot(limits).unwrap();
         let mut old_cache = ExactRefinementCache::default();
         let mut new_cache = ExactRefinementCache::default();
+        let mut selection_calls = 0;
+        let mut query = ResidentFrostLookup::new(&frost);
+        let prepared = GlobalFrostShell::prepare_native_refinement(
+            &g, &terrain, &frost, NOMINAL, &mut new_cache, &order,
+            |t| {
+                selection_calls += 1;
+                Ok((order[t.triangle_index] < 14 || query.intersects_refinement(t)?)
+                    .then_some([false; 3]))
+            },
+        ).unwrap();
+        assert_eq!(selection_calls, count);
         let mut deferred = 0;
         let mut complete = None;
         for _ in 0..32 {
@@ -8181,22 +8256,7 @@ mod tests {
                 },
             )
             .unwrap();
-            let mut query = ResidentFrostLookup::new(&frost);
-            let native = GlobalFrostShell::build_with_cached_refinement_deferred_assembly(
-                &g,
-                &terrain,
-                &frost,
-                NOMINAL,
-                &mut new_cache,
-                &order,
-                |t| {
-                    Ok(
-                        (order[t.triangle_index] < 14 || query.intersects_refinement(t)?)
-                            .then_some([false; 3]),
-                    )
-                },
-            )
-            .unwrap();
+            let native = prepared.build(&mut new_cache).unwrap();
             assert_eq!(native.stats, old.stats);
             assert_eq!(native.refined_triangles, old.refined_triangles);
             assert_eq!(
@@ -8224,6 +8284,8 @@ mod tests {
             assert!(native.outer_seam_witness(&g, ChunkEdge::UMin).is_err());
         }
         assert!(deferred > 0, "actual bounded work deferral required");
+        assert_eq!(selection_calls, count, "native retry reselected its immutable cut");
+        drop(prepared);
         let native = complete.expect("strict real exact candidate must converge");
         assert!(!native.shell.indices.is_empty());
         assert_eq!(snapshot, frost.compact_snapshot(limits).unwrap());

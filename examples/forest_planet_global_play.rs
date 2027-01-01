@@ -5787,9 +5787,20 @@ fn build_snow_candidate_cpu(
 )->Result<SnowCandidate,String>{
     game_cpu_span!("game_snow_candidate_cpu");
     seam.needed.clear();seam.witnesses.clear();
+    let mut actual=ResidentFrostLookup::new(frost);
+    let (geometry,plan,dirty)=prepare_snow_candidate_geometry(grid,terrain,frost,exact_geometry,camera,partner_camera,id,request,prior_refined,&mut actual)?;
+    let shell=if dirty {
+        prepare_dirty_snow_candidate(&geometry,terrain,frost,&plan,&mut actual,cache,seam)?.build(cache)?
+    }else{GlobalFrostShell::build(&geometry,terrain,frost,SNOW_M)?};
+    finish_snow_candidate_cpu(grid,terrain,layout,layout_radius_m,frost,local_frontier,id,request,prior_refined,&geometry,&plan,dirty,shell,page_diagnostic,seam)
+}
+fn prepare_snow_candidate_geometry(
+    grid:streaming::ChunkGrid,terrain:&ForestTerrain,frost:&FrostSurface,
+    exact_geometry:bool,camera:Option<(CameraPose,f64)>,partner_camera:Option<(CameraPose,f64)>,
+    id:ChunkId,request:ChunkMeshRequest,prior_refined:&[usize],actual:&mut ResidentFrostLookup<'_>,
+)->Result<(preview_streaming_mesh::ChunkGeometry,SnowWorkPlan,bool),String>{
     let mut geometry =
         build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
-    let mut actual=ResidentFrostLookup::new(frost);
     // The historical fleet coverage-mask route remains deliberately coarse.
     // Every actual native shell otherwise derives the refinement candidates
     // from current canonical Frost, not a lifetime list of changed keys.
@@ -5823,9 +5834,14 @@ fn build_snow_candidate_cpu(
     } else {
         SnowWorkPlan::identity(count)
     };
-    let order = plan.order();
 
-    let mut shell = if dirty {
+    Ok((geometry,plan,dirty))
+}
+fn prepare_dirty_snow_candidate<'a>(geometry:&'a preview_streaming_mesh::ChunkGeometry,terrain:&'a ForestTerrain,
+    frost:&'a FrostSurface,plan:&'a SnowWorkPlan,actual:&mut ResidentFrostLookup<'_>,
+    cache:&mut ExactRefinementCache,seam:&SnowSeamBuild,
+)->Result<global_frost_render::PreparedNativeRefinement<'a>,String>{
+    let order=plan.order();
         // A dirty tile can touch two actual adjacent triangles. Select
         // both through canonical tile intersection. At outer chunk
         // edges, keep the old shared chord until exact cross-chunk
@@ -5837,8 +5853,8 @@ fn build_snow_candidate_cpu(
                 edge_pairs.insert((pair[0].min(pair[1]), pair[0].max(pair[1])));
             }
         }
-        GlobalFrostShell::build_with_cached_refinement_deferred_assembly(
-            &geometry,
+        GlobalFrostShell::prepare_native_refinement(
+            geometry,
             terrain,
             frost,
             SNOW_M,
@@ -5858,10 +5874,16 @@ fn build_snow_candidate_cpu(
                 });
                 Ok(Some(preserve))
             },
-        )?
-    } else {
-        GlobalFrostShell::build(&geometry, terrain, frost, SNOW_M)?
-    };
+        )
+}
+fn finish_snow_candidate_cpu(
+    grid:streaming::ChunkGrid,terrain:&ForestTerrain,layout:&ForestLayout,layout_radius_m:f64,frost:&FrostSurface,
+    local_frontier:u64,id:ChunkId,request:ChunkMeshRequest,prior_refined:&[usize],
+    geometry:&preview_streaming_mesh::ChunkGeometry,plan:&SnowWorkPlan,dirty:bool,mut shell:GlobalFrostShell,
+    page_diagnostic:Option<forest_snow_pages::SnowPageKey>,seam:&mut SnowSeamBuild,
+)->Result<SnowCandidate,String>{
+    let order=plan.order();
+    let count=geometry.earth.indices.len()/3;
     let refined_original = shell
         .refined_triangles
         .iter()
@@ -5925,7 +5947,7 @@ fn build_snow_candidate_cpu(
                 let mut actual_pages=ResidentFrostLookup::new(frost);
                 let mut edge_pairs=BTreeSet::new();
                 for edge in &geometry.earth_edges {for pair in edge.windows(2){edge_pairs.insert((pair[0].min(pair[1]),pair[0].max(pair[1])));}}
-                let page_plan=global_frost_render::ExactFrostPagePlan::new(&geometry,terrain,frost,SNOW_M,order,|t|{
+                let page_plan=global_frost_render::ExactFrostPagePlan::new(geometry,terrain,frost,SNOW_M,order,|t|{
                     if !plan.was_refined(order[t.triangle_index])&&!actual_pages.intersects_refinement(t)?{return Ok(None);}
                     let idx=&geometry.earth.indices[t.triangle_index*3..t.triangle_index*3+3];
                     Ok(Some(std::array::from_fn(|i| edge_pairs.contains(&(idx[i].min(idx[(i+1)%3]),idx[i].max(idx[(i+1)%3]))))))
@@ -5980,7 +6002,7 @@ fn build_snow_candidate_cpu(
             .copied()
             .collect();
     }
-    for &edge in &seam.open{seam.witnesses.insert(edge,shell.outer_seam_witness(&geometry,edge)?);}
+    for &edge in &seam.open{seam.witnesses.insert(edge,shell.outer_seam_witness(geometry,edge)?);}
     let chunk_frame =
         LocalFrame::from_axes(shell.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z)
             .map_err(str::to_owned)?;
@@ -6288,12 +6310,27 @@ fn submit_active_snow_seam_group(snow:&mut GlobeSnow,play:&SnowSyncRead<'_>,stre
         let stop=AtomicBool::new(false);
         let run_member=|i:usize,retry:&mut PendingSnowRefinement|->Result<SnowGroupReady,SnowGroupMemberFailure>{
             let row=worker_key.rows[i];
+            if cancelled.load(Ordering::Relaxed){return Err(SnowGroupMemberFailure::Superseded);}
+            if stop.load(Ordering::Relaxed){return Err(SnowGroupMemberFailure::PeerStopped);}
+            // Exactly one immutable member preparation per admitted group job.
+            // A superseded or expanded group discards this borrowed handle;
+            // only the existing bounded revalidated tile cache can survive.
+            let mut actual=ResidentFrostLookup::new(&frost);
+            let (geometry,plan,dirty)=prepare_snow_candidate_geometry(grid,&terrain,&frost,true,camera,partner_camera,row.id,row.request,&prior[i],&mut actual)
+                .map_err(SnowGroupMemberFailure::Fatal)?;
+            let prepared=if dirty{Some(prepare_dirty_snow_candidate(&geometry,&terrain,&frost,&plan,&mut actual,&mut retry.cache,&retry.seam)
+                .map_err(SnowGroupMemberFailure::Fatal)?)}else{None};
             loop{
                 if cancelled.load(Ordering::Relaxed){return Err(SnowGroupMemberFailure::Superseded);}
                 if stop.load(Ordering::Relaxed){return Err(SnowGroupMemberFailure::PeerStopped);}
-                let result=build_snow_candidate_cpu(grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
-                    row.frontier,row.id,row.request,&prior[i],&mut retry.cache,None,&mut retry.seam)
-                    .map_err(SnowGroupMemberFailure::Fatal)?;
+                retry.seam.needed.clear();retry.seam.witnesses.clear();
+                let result={
+                    game_cpu_span!("game_snow_candidate_cpu");
+                    let shell=match &prepared{Some(p)=>p.build(&mut retry.cache),None=>GlobalFrostShell::build(&geometry,&terrain,&frost,SNOW_M)}
+                        .map_err(SnowGroupMemberFailure::Fatal)?;
+                    finish_snow_candidate_cpu(grid,&terrain,&layout,terrain.radius_m(),&frost,row.frontier,row.id,row.request,&prior[i],&geometry,&plan,dirty,shell,None,&mut retry.seam)
+                        .map_err(SnowGroupMemberFailure::Fatal)?
+                };
                 match result{
                     SnowCandidate::Ready(mesh,refined)=>return Ok(SnowGroupReady{mesh,refined,seams:std::mem::take(&mut retry.seam.witnesses)}),
                     SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)=>{
