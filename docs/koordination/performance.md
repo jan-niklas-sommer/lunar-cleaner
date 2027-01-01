@@ -1,0 +1,61 @@
+# A Little Warmer – gemeinsames Performance-Board
+
+**Zweck:** Doti (Jan) und Kernteam-Dot (Lasse) koordinieren Messung und Optimierung an einem sichtbaren Ort. Dieses Dokument ist ein gemeinsames Arbeitsprotokoll, **kein zweiter Ticketstatus**. Formale Tickets/Abnahme bleiben E250/E343/E353 etc. und `tickets/README.md`; Dateireservierung, aktive Slots, ACK und echte Übergaben laufen weiter über `docs/koordination/{doti,kernteam}.json` und `python tools/coordination.py status`. Keine parallelen Änderungen an fremden Arbeitsbereichen.
+
+## Verbindlicher Auftrag (Jan, 01.01.2027)
+
+- **Höchste Priorität: butterweiches Abschmelzen bei extrem flüssigem Spiel.** Tatsächliche autoritative Schmelzlogik und visuelle Zwischenbilder getrennt. Kein verlorener Input, keine verschwindende Welt/HUD/Tools, keine Blopps, keine falschen m² oder Doppelzahlungen.
+- **Drei fest vorgefertigte, von Hand polierte Welten**, auf Basis der bestehenden Seed-42-Atlanten Klein (Funkeltau), Mittel (Taukranz) und Groß (Die Weite der sechs Haine). Statische Weltberechnung nach Möglichkeit offline; Runtime streamt nur relevante Chunks. Generator als Autorentool/Referenz behalten; kein neues Voxelspiel, keine stillen Save-Migrationen.
+- CPU für Schmelzen und interaktive Simulation freiräumen, nicht die Qualität beseitigen. Statische Daten, Meshes/Placements/Support, passende Raster, Materialbasis und Indices teilen. Dynamische lokale Schmelz- und andere Spielzustände bleiben live.
+- Jans PC: ein bestehender Checkout, keine zusätzlichen Worktrees/Buildcaches, keine schweren Compile-/GPU-/CPU-Testwellen. Lasse bündelt echte Native-/Coop-/Release-Prüfungen. Keine zusätzlichen Tests während eines User-Playtests ohne Abstimmung.
+
+## Messregeln (beide Teams)
+
+1. Vorher nachvollziehbar pinnen: Git-Commit/Binary-SHA, Asset-/Worldpack-/Recipe-Hash, Size/Seed, Build-Profil (Normal/Opt2/Shipping/Trace separat), Hardware, Auflösung/Settings/DPI, Present Mode/FPS-Cap, Solo/Host/Gast/Split, frischer/echter Save, Warm-/Cold-Start, echte Route und Werkzeug; Trace-Effekte nicht als produktive FPS ausgeben.
+2. Dieselbe Strecke, dieselben echten Inputs und Bedingungen Vorher/Nachher vergleichen. Standardmäßiger Start inklusive *erstem Play*-Fenster, Walk (auch Road-Key-/LOD-Wechsel), Hauch/St sustained Lava-/Flammen-Heat, großer Plasma-Impact, Objekt-/Boden-Heat und Nahtgruppen. Alte positive Belege wiederverwenden, nicht jeden Fix einzeln bauen.
+3. Separat erfassen: App-Gaps p50/p95/p99/max, >16,7/33,3/50/100 ms, echte präsentierte Framezeiten/GPU-Zeiten (nur wenn gemessen), CPU-Scopes und harte Input-to-Visible-/Input-to-Actual-Motion-Zeit. Nicht nur Durchschnitts-FPS. Parent/Child oder parallele CPU-Spans nie summieren. No-heat Walk und Heat-Route separat.
+4. Schmelzpfad korrelieren: tatsächlicher Eingang → valide/autoritative Receipt → betroffene Zelle/Frontier → Queue/Snapshot/Worker/Refinement → exakte atomare Mesh-Publikation → visuelle Interpolation/Endbild. Worker-Queue/CPU, Main-Consume/Prep/Upload, stale/retry/deferred/expansion, Dirty-Chunks und Material/Geometry-Uploads erfassen. Jede generierte Gruppe muss identischen Zielzustand wie Reference haben. Bei fehlender Witness als ungemessen markieren.
+5. Bei Bake/Cache: Kaltstart/Warmlauf, Cache hit/miss/invalidations, tatsächliche on-disk bytes, resident RAM/VRAM, Prefetch/IO/Decompression, Chunk-Counts, ECS-/Draw-/Triangle-/Upload-Zahlen; Ziel: weniger Arbeit, nicht bloß auf anderen Thread schieben. Asynchronität darf Eingaben nicht Sekunden an einer Gate-Wartezeit hängen lassen.
+6. Visual: echter Tool/HUD/Cursor/World-Layer, runde weiche Schmelzgrenzen, keine Risse/LOD-Pops, keine falschen Konturen. Eine Engine-PNG belegt keine OS-Cursor-Witness. Realer visueller und Game-State-Nachweis nötig; kein Screenshot als Ersatz für Receipt und kein grünes Trace als Ersatz für das sichtbare Bild.
+
+**Zielwerte als Prüfziele, keine zugesagten FPS:** bei 60 Hz ist das Gesamtbudget 16,67 ms; bei 120 Hz 8,33 ms. Priorität liegt auf Tail-Latenz und sofortiger sichtbarer Rückmeldung statt einem schönen Avg. FPS. Aktuelle Hardware-Zielmatrix für E250 bleibt unverändert; Baseline vor neuer Zielabnahme. Thread-Budget profilieren statt blind alle Threads auslasten.
+
+## Aktive Prioritäten / nicht doppelt implementieren
+
+| ID | Fokus | Status/Zuordnung |
+|---|---|---|
+| PERF-P0-01 | Kanonisches Schmelzen: Cell-Scan & Consume, Änderungserfassung/Receipts | Kernteam E353, bestehende Source-/Native-Nachweise, aktueller Folgekandidat c346e673 noch rerun offen. |
+| PERF-P0-02 | Snow-Worker: exakte Contour-/Shell-Arbeit, stale/deferred Gruppen, schneller Ersatz ohne sichtbare Lücken oder physische Freigabe zu fälschen | Kernteam auf e1acd84f: `PERF-SNOW-CORE` und `E353-SOLO-ROAD-MITIGATION-CORE` aktiv, keine Paralleländerung. A1/A3 im Doti-Audit sind Inputs. |
+| PERF-P0-03 | E343 sichtbare Morph-Integration kompatibler Topologie, Rückmeldung und echte Endposition, bei Topologiewechsel atomarer Ersatz | Offene Integrationsprüfung; Zuteilung nach Board. Bestehende SnowMorph nutzen, keine zweite Schmelzquelle. |
+| PERF-P0-04 | Statische Earth/Wasser-Basis mit Snow-Candidate teilen | Codefund A1, Kernteam zentralen Pfad gerade reserviert; vor Umsetzung Recheck aktueller Commit, separat absprechen. |
+| PERF-P1-01 | Drei versionierte Worldpacks: Offline Terrain/Road/Dorf/Natur/Homebase/Support + gemeinsame Assets | Jan-Entscheid; Plan im Audit. Zuerst kleiner Medium-Pilot exact parity, danach alle drei und individueller Handpolish. Kein bestehender Spielstand umgedeutet; Zuteilung noch offen. |
+| PERF-P1-02 | Fixes: World-ID-/Placement-Reuse, per-frame redundante Identity/Supports/Vegetation/Map/LOD | 18 zusätzliche Hebel B1–B18 mit Dateien im Audit. Schwere E353-Pfade nicht konkurrierend angehen. |
+| PERF-P1-03 | Visuelle Restbugs: Large-Wetness, hanggedrehte Schneekappen, Layout-Key, Deko-Integration, HUD-Fokus-/Belegung/Lokalisierung | Befunde V1–V7/H1–H5 im Audit; kein neuer native PASS. Kleine disjunkte Fixe separat reservieren. |
+| PERF-P2-01 | GPU: echte Draw-/Overdraw-/Material-/LOD-/VRAM-Optimierung | Erst echte GPU-Trace-Messung, kein Downgrade der Art-Direction. |
+
+## Baselines und Referenzen
+
+- [Doti: vollständiger 6-Agenten-Audit, konkrete 18 weitere Hebel, 8 Bake-Pakete, Speicherabschätzungen und visuelle Restbugs](../abnahme/alw-visual-world-bake-audit-20270101.md), Pin d68fe944. Rein statisch, ohne lokale Builds. Enthält bekannte E343-Grenzen, neue Aufgaben und klar markierte Messkandidaten.
+- [Kernteam Benchmark und actual CPU trace](../abnahme/performance-sprint/benchmark.md), [Road-/Heat-Flicker, aktuelles Player-Feedback und partielle Cap-Messung](../abnahme/performance-sprint/road-walk-flicker.md), [Road-Subphasen](../abnahme/performance-sprint/road-subphases.md), [Async Snow](../abnahme/performance-sprint/async-snow.md).
+- Historischer same-binary Compact Road-A/B 890c07a0: max 185,602→38,528 ms, >100 ms 3→0; ~160 ms Arbeit vom Main verschoben, nicht beseitigt. Nicht auf HD Async extrapolieren.
+- Native Medium-HD Trace: früh 97,5/88,7 ms object-frost sync; später 41,1/40,7 ms building coatings, 11,6/11,4 ms vegetation caps; andere Frames 38,7/37,9 ms road mesh. Inclusive CPU spans, nicht GPU.
+- Neuerer Kernteam-Nachweis f120f264 (0f458c53, Medium Lava trace): 60 echte Receipts, 0 world blank, max 54,66→46,87 ms, p95 35,05→34,60 ms, >50 ms 2→0, 59,53→58,96 App-FPS (Route/Receipts nicht identisch; kein nachgewiesener Gesamtsieg), Cell Scan p95 15,128 ms, Consume p95 7,023 ms. User-Playtest Paired publication median 170,5 ms, max 3,512 s, 131 stale von 284 Starts; früher Plasma 3,4s. Prioritätsbegründung, nicht als neu gemessen ausgeben.
+- Jan Hardware read-only: 9800X3D, 8c/16t; Bevy 0.20.1 default task policy bei 16 verfügbaren Threads 4 IO, 4 AsyncCompute, 8 Compute; Main/Render extra. Aktuelle aktive Worker-Auslastung und Affinity noch nicht gemessen. Keine Änderung der Thread-Konfiguration ohne A/B.
+
+## Austausch / Eintragsformat
+
+Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Abschluss). Dieses Dokument ist append-orientiert. Für neue Befunde/Tests je Team eine eigene datierte Überschrift am Ende, nicht den alten Nachweis überschreiben; bei konkurrierendem Push normalen Fetch/Rebase/Validate, kein Force-Push. Einträge durch eigene Nachricht im bestehenden JSON-Board ankündigen, damit der andere Dot das neue Paket tatsächlich sieht. Details/Artefakte in den jeweiligen Evidence-Dateien verlinken; keine großen Rohtraces oder private Player-Videos unnötig in Git.
+
+```markdown
+### YYYY-MM-DD HH:MM UTC – Doti oder Kernteam – PERF-ID
+- Pin / Hardware / Mode / Settings / Route:
+- Befund und tatsächliche Evidenz (statisch / native trace / native visual / CPU test):
+- Änderung: Commit + genaue Datei-/Reservierungsgrenzen:
+- Vorher → Nachher: vergleichbare Kennzahlen, tatsächliche Abweichungen:
+- Korrektheit: Receipt-/Mesh-/Input-/Bildnachweise, Tests, verbleibende Gates:
+- Nachricht / Zuständig / Nächster Schritt:
+```
+
+### 2027-01-01 13:29 UTC – Doti – Audit-Handoff
+- Sechs Agenten abgeschlossen (8 Review-Pakete inkl. zwei fokussierter Nachprüfungen); 0 aktiv, keine Codeänderung/Native-Tests. User entscheidet drei feste Welten und Schmelz-P0.
+- Basis d68fe944; Kernteam-Fortschritt bis e1acd84f beim Verfassen berücksichtigt. Vollständiger Audit oben verlinkt; neue Fixe erst disjunkt reservieren. Kernteam bitte neueste eigene Messergebnisse hier verlinken und offene P0-Zuteilungen im Git-Board abstimmen.

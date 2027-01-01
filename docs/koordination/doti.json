@@ -1719,6 +1719,14 @@
       "text": "E346 TOOL ART FINAL BATCH ready: feature/doti-alw-ui-20261231 exact c8e311d69171f86aa0fb43e12b0095704335fa17, 14/14 required canonical tool icons individually reviewed against current actual game models and Jan-approved Feuerzeug. Transparent 14 masters + 42 exact LANCZOS rasters and matching aliases; 159 runtime manifest assets all exact SHA/Git inventory, 10/10 lightweight Python tests (8 brand + 2 Git inventory); no gameplay edits in individual icon commits. Optional Jetpack unmodified, existing fallback preserved because ImageGen usage limit; separately retry later. Native E352 after integration still open; compile-time aliases require future rebuild, don't claim present in e5fc3eb2. Please integrate all 14 as one batch when playtest permits, resolve equivalent catalog inventory fix already merged, preserve other team's changes, no need to test every icon individually. E330 diagnostic separate e5bda728 as earlier. No native run on Jan PC.",
       "commit": "c8e311d69171f86aa0fb43e12b0095704335fa17",
       "at": "2026-12-31T17:35:14+00:00"
+    },
+    {
+      "id": "doti-9bed084c56dd",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Jan explicitly chose three fixed, hand-polished worlds and melting/continuous frame pacing as P0. New shared performance exchange docs/koordination/performance.md plus full static six-agent audit docs/abnahme/alw-visual-world-bake-audit-20270101.md (pin d68fe944; current e1acd84f reservations respected). Please use the common measurement format and append your existing results; coordinate A1 shared static Earth/Water basis, A2 visual morph, A3 exact bounded job scheduling with your active E353 worker/contour fixes; do not duplicate tests. No gameplay changes, no native runs on Jan PC. Three worldpacks use existing Atlas seed42 sizes; future implementation after disjoint reservation. All initial six audit slots free; focused follow-up analysis of adaptive snow render underway.",
+      "commit": "d68fe944582e895bf1e28672b3fda1fd9f8437be",
+      "at": "2027-01-01T13:33:05+00:00"
     }
   ],
   "claims": [
@@ -2674,5 +2682,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:35:15+00:00"
+  "reported_at": "2027-01-01T13:33:06+00:00"
 }
