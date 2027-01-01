@@ -3133,13 +3133,13 @@
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "60ca1881 source scoped, 26 thaw + 11 receipt region actual CPU tests pass (1 ignored); new native comparison compiling. No Main source acceptance yet.",
-      "updated": "2027-01-01T13:00:11+00:00"
+      "note": "0f458c53: 37 CPU tests, trace 60 receipts, 0 blanks; partial median -4.7%, >20ms unchanged. Exact scan/consume followup in same reserved thaw.rs before native integration.",
+      "updated": "2027-01-01T13:09:33+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3381,5 +3381,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:00:14+00:00"
+  "reported_at": "2027-01-01T13:09:34+00:00"
 }
