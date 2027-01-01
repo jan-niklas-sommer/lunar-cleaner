@@ -399,6 +399,10 @@ pub struct FrostSurface {
     tiles: TileStore,
     partial_cache: Option<PartialCapCache>,
     partial_geometry: PartialGeometryCache,
+    // One exact fully paid whole-cap witness. This is safe across the only
+    // in-place production mutations (monotonic scalar reductions and min
+    // replica merges). Clone/load/new construction drop it explicitly.
+    exhausted_whole_cap: Option<([u64;3],u64)>,
 }
 
 // Read-through, exact-direction-only work cache. Not serialized, replicated or
@@ -454,6 +458,7 @@ impl Clone for FrostSurface {
             tiles: self.tiles.clone(),
             partial_cache: None,
             partial_geometry: PartialGeometryCache::default(),
+            exhausted_whole_cap: None,
         }
     }
 }
@@ -502,6 +507,7 @@ impl FrostSurface {
             tiles: TileStore::legacy(),
             partial_cache: None,
             partial_geometry: PartialGeometryCache::default(),
+            exhausted_whole_cap: None,
         })
     }
     /// Explicit new storage only. The caller must select a matching
@@ -768,10 +774,12 @@ impl FrostSurface {
         let center=unit(center).ok_or("invalid brush direction")?;
         if !radius_m.is_finite()||radius_m<=0.{return Err("invalid brush radius".into())}
         let chord=2.*((radius_m/self.radius_m).min(std::f64::consts::PI)*0.5).sin();
-        if self.partial_cache.as_ref().is_some_and(|c|c.matches(center,chord)&&c.exhausted){return Ok(false)}
+        if self.exhausted_whole_cap==Some((center.to_array().map(f64::to_bits),chord.to_bits()))
+            ||self.partial_cache.as_ref().is_some_and(|c|c.matches(center,chord)&&c.exhausted){return Ok(false)}
         let center_cell=self.cell_at(center).ok_or("invalid centre cell")?;
         let from=self.frost_cell(center_cell).ok_or("invalid centre frost")?;
-        if from>0&&from>FULL_FROST-self.coverage_steps(center_cell,center,chord){return Ok(true)}
+        if from>0&&from>FULL_FROST-self.bounded_coverage_steps_with_area(center_cell,center,chord,
+            ||self.cell_area_m2(center_cell).unwrap(),Some(from)){return Ok(true)}
         let(mut nodes,mut cells)=(MAX_COMPACT_BRUSH_NODES,MAX_FINE_SCAN_CELLS);
         for face in FrostFace::ALL{
             if self.query_cold_cap(face,0,0,self.face_resolution,center,chord,&mut nodes,&mut cells)?{return Ok(true)}
@@ -812,7 +820,8 @@ impl FrostSurface {
                     Some(FrostTileState::Mixed(bytes))=>bytes[index],
                     Some(FrostTileState::Clear)=>0,
                 };
-                if from>0&&from>FULL_FROST-self.coverage_steps_with_area(cell,center,chord,||areas.cell_area(self,cell)){return Ok(true)}
+                if from>0&&from>FULL_FROST-self.bounded_coverage_steps_with_area(cell,center,chord,
+                    ||areas.cell_area(self,cell),Some(from)){return Ok(true)}
             }}
             return Ok(false)
         }
@@ -1266,6 +1275,82 @@ impl FrostSurface {
             .floor()
             .clamp(0.0, f64::from(FULL_FROST))) as u8
     }
+    /// Exact old depth-eight classifier with an integer dyadic witness. Each
+    /// accepted node contributes 4^(8-depth) leaf units; every unresolved
+    /// node contributes between zero and its full leaf weight. All original
+    /// fractions are multiples of 2^-16, so their recursive binary sums were
+    /// exact. We may stop only when BOTH extrema quantize to the same old
+    /// scalar, or both answer the requested read-only availability threshold.
+    /// A returned threshold-class representative is never used for mutation.
+    fn bounded_coverage_steps_with_area(
+        &self, cell: FrostCell, center: DVec3, chord: f64,
+        area: impl FnOnce() -> f64, query_from: Option<u8>,
+    ) -> u8 {
+        let x=f64::from(cell.x);let y=f64::from(cell.y);let face=cell.face;
+        let d=face.direction(self.grid_uv(x+0.5),self.grid_uv(y+0.5)).distance(center);
+        let bound=2.0_f64.sqrt()/f64::from(self.face_resolution);
+        if d+bound<=chord||chord>=2.0{return FULL_FROST;}
+        if d>chord+bound{return 0;}
+        let area=area();
+        if !area.is_finite()||area<=0.0{
+            return self.coverage_steps_with_area(cell,center,chord,||area);
+        }
+        // Same f64 operation order as coverage_steps_from_fraction. Only
+        // geometry-invariant terms are shared between the two extrema.
+        let umax=self.grid_uv(x).abs().max(self.grid_uv(x+1.0).abs());
+        let vmax=self.grid_uv(y).abs().max(self.grid_uv(y+1.0).abs());
+        let span=2.0/f64::from(self.face_resolution);
+        let denom=(1.0+umax*umax+vmax*vmax).powf(1.5);
+        const TOTAL:u32=1u32<<(2*COVERAGE_DEPTH);
+        let quantize=|leaves:u32|->u8{
+            if leaves==0{return 0;}
+            if leaves==TOTAL{return FULL_FROST;}
+            let f=f64::from(leaves)/f64::from(TOTAL);
+            let lower=f*span*span*self.radius_m*self.radius_m/denom;
+            ((lower/area*f64::from(FULL_FROST)).floor().clamp(0.0,f64::from(FULL_FROST)))as u8
+        };
+        let agrees=|a:u8,b:u8|query_from.map_or(a==b,|from|
+            (from>FULL_FROST-a)==(from>FULL_FROST-b));
+        // Depth-first stack is bounded by 3 siblings per ancestor. Push in
+        // reverse of the historical NW,NE,SW,SE order. The root was already
+        // classified ambiguous, so begin with its four real children.
+        let mut stack=[(0.0,0.0,0.0,0u8);1+3*COVERAGE_DEPTH as usize];
+        stack[..4].copy_from_slice(&[(x+0.5,y+0.5,0.5,1),(x,y+0.5,0.5,1),(x+0.5,y,0.5,1),(x,y,0.5,1)]);
+        let mut len=4usize;
+        let(mut accepted,mut unresolved)=(0u32,TOTAL);
+        let mut check=0u32;
+        while len>0{
+            len-=1;
+            let(x,y,size,depth)=stack[len];
+            let weight=1u32<<(2*(COVERAGE_DEPTH-depth));
+            let middle=face.direction(self.grid_uv(x+size*0.5),self.grid_uv(y+size*0.5));
+            let d=middle.distance(center);
+            let bound=2.0_f64.sqrt()*size/f64::from(self.face_resolution);
+            if d+bound<=chord||chord>=2.0{
+                accepted+=weight;unresolved-=weight;
+            }else if d>chord+bound||depth==COVERAGE_DEPTH{
+                unresolved-=weight;
+            }else{
+                let h=size*0.5;let next=depth+1;
+                stack[len..len+4].copy_from_slice(&[(x+h,y+h,h,next),(x,y+h,h,next),(x+h,y,h,next),(x,y,h,next)]);
+                len+=4;
+            }
+            // Avoid a quantizer evaluation per node; at most one check per
+            // 16 nodes, and only near a single quantization bucket for full
+            // scalar work. Read queries can prove their threshold earlier.
+            check+=1;
+            if check==16{
+                check=0;
+                if query_from.is_some()||unresolved<=1024{
+                    let lo=quantize(accepted);let hi=quantize(accepted+unresolved);
+                    if agrees(lo,hi){return lo;}
+                }
+            }
+        }
+        debug_assert_eq!(unresolved,0);
+        quantize(accepted)
+    }
+
     // Independent historical arithmetic used by the eager CPU reference.
     #[cfg(test)]
     fn take_budgeted<const WITNESS: bool>(
@@ -1788,6 +1873,9 @@ impl FrostSurface {
         // Stable exact spherical cap area (not 1-cos cancellation for breath).
         let cap_area = std::f64::consts::PI * self.radius_m * self.radius_m * chord * chord;
         let whole_cap = budget_m2 >= cap_area;
+        let cap_key=(center.to_array().map(f64::to_bits),chord.to_bits());
+        if whole_cap&&self.exhausted_whole_cap==Some(cap_key){return Ok(delta);}
+        let mut exhausted_whole=false;
         // Identical local cap reuses geometrical work, even after intervening
         // monotonic merge/heat. No cache leaves this FrostSurface instance.
         let mut same_cache = if !whole_cap
@@ -1860,6 +1948,11 @@ impl FrostSurface {
                 #[cfg(feature="perf-chrome-trace")]
                 let mut full_span = None;
                 let len=(edge*edge)as usize;
+                // Every candidate is processed in the original order; a
+                // fully paid exact cap means no positive available scalar
+                // remains. This is the same full/partial geometry and
+                // availability test used by query_cold_cap.
+                let mut all_available_paid=true;
                 for (key, full) in candidates {
                     let state=self.tiles.get(&key);
                     if matches!(state, Some(FrostTileState::Clear)) {
@@ -1906,15 +1999,18 @@ impl FrostSurface {
                             let cover = if full {
                                 FULL_FROST
                             } else {
-                                self.coverage_steps_with_area(cell,center,chord,
-                                    ||area_terms.cell_area(self,cell))
+                                self.bounded_coverage_steps_with_area(cell,center,chord,
+                                    ||area_terms.cell_area(self,cell),None)
                             };
                             let available = from.saturating_sub(FULL_FROST - cover);
-                            if available == 0 || delta.newly_thawed_m2>=budget_m2 {
+                            if available == 0 {continue;}
+                            if delta.newly_thawed_m2>=budget_m2 {
+                                all_available_paid=false;
                                 continue;
                             }
                             let area=area_terms.cell_area(self,cell);
                             let n=Self::measured_budget_steps(available,budget_m2,area,delta.newly_thawed_m2);
+                            all_available_paid &= n==available;
                             let to=from.saturating_sub(n);
                             if to!=from {
                                 if !row.dirty{
@@ -1937,6 +2033,7 @@ impl FrostSurface {
                 }
                 #[cfg(feature="perf-chrome-trace")]
                 drop(full_span);
+                exhausted_whole=all_available_paid;
             }
         }
         #[cfg(feature="perf-chrome-trace")]
@@ -1945,6 +2042,7 @@ impl FrostSurface {
             delta.changed_tiles.push(self.tiles.canonicalize_changed(key)
                 .expect("actual changed tile exists"));
         }
+        if exhausted_whole{self.exhausted_whole_cap=Some(cap_key);}
         Ok(delta)
     }
     pub fn thawed_area_m2(&self) -> f64 {
@@ -3165,6 +3263,83 @@ mod tests {
                 .push(s.tiles.canonicalize_changed(key).unwrap());
         }
         (delta, before.unwrap())
+    }
+
+    #[test]
+    fn dyadic_coverage_bounds_match_exact_recursive_scalars_and_thresholds() {
+        let mut ambiguous=0;
+        for (world_radius,n) in [(1000.,SMALL_FACE_RESOLUTION),(2000.,FINE_FACE_RESOLUTION),(6250.,LARGE_FACE_RESOLUTION)] {
+            let s=FrostSurface::new_compact(world_radius,n).unwrap();
+            for (raw,radius) in [(DVec3::Z,0.35),(DVec3::new(1.,0.06,1.),2.0),
+                (DVec3::ONE,(800./std::f64::consts::PI).sqrt())] {
+                let center=unit(raw).unwrap();
+                let tangent=center.cross(DVec3::Y).normalize();
+                let angle=radius/world_radius;
+                let chord=2.*(angle*0.5).sin();
+                // Near the true circle edge, including chart seams/corners,
+                // both neighboring roots and nontrivial exact scalar bins.
+                let edge=center*angle.cos()+tangent*angle.sin();
+                let c=s.cell_at(edge).unwrap();
+                for dy in -2i32..=2{for dx in -2i32..=2{
+                    let x=(c.x as i32+dx).clamp(0,n as i32-1)as u32;
+                    let y=(c.y as i32+dy).clamp(0,n as i32-1)as u32;
+                    let cell=FrostCell{face:c.face,x,y};
+                    let actual_area=s.cell_area_m2(cell).unwrap();
+                    let exact=s.coverage_steps(cell,center,chord);
+                    ambiguous+=usize::from(exact>0&&exact<FULL_FROST);
+                    assert_eq!(s.bounded_coverage_steps_with_area(cell,center,chord,||actual_area,None),exact);
+                    // Test both sides of the actual old quantization boundary,
+                    // and extreme live scalar values, not just pristine cells.
+                    let minimum=FULL_FROST-exact;
+                    for from in [1,17,127,254,FULL_FROST,minimum,minimum.saturating_add(1)]{
+                        let got=s.bounded_coverage_steps_with_area(cell,center,chord,||actual_area,Some(from));
+                        assert_eq!(from>FULL_FROST-got,from>FULL_FROST-exact,"{n} {cell:?} {from}");
+                    }
+                }}
+            }
+        }
+        assert!(ambiguous>0,"fixtures must actually exercise boundary recursion");
+    }
+
+    #[test]
+    fn bounded_coverage_cumulative_whole_caps_and_cold_queries_match_reference() {
+        let limits=CompactFrostLimits{clear_runs:100_000,mixed_tiles:100_000,mixed_bytes:64*1024*1024};
+        for (world_radius,n) in [(1000.,SMALL_FACE_RESOLUTION),(2000.,FINE_FACE_RESOLUTION),(6250.,LARGE_FACE_RESOLUTION)]{
+            let mut s=FrostSurface::new_compact(world_radius,n).unwrap();
+            let mut reference=s.clone();
+            for (pass,raw) in [DVec3::new(1.,0.06,1.),DVec3::new(1.,0.06,1.),DVec3::new(1.,0.06002,1.)].into_iter().enumerate(){
+                let center=unit(raw).unwrap();
+                let normalized=unit(center).unwrap();
+                let radius=0.8;
+                let chord=2.*(radius/world_radius*0.5).sin();
+                let budget=2.1;
+                // Independent old per-cell availability oracle over actual
+                // candidate geometry. No mutable or cached guessed state.
+                let mut keys=Vec::new();
+                assert!(reference.collect_budgeted_candidates(normalized,chord,&mut keys,MAX_FINE_BRUSH_TILES));
+                let (mut nodes,mut cells)=(MAX_COMPACT_BRUSH_NODES,MAX_FINE_SCAN_CELLS);
+                let cold=keys.iter().any(|&(k,_)|cold_leaf_reference(&reference,k,normalized,chord,&mut nodes,&mut cells).unwrap());
+                assert_eq!(s.cap_has_thawable(center,radius).unwrap(),cold);
+                assert_eq!(cold,pass!=1,"only the identical repeated cap is exhausted");
+                let old=s.clone();
+                let (d,before)=s.apply_budgeted_disc_with_before(center,radius,budget).unwrap();
+                let (expected,expected_before)=whole_cap_reference_with_before(&mut reference,center,radius,budget);
+                assert_eq!(d.newly_thawed_m2.to_bits(),expected.newly_thawed_m2.to_bits());
+                assert_eq!(d,expected);
+                assert_eq!(before.tiles,expected_before.tiles);
+                verify_before(&old,&s,&d,&before);
+                assert_eq!(s.compact_snapshot(limits).unwrap(),reference.compact_snapshot(limits).unwrap());
+                // Same actual key, no fresh work or payout; reconstructing
+                // the authority drops the optimization, not the actual state.
+                let key=(normalized.to_array().map(f64::to_bits),chord.to_bits());
+                assert_eq!(s.exhausted_whole_cap,Some(key));
+                assert!(!s.cap_has_thawable(center,radius).unwrap());
+                assert!(s.clone().exhausted_whole_cap.is_none());
+                let loaded=FrostSurface::from_compact_snapshot(s.compact_snapshot(limits).unwrap(),limits).unwrap();
+                assert!(loaded.exhausted_whole_cap.is_none());
+                assert!(!loaded.cap_has_thawable(center,radius).unwrap());
+            }
+        }
     }
 
     #[test]
