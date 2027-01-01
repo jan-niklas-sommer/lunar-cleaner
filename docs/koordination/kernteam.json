@@ -2648,14 +2648,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
-      "updated": "2027-01-01T15:15:12+00:00"
+      "note": "Urgent actual user playtest fell back on roads, exact CPU active pair hits 263228 vertices and 1429920 indices, froze; prepare bounded opt-in simplified fallback source, no authority changes",
+      "updated": "2027-01-01T20:17:36+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3197,16 +3197,16 @@
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_snow_heightfield_cpu.rs",
         "examples/forest_snow_heightfield_probe.rs",
         "examples/support/forest_snow_heightfield_proof.rs",
         "tools/snow_heightfield/benchmark.py"
       ],
-      "note": "Independent survey-free benchmark analyzer/harness design and proof manifest for lease A/B. Existing exact benchmark tools/probe scope; no extra GPU runs, no production changes.",
-      "updated": "2027-01-01T18:02:28+00:00"
+      "note": "CPU comparison exact canonical parity actual pass, new prototype 2fd4e4f0; release agent slot for fallback simplification",
+      "updated": "2027-01-01T20:17:33+00:00"
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
@@ -3513,5 +3513,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T18:02:32+00:00"
+  "reported_at": "2027-01-01T20:17:38+00:00"
 }
