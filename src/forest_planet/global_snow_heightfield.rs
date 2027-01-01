@@ -488,6 +488,35 @@ fn edge_and_corner_owners(
     Ok((owners, corners))
 }
 
+/// Read-only current-cut admission for a single heightfield pilot retaining
+/// the existing CPU neighbors. The caller must bind `rect` to its actual
+/// current Earth request (via `SnowHeightfieldRect::for_chunk`) and world /
+/// source identity; this proves only the canonical padded boundary, not
+/// texture/material readiness or permission to clear pending work.
+///
+/// Every intersecting canonical tile in the conservative shoulder band,
+/// including the one-cell gutter, must be genuinely pristine (omitted).
+/// Mixed or clear tiles fail closed, even if an individual edge sample is
+/// still full. A cube-face boundary fails closed until an actual reciprocal
+/// multi-page ownership proof exists. Work is proportional to the boundary
+/// band in tiles, not the page interior; no texture allocation, sampling,
+/// mutation, or receipt bookkeeping is performed here.
+pub fn certify_live_pilot_boundary(
+    rect: SnowHeightfieldRect,
+    frost: &FrostSurface,
+) -> Result<(), String> {
+    rect.validate(frost.face_resolution())?;
+    if let Some(edge) = pristine_boundary(rect, frost)
+        .iter()
+        .position(|&pristine| !pristine)
+    {
+        return Err(format!(
+            "canonical padded pilot boundary not pristine: {edge}"
+        ));
+    }
+    Ok(())
+}
+
 /// Old CPU shell may be retained on a neighboring chunk only if a real
 /// padded canonical band has no thawed bytes at all. Whole mixed tiles are
 /// conservatively rejected even if their changed bytes lie outside the band.
@@ -1588,6 +1617,73 @@ mod tests {
         }
         assert!(!a.seam_matches(&corrupt, edge, back));
     }
+    #[test]
+    fn live_boundary_certificate_checks_actual_padded_halo_not_interior_samples() {
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(DVec3::new(0.06, 0.07, 1.)).unwrap();
+        let spec = ChunkMeshSpec::new(id, grid, ChunkLod::Near, 32, [32; 4]).unwrap();
+        let mut frost = FrostSurface::new_compact(2000., 262144).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(spec, frost.face_resolution()).unwrap();
+        assert_eq!(certify_live_pilot_boundary(rect, &frost), Ok(()));
+        let center = FrostCell {
+            face: rect.face,
+            x: rect.x0 + rect.width / 2,
+            y: rect.y0 + rect.height / 2,
+        };
+        // An actual mixed interior is allowed; this is boundary proof, not
+        // a shortcut saying the complete heightfield is unmodified.
+        frost
+            .apply_disc(frost.cell_direction(center).unwrap(), 0.001, 1)
+            .unwrap();
+        assert_eq!(frost.frost_cell(center), Some(FULL_FROST - 1));
+        assert_eq!(certify_live_pilot_boundary(rect, &frost), Ok(()));
+        let edge = FrostCell {
+            x: rect.x0,
+            ..center
+        };
+        let halo = FrostCell {
+            x: rect.x0 - 2,
+            ..center
+        };
+        assert_eq!(frost.frost_cell(edge), Some(FULL_FROST));
+        // A single actual positive reduction *outside* the one-cell texture
+        // gutter invalidates the conservative shoulder band. The visible
+        // exact boundary sample is still fully frozen, so sample-only gates
+        // would falsely lease this chunk.
+        frost
+            .apply_disc(frost.cell_direction(halo).unwrap(), 0.001, 1)
+            .unwrap();
+        assert_eq!(frost.frost_cell(halo), Some(FULL_FROST - 1));
+        assert_eq!(frost.frost_cell(edge), Some(FULL_FROST));
+        assert!(certify_live_pilot_boundary(rect, &frost).is_err());
+        assert!(
+            certify_live_pilot_boundary(SnowHeightfieldRect { width: 0, ..rect }, &frost).is_err()
+        );
+    }
+
+    #[test]
+    fn live_boundary_certificate_never_claims_unpaired_actual_cube_seam() {
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(DVec3::new(1., 0.071, -0.999)).unwrap();
+        let spec = ChunkMeshSpec::new(id, grid, ChunkLod::Near, 32, [32; 4]).unwrap();
+        let mut frost = FrostSurface::new_compact(2000., 262144).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(spec, frost.face_resolution()).unwrap();
+        assert_eq!(rect.face, FrostFace::PosX);
+        assert_eq!(rect.x0 + rect.width, frost.face_resolution());
+        // Even a truly clean cube seam cannot be admitted as a single page
+        // with a same-face CPU neighbor proof.
+        assert!(certify_live_pilot_boundary(rect, &frost).is_err());
+        let n = f64::from(frost.face_resolution());
+        let v = -1. + 2. * (f64::from(rect.y0 + rect.height / 2) + 0.5) / n;
+        let neighbor = frost.cell_at(rect.face.direction(1. + 1. / n, v)).unwrap();
+        assert_ne!(neighbor.face, rect.face);
+        frost
+            .apply_disc(frost.cell_direction(neighbor).unwrap(), 0.001, 1)
+            .unwrap();
+        assert_eq!(frost.frost_cell(neighbor), Some(FULL_FROST - 1));
+        assert!(certify_live_pilot_boundary(rect, &frost).is_err());
+    }
+
     #[test]
     fn native_medium_pair_is_bounded_and_large_fails_closed() {
         let grid = ChunkGrid::new(56).unwrap();
