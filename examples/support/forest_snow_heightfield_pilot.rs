@@ -360,7 +360,21 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<GpuProbe>()
         .add_plugins(ExtractResourcePlugin::<GpuProbe>::default())
         .add_systems(Startup, load_maps)
-        .add_systems(Update, synchronize.after(sync_snow));
+        // Bevy audio sink insertion and project audio cleanup both use
+        // deferred commands in PostUpdate. Do not introduce any extra
+        // exclusive flush boundary within Update or PostUpdate. Last owns
+        // private worker/assets/staged entities; this ordinary system changes
+        // existing material/layer components only, before camera/light culling.
+        .add_systems(Last, synchronize)
+        .add_systems(
+            PostUpdate,
+            presentation_switch
+                .after(native_object_scene)
+                .after(native_book::NativeBookVisibilityReady)
+                .after(native_split::sync_camera)
+                .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+                .before(bevy::light::SimulationLightSystems::CheckLightVisibility),
+        );
     app.get_sub_app_mut(RenderApp)
         .expect("selected native RenderApp")
         .init_resource::<RenderPatchState>()
@@ -557,6 +571,14 @@ fn current_key(world: &World) -> Option<Key> {
     let snow = world.get_resource::<GlobeSnow>()?;
     let bridge = &play.bridge;
     if !stream.snow_pairing_enabled()
+        || native_loading::input_blocked(world)
+        || world
+            .get_resource::<cozy_menu::loading::LoadingScreen>()
+            .is_some_and(|l| l.pending())
+        || play.shop
+        || world
+            .get_resource::<cozy_menu::FieldState>()
+            .is_some_and(|s| !s.is_hidden())
         || bridge.role() != SessionRole::Solo
         || bridge.local_split_selected()
         || bridge.station_solo_pending()
@@ -672,14 +694,18 @@ fn clear_probe(world: &mut World) {
     probe.active_ack.store(0, Ordering::Release);
 }
 fn retire(world: &mut World, mut candidate: Candidate) {
+    debug_assert!(
+        !candidate.suppresses_fallback,
+        "Last must never retire a visible pilot before the component-only switch"
+    );
     if let Some(w) = candidate.wall.take() {
         w.retire(world);
     }
-    if candidate.suppresses_fallback
+    if !candidate.suppresses_fallback
         && world
             .get::<Mesh3d>(candidate.key.fallback)
             .is_some_and(|m| m.0.id() == candidate.key.fallback_mesh)
-        && world.get::<RenderLayers>(candidate.key.fallback) == Some(&RenderLayers::none())
+        && world.get::<RenderLayers>(candidate.key.fallback) == Some(&RenderLayers::layer(0))
     {
         world
             .entity_mut(candidate.key.fallback)
@@ -709,7 +735,7 @@ fn candidate_valid(world: &World, c: &Candidate) -> bool {
     (if c.suppresses_fallback {
         layers == Some(&RenderLayers::none())
     } else {
-        layers.is_none()
+        layers.is_none() || layers == Some(&RenderLayers::layer(0))
     }) && world
         .get::<ChildOf>(c.entity)
         .is_some_and(|p| p.parent() == c.key.parent)
@@ -1128,6 +1154,11 @@ fn stage(
             return None;
         }
     };
+    // Explicit layer0 equals the old implicit default; no visibility change
+    // after current frame culling. Next PostUpdate may switch this component.
+    world
+        .entity_mut(key.fallback)
+        .insert(RenderLayers::layer(0));
     let witness = RenderWitness {
         token,
         candidate: entity,
@@ -1193,28 +1224,248 @@ fn reset_journal_if_needed(world: &mut World) {
         }
     }
 }
-fn restore_fallback(world: &mut World, c: &mut Candidate) {
-    if c.suppresses_fallback {
-        if world
-            .get::<Mesh3d>(c.key.fallback)
-            .is_some_and(|m| m.0.id() == c.key.fallback_mesh)
-            && world.get::<RenderLayers>(c.key.fallback) == Some(&RenderLayers::none())
+/// No Commands or exclusive World access here. The actual prior CPU shell
+/// remains a real row; Last only adds an explicit layer0 component equivalent
+/// to its original default. Every visibility/material change occurs together
+/// before Bevy camera and shadow visibility, never after culling.
+#[allow(clippy::too_many_arguments)]
+fn presentation_switch(
+    mut state: ResMut<PilotState>,
+    mut probe: ResMut<GpuProbe>,
+    play: Option<Res<NativeSessionPlay>>,
+    stream: Option<Res<GlobalStreamRender>>,
+    snow: Option<Res<GlobeSnow>>,
+    pilot: Option<Res<Pilot>>,
+    view: Option<Res<WorldView>>,
+    fleet: Option<Res<fleet::Fleet>>,
+    loading: Option<Res<cozy_menu::loading::LoadingScreen>>,
+    field: Option<Res<cozy_menu::FieldState>>,
+    meshes: Res<Assets<Mesh>>,
+    cameras: Query<(Entity, &Camera, Option<&RenderLayers>), With<GlobalCamera>>,
+    parents: Query<(&GlobalStreamChunkPart, &Visibility)>,
+    mut shells: Query<(&ChildOf, &Mesh3d, &Visibility, &mut RenderLayers), Without<GlobalCamera>>,
+    mut tops: Query<(
+        &ChildOf,
+        &Mesh3d,
+        &Visibility,
+        &mut MeshMaterial3d<SnowHeightfieldMaterial>,
+    )>,
+    mut walls: Query<(
+        &ChildOf,
+        &Mesh3d,
+        &Visibility,
+        &mut MeshMaterial3d<SnowContourWallMaterial>,
+    )>,
+) {
+    let Some(c) = state.candidate.as_mut() else {
+        return;
+    };
+    let key = c.key;
+    let current = (|| -> Option<()> {
+        let (play, stream, snow, pilot, view) = (
+            play.as_ref()?,
+            stream.as_ref()?,
+            snow.as_ref()?,
+            pilot.as_ref()?,
+            view.as_ref()?,
+        );
+        let bridge = &play.bridge;
+        if !stream.snow_pairing_enabled()
+            || loading
+                .as_ref()
+                .is_some_and(|l| l.blocks_input() || l.pending())
+            || field.as_ref().is_some_and(|f| !f.is_hidden())
+            || play.shop
+            || bridge.role() != SessionRole::Solo
+            || bridge.local_split_selected()
+            || bridge.station_solo_pending()
+            || bridge.station_solo_seated()
+            || fleet.as_ref().is_some_and(|f| f.seated())
+            || !play.history_ready
+            || play.fatal_visual
+            || bridge.fault().is_some()
+            || !bridge.surface()?.is_compact()
+            || !std::ptr::eq(view.terrain.as_ref(), stream.terrain())
+            || bridge.scene_world_identity() != Some(key.world)
+            || bridge.source_sequence() != Some(key.source)
+            || bridge.area_m2()?.to_bits() != key.area_bits
+            || play.heightfield_journal.as_ref().is_none_or(|j| {
+                j.generation != key.journal_generation || j.last != Some(key.source)
+            })
+            || snow.async_snow.epoch() != key.epoch
+            || play.pending.frontier(key.id) != key.frontier
         {
-            world.entity_mut(c.key.fallback).remove::<RenderLayers>();
+            return None;
         }
-        if world.get_entity(c.entity).is_ok() {
-            world
-                .entity_mut(c.entity)
-                .insert(MeshMaterial3d(c.staged.clone()));
+        let grid = stream.state().grid();
+        if grid.cell_for(pilot.dir) != Some(key.id)
+            || stream.active_request(key.id) != Some(key.request)
+            || stream.active_entities(key.id) != Some((key.parent, None))
+            || snow.async_snow.has_open_edge(key.id)
+        {
+            return None;
         }
-        if let Some(w) = &c.wall {
-            w.bind(world, false);
+        let row = snow.resident.get(&key.id)?;
+        if row.parent != key.parent
+            || row.request != key.request
+            || row
+                .part
+                .as_ref()
+                .is_none_or(|(e, h)| *e != key.fallback || h.id() != key.fallback_mesh)
+        {
+            return None;
+        }
+        let (marker, visibility) = parents.get(key.parent).ok()?;
+        if marker.staged
+            || marker.layer != StreamSurfaceLayer::Earth
+            || marker.request != key.request
+            || *visibility != Visibility::Visible
+        {
+            return None;
+        }
+        for edge in streaming::ChunkEdge::ALL {
+            let peer = grid.neighbor(key.id, edge)?;
+            let other = stream.active_request(peer)?;
+            if !key.request.compatible_edge(other, grid, edge)
+                || play.pending.contains(&peer)
+                || snow.async_snow.has_open_edge(peer)
+                || snow.resident.get(&peer).is_none_or(|r| {
+                    r.request != other
+                        || stream.active_entities(peer).is_none_or(|p| p.0 != r.parent)
+                })
+            {
+                return None;
+            }
+        }
+        let (camera, cam, layers) = cameras.single().ok()?;
+        if camera != c.camera
+            || !cam.is_active
+            || layers.is_some_and(|l| !l.intersects(&RenderLayers::layer(0)))
+        {
+            return None;
+        }
+        let request = probe.request.as_ref()?;
+        if c.upload_target.is_some()
+            || c.page.as_ref().is_none_or(|p| p.revision != key.source)
+            || c.wall_cpu
+                .as_ref()
+                .is_none_or(|cpu| cpu.count() != c.wall.as_ref().map_or(0, |w| w.count))
+            || request.enabled != c.suppresses_fallback
+            || request.candidate != c.entity
+            || request.camera != c.camera
+            || request.mesh != c.mesh.id()
+            || request.images[0] != c.mask.id()
+            || request.staged != c.staged.id().untyped()
+            || request.active != c.active.id().untyped()
+            || !match (&request.wall, &c.wall) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.entity == b.entity
+                        && a.mesh == b.mesh.id()
+                        && a.buffer == b.buffer.id()
+                        && a.staged == b.staged.id().untyped()
+                        && a.active == b.active.id().untyped()
+                        && a.count == b.count
+                }
+                _ => false,
+            }
+            || request.token != c.token
+            || request.revision != key.source
+            || request.wall_revision != key.source
+            || request.wall_count != c.wall.as_ref().map_or(0, |w| w.count)
+            || probe.ack.load(Ordering::Acquire) != c.token
+        {
+            return None;
+        }
+        Some(())
+    })()
+    .is_some();
+    // Validate all currently owned components before enabling any of them.
+    let mut fallback = shells.get_mut(key.fallback).ok();
+    let mut top = tops.get_mut(c.entity).ok();
+    let mut wall = c.wall.as_ref().and_then(|w| walls.get_mut(w.entity).ok());
+    let exact_fallback = fallback.as_ref().is_some_and(|(p, m, v, l)| {
+        p.parent() == key.parent
+            && m.0.id() == key.fallback_mesh
+            && **v == Visibility::Inherited
+            && meshes.get(&m.0).is_some()
+            && **l
+                == if c.suppresses_fallback {
+                    RenderLayers::none()
+                } else {
+                    RenderLayers::layer(0)
+                }
+    });
+    let exact_top = top.as_ref().is_some_and(|(p, m, v, mat)| {
+        p.parent() == key.parent
+            && m.0 == c.mesh
+            && **v == Visibility::Inherited
+            && mat.0
+                == if c.suppresses_fallback {
+                    c.active.clone()
+                } else {
+                    c.staged.clone()
+                }
+    });
+    let exact_wall = match (&c.wall, &wall) {
+        (None, None) => true,
+        (Some(w), Some((p, m, v, mat))) => {
+            p.parent() == key.parent
+                && m.0 == w.mesh
+                && **v == Visibility::Inherited
+                && mat.0
+                    == if c.suppresses_fallback {
+                        w.active.clone()
+                    } else {
+                        w.staged.clone()
+                    }
+        }
+        _ => false,
+    };
+    let enable = current && exact_fallback && exact_top && exact_wall;
+    if enable == c.suppresses_fallback {
+        return;
+    }
+    if enable {
+        if let Some((_, _, _, mat)) = top.as_mut() {
+            mat.0 = c.active.clone();
+        }
+        if let (Some(w), Some((_, _, _, mat))) = (&c.wall, wall.as_mut()) {
+            mat.0 = w.active.clone();
+        }
+        if let Some((_, _, _, layers)) = fallback.as_mut() {
+            **layers = RenderLayers::none();
+        }
+        c.suppresses_fallback = true;
+        if let Some(r) = probe.request.as_mut() {
+            r.enabled = true;
+        }
+        info!(
+            "SNOW_HEIGHTFIELD_PILOT active chunk={:?} source={} token={}",
+            key.id, key.source, c.token
+        );
+    } else {
+        // Missing/replaced fallback cannot be resurrected; its actual new
+        // CPU row is already on default layer0. Only restore the exact old
+        // matching mesh when it still exists and was suppressed by us.
+        if let Some((p, m, _, layers)) = fallback.as_mut() {
+            if p.parent() == key.parent
+                && m.0.id() == key.fallback_mesh
+                && **layers == RenderLayers::none()
+            {
+                **layers = RenderLayers::layer(0);
+            }
+        }
+        if let Some((_, _, _, mat)) = top.as_mut() {
+            mat.0 = c.staged.clone();
+        }
+        if let (Some(w), Some((_, _, _, mat))) = (&c.wall, wall.as_mut()) {
+            mat.0 = w.staged.clone();
         }
         c.suppresses_fallback = false;
-        let mut probe = world.resource_mut::<GpuProbe>();
         probe.active_ack.store(0, Ordering::Release);
-        if let Some(req) = probe.request.as_mut() {
-            req.enabled = false;
+        if let Some(r) = probe.request.as_mut() {
+            r.enabled = false;
         }
     }
 }
@@ -1318,11 +1569,12 @@ fn synchronize(world: &mut World) {
         // Any actual geometry/owner reset is a hard retirement. A changed
         // CPU shell under the SAME Earth can be safely rebound at activation.
         if state.candidate.as_ref().is_some_and(|c|key.is_none_or(|k|!k.same_geometry(c.key))||!candidate_geometry_valid(world,c)){
+            if state.candidate.as_ref().is_some_and(|c|c.suppresses_fallback){return;}
             retire(world,state.candidate.take().unwrap());
         }
         if let Some(mut c)=state.candidate.take(){
             let now=key.expect("retained candidate has live pair");
-            if now!=c.key || (c.suppresses_fallback&&world.resource::<GpuProbe>().ack.load(Ordering::Acquire)!=c.token){restore_fallback(world,&mut c);}
+            if c.suppresses_fallback&&(now!=c.key||world.resource::<GpuProbe>().ack.load(Ordering::Acquire)!=c.token){state.candidate=Some(c);return;}
             if let Some(target)=c.upload_target{
                 let request=world.resource::<GpuProbe>().request.as_ref().map(|r|r.token);
                 if request.is_some_and(|token|world.resource::<GpuProbe>().ack.load(Ordering::Acquire)==token){
@@ -1343,14 +1595,7 @@ fn synchronize(world: &mut World) {
                 // CPU fallback may have completed meanwhile. Rebind only the
                 // newly validated exact current shell, never its retired ID.
                 c.key=now;
-                if !c.suppresses_fallback&&world.resource::<GpuProbe>().ack.load(Ordering::Acquire)==c.token
-                    &&candidate_valid(world,&c)&&c.wall_cpu.as_ref().is_some_and(|cpu|cpu.count()==c.wall.as_ref().map_or(0,|w|w.count)){
-                    world.entity_mut(c.entity).insert(MeshMaterial3d(c.active.clone()));
-                    if let Some(w)=&c.wall{w.bind(world,true);}
-                    world.entity_mut(now.fallback).insert(RenderLayers::none());c.suppresses_fallback=true;c.wait_frames=0;
-                    if let Some(r)=world.resource_mut::<GpuProbe>().request.as_mut(){r.enabled=true;}
-                    info!("SNOW_HEIGHTFIELD_PILOT active chunk={:?} source={} token={}",now.id,now.source,c.token);
-                }
+                if !c.suppresses_fallback&&world.get::<RenderLayers>(now.fallback).is_none(){world.entity_mut(now.fallback).insert(RenderLayers::layer(0));}
                 if !c.suppresses_fallback{c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{state.rejected=Some(now);retire(world,c);return;}}
                 state.candidate=Some(c);return;
             }
