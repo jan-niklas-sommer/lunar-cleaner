@@ -3080,6 +3080,36 @@
       ],
       "note": "Exact bounded immutable coat cache source and regression fixtures ready; no native acceptance.",
       "updated": "2027-01-01T10:26:08+00:00"
+    },
+    {
+      "task": "E353-CONTACT-RECEIPT-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_heat.rs"
+      ],
+      "note": "Trace confirmed control tick >20ms on receipt frames. Audit exact repeated resolve and current ray/receipt work, source only; no authority bypass, no changes to other paths.",
+      "updated": "2027-01-01T11:53:34+00:00"
+    },
+    {
+      "task": "E353-THAW-CANONICAL-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs"
+      ],
+      "note": "Trace confirmed control tick cost. Audit and improve exact canonical thaw disc candidate/partial witness work, no approximation or economy changes. Source only, no tests while user playing.",
+      "updated": "2027-01-01T11:53:37+00:00"
+    },
+    {
+      "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gameplay_runtime.rs"
+      ],
+      "note": "Add focused opt-in exact timing subspans for actual resolve/dispatch/ground/authority receipt paths; no gameplay mutation, no new runtime tests.",
+      "updated": "2027-01-01T11:53:40+00:00"
     }
   ],
   "acks": [
@@ -3301,5 +3331,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:52:42+00:00"
+  "reported_at": "2027-01-01T11:53:42+00:00"
 }
