@@ -18,6 +18,24 @@ pub(crate) fn start_trace(id:u32,phase:&'static str)->bool {
     true
 }
 
+// The common bridge is also path-imported by standalone CPU examples, so
+// don't depend on the native binary's private frame probe. This observes
+// only an explicit bounded trace run, with no code compiled in for normal
+// or Shipping builds. The actual existing frame owner stops the capture.
+#[cfg(all(feature="perf-chrome-trace",not(feature="shipping")))]
+fn solo_authority_trace_enabled()->bool {
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ENABLED.get_or_init(||matches!(std::env::var("FOREST_PERF_TRACE_MARKERS").as_deref(),Ok("1")|Ok("true"))
+        &&std::env::var_os("FOREST_PERF_FRAMES").is_some()
+        &&std::env::var("FOREST_PERF_BOUNDED_SECONDS").ok().and_then(|s|s.parse::<u64>().ok()).is_some_and(|s|(8..=12).contains(&s)))
+}
+macro_rules! solo_authority_trace {
+    ($label:literal)=>{
+        #[cfg(all(feature="perf-chrome-trace",not(feature="shipping")))]
+        let _solo_authority_trace=solo_authority_trace_enabled().then(||bevy::log::info_span!(target:"forest_planet_global_play",$label).entered());
+    };
+}
+
 // Share the actual dispatcher source even in historical standalone examples
 // which do not import a top-level global_object_heat module. No state owned
 // by this module; the only authority lives in SessionAuthority below.
@@ -3704,7 +3722,9 @@ impl GlobalSessionBridge {
         };
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
-        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep_jetpack(
+        let mut dispatched = {
+            solo_authority_trace!("game_authority_solo_runtime");
+            self.runtime.tick_dispatched_configured_with_sweep_jetpack(
             terrain,
             support,
             frost,
@@ -3714,6 +3734,7 @@ impl GlobalSessionBridge {
             obstacle,
             jetpack,
             |f, e, a| {
+                solo_authority_trace!("game_authority_solo_resolve");
                 let selected=e.selected_index();
                 let (p,_)=if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)){
                     e.server_configured_profile(selected)
@@ -3731,6 +3752,7 @@ impl GlobalSessionBridge {
                 })
             },
             |f, e, a, p| {
+                solo_authority_trace!("game_authority_solo_dispatch");
                 if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)) {
                     // Initial real scene query supplies only cosmetic path
                     // length. No mutation or future hit grant at acceptance.
@@ -3774,6 +3796,7 @@ impl GlobalSessionBridge {
             },
             |after, receipt| {
                 if fault.is_some() {return;}
+                solo_authority_trace!("game_authority_solo_story");
                 match story.next_source_sequence().and_then(|sequence| {
                     story.accept_global_receipt_with_frontier(sequence,after,receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                 }) {
@@ -3781,7 +3804,8 @@ impl GlobalSessionBridge {
                     Err(e)=>fault=Some(e.to_string()),
                 }
             },
-        )?;
+            )?
+        };
         let owner=configured.owner(economy.authority_time_s(),economy.selected_index())?;
         let mut completed_configured_pulses=0usize;
         if fault.is_some() {
@@ -3799,6 +3823,7 @@ impl GlobalSessionBridge {
                 if !event.matches_current(
                     SoloConfiguredEffects::EPOCH,owner,economy.selected_index(),economy,
                 ) { configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);continue; }
+                solo_authority_trace!("game_authority_solo_configured_due");
                 let a=event.aim();
                 let result=dispatch_due_configured_heat(
                     world,scene,terrain,frost,economy,marks,body(a),a.snow_depth_m,
@@ -3808,6 +3833,7 @@ impl GlobalSessionBridge {
                 match result {
                     Ok(PulseOutcome::Ground(receipt))=>{
                         configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:receipt.contact.point,normal_body:terrain.sample(receipt.contact.direction).and_then(|s|s.normal.try_normalize()),changed:receipt.delta.newly_thawed_m2>0.},now);
+                        solo_authority_trace!("game_authority_solo_story");
                         match story.next_source_sequence().and_then(|sequence|
                             story.accept_global_receipt_with_frontier(sequence,frost,&receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                         ){
@@ -3827,6 +3853,7 @@ impl GlobalSessionBridge {
                 }
             }
         }
+        solo_authority_trace!("game_authority_solo_final");
         if fault.is_none() {
             if let Err(e) = story.validate_confirmed_area(economy.area()) {
                 fault = Some(e.to_string());
