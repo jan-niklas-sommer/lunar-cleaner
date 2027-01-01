@@ -1935,6 +1935,14 @@
       "text": "Jan requests comprehensive visual asset LOD crossfade. Six Doti agents reviewing/extending existing E256 native VisibilityRange and shared palette. Core reservations retained: fleet/global decor/visuals core changes will be isolated patch proposals for your integration, not Main overrides. No new snow/terrain renderer, no GPU run on Jan.",
       "commit": null,
       "at": "2027-01-01T19:58:32+00:00"
+    },
+    {
+      "id": "doti-61622fa99d53",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Jan requests smooth asset LOD. All six Doti slots free. Exact remote candidate feature/doti-asset-lod-dither-20270101 ae1c00c9 (16 files, +1480/-110) extends existing native E256 palette, fixes membership re-specialization and coexistence, nature/static structures/parked + Guest HD Fleet, shared clock, existing pristine terrain. 14 Rust files parse, exact installed Bevy 0.20.1 shader rules and Python 3/3 tests PASS, independent 50176 mask XOR checks; no changes to any pinned peer optical source. Core-owned adapters on feature only; integrate after checking overlap and keep opt-in until actual motion/shadow/frozen/coop/perf gates pass. See docs/abnahme/asset-lod-dithering-20270101.md on candidate for acceptance and proposed settings-dependent LOD and baked far impostors; these follow-up experiments not implemented. No GPU/Bevy build on Jan. Do not mark universal or E256/E250 accepted.",
+      "commit": "ae1c00c9ef1f398b03b3f637a0074b96500e4219",
+      "at": "2027-01-01T20:06:46+00:00"
     }
   ],
   "claims": [
@@ -2887,65 +2895,65 @@
     },
     {
       "task": "LOD-CLOCK-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_fade_clock.rs"
       ],
-      "note": "Shared finite fade clock; no gameplay or timer resource.",
-      "updated": "2027-01-01T19:58:26+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     },
     {
       "task": "LOD-PALETTE-DOT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_fade_palette.rs",
         "examples/support/forest_session_terrain_fade.rs"
       ],
-      "note": "Reuse native Bevy palette and exact range ownership; terrain presenter only, no snow/async core.",
-      "updated": "2027-01-01T19:58:27+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     },
     {
       "task": "LOD-NATURE-DOT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_decor_fade.rs"
       ],
-      "note": "Native nature-only presenter; no global decor owner writes.",
-      "updated": "2027-01-01T19:58:28+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     },
     {
       "task": "LOD-MOVABLE-REVIEW-DOT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
-        "docs/abnahme/asset-lod-movable-handoff-20270101.md"
+        "examples/support/forest_session_remote_fleet_fade.rs"
       ],
-      "note": "Review/isolated patch proposals for reserved fleet files; no merge without core.",
-      "updated": "2027-01-01T19:58:29+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     },
     {
       "task": "LOD-STRUCTURE-REVIEW-DOT",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
-        "docs/abnahme/asset-lod-structure-handoff-20270101.md"
+        "examples/support/forest_session_structure_fade.rs"
       ],
-      "note": "Structure-specific patch proposal; no integration into reserved core path.",
-      "updated": "2027-01-01T19:58:30+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     },
     {
       "task": "LOD-QA-DOT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/asset-lod-dithering-20270101.md",
         "tools/qa/asset_lod_dither_test.py"
       ],
-      "note": "Independent QA and native acceptance matrix.",
-      "updated": "2027-01-01T19:58:31+00:00"
+      "note": "Source candidate ae1c00c9 on remote feature branch; combined static checks PASS; core integration and actual E256/E250 native moving-view gates pending. All Doti slots free.",
+      "updated": "2027-01-01T20:06:46+00:00"
     }
   ],
   "acks": [
@@ -3031,5 +3039,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T19:58:34+00:00"
+  "reported_at": "2027-01-01T20:06:50+00:00"
 }
