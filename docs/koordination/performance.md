@@ -128,3 +128,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:43 UTC – Doti – H3/H4 P2 Split HUD
 - Candidate 282ac0531974742a966421aad8dd6a0ecc00124d: truthful actual controller bindings, input context precedence, stable equipment locale and price, unchanged authority. Authored regression tests, Rustfmt parse 3/3 and strict diff pass, no native/CPU run.
 - Next P1 Fleet control hints, only own HUD paths, no second binding or input authority.
+
+### 2027-01-01 14:49 UTC – Doti – H3 P1 native Fleet HUD
+- Candidate 031de8092057e3df08d505c01b562aead7219873: real current semantic bindings/device and vehicle context, menu binding conflicts, exact legacy notices localized only in native. Authored tests, Rustfmt parse 2/2 and diff pass. Native/CPU acceptance pending.
+- Next B18 bounded exact top-k of actual paid connectors for generator target UI; no independent authority or speculative cache.
