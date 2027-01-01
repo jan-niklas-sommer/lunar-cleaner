@@ -984,6 +984,34 @@ enum CachedTileDepth<'a> {
     Mixed(&'a [u8]),
 }
 
+// Strictly pass-local memo of authoritative borrowed tile states. The owner
+// borrows the entire FrostSurface immutably, so no scalar can change before
+// this lookup is dropped. A collision simply rereads the authority. Never
+// use a chunk/frontier ID or a pointer as a state witness between passes.
+const NATIVE_TILE_LOOKUP_SLOTS: usize = 2048;
+struct NativeTileLookup<'a> {
+    frost: &'a FrostSurface,
+    slots: Vec<Option<(FrostTileKey, Option<Option<&'a FrostTileState>>)>>,
+}
+impl<'a> NativeTileLookup<'a> {
+    fn new(frost: &'a FrostSurface) -> Self {
+        Self { frost, slots: vec![None; NATIVE_TILE_LOOKUP_SLOTS] }
+    }
+    fn get(&mut self, key: FrostTileKey) -> Option<Option<&'a FrostTileState>> {
+        // Nearby x/y cells visit distinct slots; full key equality is the
+        // only hit criterion, including the face and both tile coordinates.
+        let slot = (key.x.wrapping_mul(31) ^ key.y.wrapping_mul(131)
+            ^ (key.face as u32).wrapping_mul(257)) as usize
+            & (NATIVE_TILE_LOOKUP_SLOTS - 1);
+        if let Some((old, state)) = self.slots[slot] {
+            if old == key { return state; }
+        }
+        let state = self.frost.tile_state(key);
+        self.slots[slot] = Some((key, state));
+        state
+    }
+}
+
 /// The exact clipped canonical byte rows used by the single-chart shoulder
 /// search. The full tile remains immutable and shared; this compares a local
 /// subset only when the cheap full-tile equality check already failed.
@@ -1043,12 +1071,23 @@ struct CachedExactRefinement {
 }
 
 impl CachedExactRefinement {
+    #[cfg(test)]
     fn matches(
         &self,
         triangle: &RefinementTriangle,
         frost: &FrostSurface,
         preserve: [bool; 3],
         shared: &BTreeMap<(FrostTileKey, u32), SharedMixedTile>,
+    ) -> bool {
+        self.matches_lookup(triangle, frost, preserve, shared, |key| frost.tile_state(key))
+    }
+    fn matches_lookup<'a>(
+        &self,
+        triangle: &RefinementTriangle,
+        frost: &FrostSurface,
+        preserve: [bool; 3],
+        shared: &BTreeMap<(FrostTileKey, u32), SharedMixedTile>,
+        mut tile_state: impl FnMut(FrostTileKey) -> Option<Option<&'a FrostTileState>>,
     ) -> bool {
         if !(self.preserve == preserve
             && self.triangle.chunk == triangle.chunk
@@ -1080,7 +1119,7 @@ impl CachedExactRefinement {
                     CachedTileDepth::Mixed(row.bytes.as_ref())
                 }
             };
-            let new = match frost.tile_state(key) {
+            let new = match tile_state(key) {
                 Some(None) => CachedTileDepth::Uniform(FULL_FROST),
                 Some(Some(FrostTileState::Clear)) => CachedTileDepth::Uniform(0),
                 Some(Some(FrostTileState::Mixed(bytes))) => {
@@ -1272,7 +1311,7 @@ impl ExactRefinementCache {
         preserve: [bool; 3],
         later_priority: &[usize],
     ) -> Result<ExactRefinement, RefinementError> {
-        let (shared,reused)=self.resolve_shared(original_index,triangle,frost,cap,preserve,later_priority)?;
+        let (shared,reused)=self.resolve_shared(original_index,triangle,frost,cap,preserve,later_priority, |key| frost.tile_state(key))?;
         let mut exact=(*shared).clone();
         exact.reused=reused;
         Ok(exact)
@@ -1280,12 +1319,13 @@ impl ExactRefinementCache {
     // A native intermediate candidate needs only the validated fragment
     // metadata. Reuse an immutable Arc rather than cloning its full mesh
     // on every Work retry. The cache's payload limit is still charged once.
-    fn resolve_shared(
+    fn resolve_shared<'a>(
         &mut self,original_index:usize,triangle:&RefinementTriangle,frost:&FrostSurface,
         cap:usize,preserve:[bool;3],later_priority:&[usize],
+        mut tile_state: impl FnMut(FrostTileKey) -> Option<Option<&'a FrostTileState>>,
     )->Result<(Arc<ExactRefinement>,bool),RefinementError> {
         if let Some(entry) = self.entries.get(&original_index) {
-            if entry.matches(triangle, frost, preserve, &self.mixed_tiles) {
+            if entry.matches_lookup(triangle, frost, preserve, &self.mixed_tiles, &mut tile_state) {
                 return Ok((entry.exact.clone(),true));
             }
         }
@@ -1312,8 +1352,7 @@ impl ExactRefinementCache {
         let refs = keys
             .into_iter()
             .map(|key| {
-                frost
-                    .tile_state(key)
+                tile_state(key)
                     .map(|state| (key, state))
                     .ok_or(RefinementError::InvalidInput)
             })
@@ -1394,7 +1433,23 @@ fn depth_rectangles(
     }
     let mut active: BTreeMap<(u32, u32, u8), DepthRect> = BTreeMap::new();
     let mut rects = Vec::new();
+    // Borrow one x tile-band at a time. Every row still takes the identical
+    // transitions in identical key order, but adjacent rows do not repeat
+    // the same compact Morton/interval or mixed-leaf lookup.
+    let tx0 = r.x0 / edge;
+    let tx1 = (r.x1 - 1) / edge;
+    let mut band = Vec::new();
+    let mut band_y = None;
     for y in r.y0..r.y1 {
+        let ty = y / edge;
+        if band_y != Some(ty) {
+            band.clear();
+            for tx in tx0..=tx1 {
+                band.push(frost.tile_state(FrostTileKey { face: r.face, x: tx, y: ty })
+                    .ok_or(RefinementError::InvalidInput)?);
+            }
+            band_y = Some(ty);
+        }
         let mut next = BTreeMap::new();
         let mut x0 = r.x0;
         let mut previous = None;
@@ -1416,7 +1471,7 @@ fn depth_rectangles(
                 previous = depth;
             }
         };
-        // One authoritative query per intersecting tile-row. Absent and
+        // One authoritative query per intersecting tile-band. Absent and
         // certified-clear tiles are constant run spans, while only mixed
         // rows read bytes. Cross-tile equal-depth runs still merge exactly.
         // The logical scanned-cell budget is unchanged.
@@ -1425,12 +1480,7 @@ fn depth_rectangles(
             let tx = x / edge;
             let tx_start = tx * edge;
             let end = (tx_start + edge).min(r.x1);
-            let key = FrostTileKey {
-                face: r.face,
-                x: tx,
-                y: y / edge,
-            };
-            match frost.tile_state(key).ok_or(RefinementError::InvalidInput)? {
+            match band[(tx - tx0) as usize] {
                 None => transition(x, Some(FULL_FROST)),
                 Some(FrostTileState::Clear) => transition(x, Some(0)),
                 Some(FrostTileState::Mixed(bytes)) => {
@@ -4666,6 +4716,7 @@ impl GlobalFrostShell {
         // Selected exact fragments remain immutable and shared. No work
         // charge changes; a previous tile witness is rechecked against
         // current actual bytes by resolve_shared on every use.
+        let mut tile_lookup = NativeTileLookup::new(frost);
         let mut ready = Vec::<(usize, Arc<ExactRefinement>)>::new();
         let mut refined_triangles = Vec::new();
         let mut deferred_exact_triangles = Vec::new();
@@ -4694,6 +4745,7 @@ impl GlobalFrostShell {
                     // ahead of later work even if their final draw index
                     // is later. The same cache and mesh caps still apply.
                     &work_original[work_index + 1..],
+                    |key| tile_lookup.get(key),
                 ),
                 Err(e) => Err(*e),
             };
@@ -5390,6 +5442,38 @@ mod tests {
         }
         rects.extend(active.into_values());
         Ok(rects)
+    }
+
+    #[test]
+    fn native_pass_tile_lookup_matches_authority_after_collision_and_next_cut() {
+        let n = FINE_FACE_RESOLUTION;
+        let mut frost = FrostSurface::new_compact(RADIUS, n).unwrap();
+        let face = FrostFace::PosZ;
+        let edge = frost.tile_edge();
+        let middle = n / 2 / edge;
+        let key = FrostTileKey { face, x: middle, y: middle };
+        // Both valid keys hit the same direct slot by construction. The
+        // complete key must distinguish them, even for an omitted tile.
+        let collision = FrostTileKey { x: middle + NATIVE_TILE_LOOKUP_SLOTS as u32, ..key };
+        let invalid = FrostTileKey { x: n / edge, ..key };
+        let verify = |frost: &FrostSurface| {
+            let mut lookup = NativeTileLookup::new(frost);
+            for k in [key, key, collision, key, invalid, collision, key,
+                FrostTileKey { face: FrostFace::NegZ, ..key }, key] {
+                assert_eq!(lookup.get(k), frost.tile_state(k));
+            }
+        };
+        verify(&frost);
+        let center = direction_at(face, DVec2::splat(f64::from(middle*edge + edge/2)), n);
+        let radius = RADIUS * f64::from(edge) / f64::from(n) * 0.6;
+        frost.apply_budgeted_disc(center, radius, std::f64::consts::PI * radius * radius).unwrap();
+        assert!(matches!(frost.tile_state(key), Some(Some(FrostTileState::Mixed(_)))));
+        verify(&frost);
+        let radius = radius * 8.;
+        frost.apply_budgeted_disc(center, radius, std::f64::consts::PI * radius * radius).unwrap();
+        assert_eq!(frost.tile_state(key), Some(Some(&FrostTileState::Clear)));
+        verify(&frost);
+        assert_eq!(frost.tile_state(collision), Some(None));
     }
 
     #[test]
