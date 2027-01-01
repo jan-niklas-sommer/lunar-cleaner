@@ -3125,13 +3125,13 @@
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "b52a868a exact lazy analytic term cache and duplicate scalar/area read elimination; old/new bitwise tests authored, native pending",
-      "updated": "2027-01-01T12:00:52+00:00"
+      "note": "Exact aea2a64f traced partial NEW cap 24.493ms max, 19 >20ms; scoped bitwise cache optimization / additional parity proof only. No HUD or Doti paths touched.",
+      "updated": "2027-01-01T12:43:12+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3373,5 +3373,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T12:27:34+00:00"
+  "reported_at": "2027-01-01T12:43:13+00:00"
 }
