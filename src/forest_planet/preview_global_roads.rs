@@ -14,7 +14,9 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::Mesh,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
 
 /// Rendering-only spacing and tiny normal bias; neither changes the saved road
 /// graph, collision/support, elevation, or width in the world profile.
@@ -26,7 +28,7 @@ const UV_REPEAT_M: f64 = 4.;
 const CONTOUR_STEPS: usize = 14;
 
 type Grid = (i32, i32);
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum VertexKey {
     Corner(Grid),
     Crossing(Grid, Grid),
@@ -250,8 +252,31 @@ pub struct RoadGeometry {
     pub rejected_wet_triangles: usize,
 }
 
-fn sparse_grid(local: &LocalLayout) -> Option<BTreeSet<Grid>> {
-    let mut keys = BTreeSet::new();
+// The old BTreeSet imposed lexicographic (x,z) traversal, which determines
+// index allocation and triangle order. Membership can be unordered, but the
+// final unique grid MUST retain that exact traversal, independent of hash seed.
+trait SparseKeys: Default {
+    fn insert(&mut self, key: Grid);
+    fn len(&self) -> usize;
+    fn into_sorted(self) -> Vec<Grid>;
+}
+impl SparseKeys for HashSet<Grid> {
+    fn insert(&mut self, key: Grid) { HashSet::insert(self, key); }
+    fn len(&self) -> usize { HashSet::len(self) }
+    fn into_sorted(self) -> Vec<Grid> {
+        let mut keys: Vec<_> = self.into_iter().collect();
+        keys.sort_unstable();
+        keys
+    }
+}
+#[cfg(test)]
+impl SparseKeys for BTreeSet<Grid> {
+    fn insert(&mut self, key: Grid) { BTreeSet::insert(self, key); }
+    fn len(&self) -> usize { BTreeSet::len(self) }
+    fn into_sorted(self) -> Vec<Grid> { self.into_iter().collect() }
+}
+fn sparse_grid_with<S: SparseKeys>(local: &LocalLayout) -> Option<Vec<Grid>> {
+    let mut keys = S::default();
     let radius = local.basis.radius_m;
     let far = local.bounds.min.abs().max(local.bounds.max.abs()).length();
     let scale = 1. + (far / radius).powi(2);
@@ -285,19 +310,41 @@ fn sparse_grid(local: &LocalLayout) -> Option<BTreeSet<Grid>> {
             }
         }
     }
-    Some(keys)
+    Some(keys.into_sorted())
 }
 
-struct Builder<'a> {
+#[cfg(test)]
+fn sparse_grid(local: &LocalLayout) -> Option<Vec<Grid>> {
+    sparse_grid_with::<HashSet<Grid>>(local)
+}
+
+// These two memo tables only perform keyed reads and writes; no iteration,
+// ordering, hashing or allocation order enters the exact geometry output.
+// Keep a test-only old ordered-map implementation for direct parity.
+trait RoadMemo<K, V>: Default {
+    fn get(&self, key: &K) -> Option<&V>;
+    fn insert(&mut self, key: K, value: V);
+}
+impl<K: Eq + std::hash::Hash, V> RoadMemo<K, V> for HashMap<K, V> {
+    fn get(&self, key: &K) -> Option<&V> { HashMap::get(self, key) }
+    fn insert(&mut self, key: K, value: V) { HashMap::insert(self, key, value); }
+}
+#[cfg(test)]
+impl<K: Ord, V> RoadMemo<K, V> for BTreeMap<K, V> {
+    fn get(&self, key: &K) -> Option<&V> { BTreeMap::get(self, key) }
+    fn insert(&mut self, key: K, value: V) { BTreeMap::insert(self, key, value); }
+}
+
+struct Builder<'a, S, V> {
     terrain: &'a ForestTerrain,
     basis: PatchBasis,
     routes: Vec<Route>,
     sign_caps: Option<Vec<SignCap>>,
-    samples: BTreeMap<Grid, RoadPoint>,
-    vertices: BTreeMap<VertexKey, Option<u32>>,
+    samples: S,
+    vertices: V,
     out: RoadGeometry,
 }
-impl Builder<'_> {
+impl<S: RoadMemo<Grid, RoadPoint>, V: RoadMemo<VertexKey, Option<u32>>> Builder<'_, S, V> {
     fn sample(&mut self, g: Grid) -> Option<RoadPoint> {
         if let Some(&v) = self.samples.get(&g) {
             return Some(v);
@@ -438,6 +485,19 @@ pub fn build_roads(
     layout: &ForestLayout,
     local: &LocalLayout,
 ) -> Option<RoadGeometry> {
+    build_roads_with::<HashSet<Grid>, HashMap<Grid, RoadPoint>, HashMap<VertexKey, Option<u32>>>(terrain, layout, local)
+}
+
+fn build_roads_with<G, S, V>(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    local: &LocalLayout,
+) -> Option<RoadGeometry>
+where
+    G: SparseKeys,
+    S: RoadMemo<Grid, RoadPoint>,
+    V: RoadMemo<VertexKey, Option<u32>>,
+{
     if !layout.matches_terrain(terrain) || !local.matches_layout(layout) {
         return None;
     }
@@ -472,14 +532,14 @@ pub fn build_roads(
             return None;
         }
     }
-    let grid = sparse_grid(local)?;
+    let grid = sparse_grid_with::<G>(local)?;
     let mut b = Builder {
         terrain,
         basis: local.basis,
         sign_caps: sign_caps(&routes,local.basis),
         routes,
-        samples: BTreeMap::new(),
-        vertices: BTreeMap::new(),
+        samples: S::default(),
+        vertices: V::default(),
         out: RoadGeometry {
             sampled_cells: grid.len(),
             ..Default::default()
@@ -534,6 +594,38 @@ mod tests {
         layout::ForestLayoutSettings,
         preview_global_layout::{PatchBounds, project_patch},
     };
+    #[test]
+    fn unordered_road_memos_and_grid_preserve_original_geometry_bits() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap().direction;
+        let road = layout.roads().iter().find(|r| face(r.start) != face(r.end)).unwrap();
+        let seam = (road.start + road.end).normalize();
+        for (dir, half) in [(home,140.), (seam,18.)] {
+            let basis = PatchBasis::new(dir, terrain.radius_m()).unwrap();
+            let local = project_patch(&layout, &terrain, basis, PatchBounds::symmetric(half).unwrap()).unwrap();
+            assert_eq!(sparse_grid(&local), sparse_grid_with::<BTreeSet<Grid>>(&local));
+            let original = build_roads_with::<BTreeSet<Grid>, BTreeMap<Grid, RoadPoint>, BTreeMap<VertexKey, Option<u32>>>(&terrain, &layout, &local).unwrap();
+            assert!(!original.indices.is_empty());
+            // Two independent randomized hash seeds must yield the same
+            // complete ordered output, including signed zeros and index IDs.
+            for _ in 0..2 {
+                let actual = build_roads(&terrain, &layout, &local).unwrap();
+                assert_eq!(actual.sampled_cells, original.sampled_cells);
+                assert_eq!(actual.rejected_wet_triangles, original.rejected_wet_triangles);
+                assert_eq!(actual.indices, original.indices);
+                for (a,b) in [(&actual.positions, &original.positions),
+                              (&actual.normals, &original.normals),
+                              (&actual.directions, &original.directions)] {
+                    assert_eq!(a.len(), b.len());
+                    assert!(a.iter().zip(b).all(|(a,b)|a.to_array().map(f64::to_bits)==b.to_array().map(f64::to_bits)));
+                }
+                assert_eq!(actual.uv.len(), original.uv.len());
+                assert!(actual.uv.iter().zip(&original.uv).all(|(a,b)|a.map(f32::to_bits)==b.map(f32::to_bits)));
+            }
+        }
+    }
+
     #[test]
     fn nearest_edge_and_winning_uv_equal_original_expression() {
         let terrain = ForestTerrain::new(42, 2000.).unwrap();

@@ -20,9 +20,12 @@ use crate::{
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{
+    asset::AssetId,
     camera::primitives::{Aabb, MeshAabb},
+    ecs::world::WorldId,
+    gltf::{GltfMaterialName, GltfMeshName},
     light::NotShadowCaster,
-    mesh::Indices,
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
 use std::{
@@ -103,6 +106,429 @@ struct Template {
     mesh: Handle<Mesh>,
     bounds: Aabb,
 }
+
+// Active coats keep their existing shared Arc lifetime. Only unused templates
+// are retained under this extra budget. Capture real source bytes, not a path
+// or a digest: a Mesh can be modified before its AssetEvent is delivered.
+const MAX_IDLE_TEMPLATES: usize = 64;
+const MAX_IDLE_TEMPLATE_BYTES: usize = 16 * 1024 * 1024;
+
+struct SourcePrimitive<'a> {
+    asset: AssetId<Mesh>,
+    relative: [u32; 12],
+    material: Option<&'a str>,
+    name: Option<&'a str>,
+    positions: &'a [[f32; 3]],
+    indices: Option<&'a Indices>,
+}
+enum SourceIndices {
+    Implicit,
+    U16(Box<[u16]>),
+    U32(Box<[u32]>),
+}
+struct PrimitiveWitness {
+    asset: AssetId<Mesh>,
+    relative: [u32; 12],
+    material: Option<Box<str>>,
+    name: Option<Box<str>>,
+    positions: Box<[[u32; 3]]>,
+    indices: SourceIndices,
+}
+impl SourcePrimitive<'_> {
+    fn bytes(&self) -> usize {
+        std::mem::size_of::<PrimitiveWitness>()
+            .saturating_add(self.material.map_or(0, str::len))
+            .saturating_add(self.name.map_or(0, str::len))
+            .saturating_add(self.positions.len().saturating_mul(12))
+            // Conservative even for u16 input.
+            .saturating_add(self.indices.map_or(0, Indices::len).saturating_mul(4))
+    }
+    fn capture(&self) -> PrimitiveWitness {
+        PrimitiveWitness {
+            asset: self.asset,
+            relative: self.relative,
+            material: self.material.map(Box::<str>::from),
+            name: self.name.map(Box::<str>::from),
+            positions: self
+                .positions
+                .iter()
+                .map(|p| p.map(f32::to_bits))
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+            indices: match self.indices {
+                None => SourceIndices::Implicit,
+                Some(Indices::U16(i)) => SourceIndices::U16(i.clone().into_boxed_slice()),
+                Some(Indices::U32(i)) => SourceIndices::U32(i.clone().into_boxed_slice()),
+            },
+        }
+    }
+}
+impl PrimitiveWitness {
+    fn matches(&self, source: &SourcePrimitive<'_>) -> bool {
+        self.asset == source.asset
+            && self.relative == source.relative
+            && self.material.as_deref() == source.material
+            && self.name.as_deref() == source.name
+            && self.positions.len() == source.positions.len()
+            && self
+                .positions
+                .iter()
+                .zip(source.positions)
+                .all(|(a, b)| *a == b.map(f32::to_bits))
+            && match (&self.indices, source.indices) {
+                (SourceIndices::Implicit, None) => true,
+                (SourceIndices::U16(a), Some(Indices::U16(b))) => a.as_ref() == b.as_slice(),
+                (SourceIndices::U32(a), Some(Indices::U32(b))) => a.as_ref() == b.as_slice(),
+                _ => false,
+            }
+    }
+}
+struct TemplateWitness {
+    family: Family,
+    settings: IceSettings,
+    primitives: Box<[PrimitiveWitness]>,
+    bytes: usize,
+}
+impl TemplateWitness {
+    fn matches(
+        &self,
+        family: Family,
+        settings: IceSettings,
+        inputs: &[SourcePrimitive<'_>],
+    ) -> bool {
+        self.family == family
+            && self.settings == settings
+            && self.primitives.len() == inputs.len()
+            && self
+                .primitives
+                .iter()
+                .zip(inputs)
+                .all(|(a, b)| a.matches(b))
+    }
+}
+// Same traversal and hierarchy order as Skin::from_scene. Conservatively
+// include the house primitives that its additional exterior filter ignores.
+// If one such input cannot be witnessed, build normally without caching it;
+// the existing geometry filter and failure behavior remain authoritative.
+fn template_inputs(
+    w: &World,
+    root: Entity,
+    base: Entity,
+) -> Option<(Vec<SourcePrimitive<'_>>, usize)> {
+    let meshes = w.get_resource::<Assets<Mesh>>()?;
+    let mut stack = vec![base];
+    let mut rows = Vec::new();
+    let mut bytes = std::mem::size_of::<TemplateWitness>();
+    while let Some(e) = stack.pop() {
+        if !visible_node(w, e) {
+            continue;
+        }
+        if let Some(children) = w.get::<Children>(e) {
+            stack.extend(children.iter());
+        }
+        let Some(h) = w.get::<Mesh3d>(e) else {
+            continue;
+        };
+        if w.get::<SceneContactTag>(e) != Some(&SceneContactTag::SolidBlocker) {
+            continue;
+        }
+        let mesh = meshes.get(&h.0)?;
+        if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+            return None;
+        }
+        let relative = super::relative_transform(w, e, root)?;
+        if !relative.is_finite() {
+            return None;
+        }
+        let row = SourcePrimitive {
+            asset: h.0.id(),
+            relative: relative.to_cols_array().map(f32::to_bits),
+            material: w.get::<GltfMaterialName>(e).map(|v| v.0.as_str()),
+            name: w.get::<GltfMeshName>(e).map(|v| v.0.as_str()),
+            positions: positions(mesh)?,
+            indices: mesh.indices(),
+        };
+        bytes = bytes.saturating_add(row.bytes());
+        if bytes > MAX_IDLE_TEMPLATE_BYTES {
+            return None;
+        }
+        rows.push(row);
+    }
+    Some((rows, bytes))
+}
+struct TemplateEntry {
+    witness: TemplateWitness,
+    // Failed, exactly witnessed inputs can also be memoized. Never reject a
+    // different source based on its name or an unavailable witness alone.
+    template: Option<Arc<Template>>,
+    bytes: usize,
+    last_used: u64,
+}
+impl TemplateEntry {
+    fn inactive(&self) -> bool {
+        self.template
+            .as_ref()
+            .is_none_or(|t| Arc::strong_count(t) == 1)
+    }
+    fn bytes(path: &str, witness: &TemplateWitness, template: Option<&Template>) -> usize {
+        let n = std::mem::size_of::<Self>()
+            .saturating_add(path.len())
+            .saturating_add(witness.bytes);
+        let Some(t) = template else {
+            return n;
+        };
+        // Include Skin spare capacity and both main/render generated mesh
+        // arrays (attributes are 3+3+2+4 f32/vertex, 3 u32/triangle).
+        n.saturating_add(std::mem::size_of::<Template>())
+            .saturating_add(
+                t.skin
+                    .vertices
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<geometry::Sample>()),
+            )
+            .saturating_add(t.skin.tris.capacity().saturating_mul(12))
+            .saturating_add(t.skin.vertices.len().saturating_mul(96))
+            .saturating_add(t.skin.tris.len().saturating_mul(24))
+    }
+}
+#[derive(Default)]
+struct TemplateCache {
+    entries: BTreeMap<String, TemplateEntry>,
+    clock: u64,
+    world: Option<WorldId>,
+}
+impl TemplateCache {
+    fn retain_budget(&mut self, max_entries: usize, max_bytes: usize) {
+        let mut count = 0usize;
+        let mut bytes = 0usize;
+        for e in self.entries.values().filter(|e| e.inactive()) {
+            count += 1;
+            bytes = bytes.saturating_add(e.bytes);
+        }
+        while count > max_entries || bytes > max_bytes {
+            let Some(victim) = self
+                .entries
+                .iter()
+                .filter(|(_, e)| e.inactive())
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(path, _)| path.clone())
+            else {
+                break;
+            };
+            let e = self
+                .entries
+                .remove(&victim)
+                .expect("existing inactive template");
+            bytes = bytes.saturating_sub(e.bytes);
+            count -= 1;
+        }
+    }
+    fn get_or_build(
+        &mut self,
+        w: &mut World,
+        path: &str,
+        root: Entity,
+        base: Entity,
+        family: Family,
+        settings: IceSettings,
+    ) -> Option<Arc<Template>> {
+        if self.world != Some(w.id()) {
+            self.entries.clear();
+            self.clock = 0;
+            self.world = Some(w.id());
+        }
+        self.clock = self.clock.saturating_add(1);
+        #[cfg(feature = "perf-chrome-trace")]
+        let witness_span = bevy::log::info_span!("forest_building_coat_template_witness").entered();
+        let inputs = template_inputs(w, root, base);
+        if let Some((rows, _)) = &inputs
+            && let Some(e) = self.entries.get_mut(path)
+            && e.witness.matches(family, settings, rows)
+            && e.template
+                .as_ref()
+                .is_none_or(|t| w.resource::<Assets<Mesh>>().contains(&t.mesh))
+        {
+            #[cfg(feature = "perf-chrome-trace")]
+            let _hit_span = bevy::log::info_span!("forest_building_coat_template_hit").entered();
+            e.last_used = self.clock;
+            return e.template.clone();
+        }
+        self.entries.remove(path);
+        let witness = inputs.map(|(rows, bytes)| TemplateWitness {
+            family,
+            settings,
+            bytes,
+            primitives: rows
+                .iter()
+                .map(SourcePrimitive::capture)
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        });
+        #[cfg(feature = "perf-chrome-trace")]
+        drop(witness_span);
+        #[cfg(feature = "perf-chrome-trace")]
+        let _build_span = bevy::log::info_span!("forest_building_coat_template_build").entered();
+        let template = Skin::from_scene(w, root, base, family, settings).map(|skin| {
+            let mesh = skin.mesh().expect("nonempty frozen surface");
+            let bounds = mesh.get_aabb().expect("frozen surface has vertices");
+            let mesh = w.resource_mut::<Assets<Mesh>>().add(mesh);
+            Arc::new(Template { skin, mesh, bounds })
+        });
+        if let Some(witness) = witness {
+            let bytes = TemplateEntry::bytes(path, &witness, template.as_deref());
+            self.entries.insert(
+                path.to_owned(),
+                TemplateEntry {
+                    witness,
+                    template: template.clone(),
+                    bytes,
+                    last_used: self.clock,
+                },
+            );
+        }
+        template
+    }
+}
+
+#[cfg(test)]
+mod template_cache_tests {
+    use super::*;
+    fn source(w: &mut World, root: Entity, h: Handle<Mesh>) -> (Entity, Entity) {
+        let base = w.spawn((Transform::IDENTITY, ChildOf(root))).id();
+        let primitive = w
+            .spawn((
+                Mesh3d(h),
+                Transform::IDENTITY,
+                ChildOf(base),
+                SceneContactTag::SolidBlocker,
+            ))
+            .id();
+        (base, primitive)
+    }
+
+    #[test]
+    fn idle_template_reused_only_for_exact_current_source_and_settings() {
+        let mut w = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(Cuboid::new(0.1, 0.1, 0.1));
+        w.insert_resource(assets);
+        let root = w.spawn(Transform::IDENTITY).id();
+        let (base, _) = source(&mut w, root, mesh.clone());
+        let settings = IceSettings::load(std::path::Path::new("assets")).unwrap();
+        let mut cache = TemplateCache::default();
+        let first = cache
+            .get_or_build(&mut w, "tree_lod0", root, base, Family::Wood, settings)
+            .unwrap();
+        let first_id = first.mesh.id();
+        let first_positions: Vec<_> = first.skin.vertices.iter().map(|v| v.rest()).collect();
+        drop(first);
+        // No resident Arc remains. Preserve it across the old eviction moment,
+        // then admit a different scene entity with exactly the same geometry.
+        cache.retain_budget(MAX_IDLE_TEMPLATES, MAX_IDLE_TEMPLATE_BYTES);
+        assert!(cache.entries["tree_lod0"].inactive());
+        let (again, primitive) = source(&mut w, root, mesh.clone());
+        let same = cache
+            .get_or_build(&mut w, "tree_lod0", root, again, Family::Wood, settings)
+            .unwrap();
+        assert_eq!(same.mesh.id(), first_id);
+        assert_eq!(
+            same.skin
+                .vertices
+                .iter()
+                .map(|v| v.rest())
+                .collect::<Vec<_>>(),
+            first_positions
+        );
+        // In-place same-AssetId mutation, before an asset event: no stale hit.
+        {
+            let mut assets = w.resource_mut::<Assets<Mesh>>();
+            let current = assets.get_mut(&mesh).unwrap();
+            let positions = positions(current)
+                .unwrap()
+                .iter()
+                .map(|[x, y, z]| [x + 0.2, *y, *z])
+                .collect::<Vec<_>>();
+            current.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+        }
+        let changed = cache
+            .get_or_build(&mut w, "tree_lod0", root, again, Family::Wood, settings)
+            .unwrap();
+        assert_ne!(changed.mesh.id(), first_id);
+        let independent = Skin::from_scene(&w, root, again, Family::Wood, settings).unwrap();
+        assert_eq!(
+            changed
+                .skin
+                .vertices
+                .iter()
+                .map(|v| v.rest())
+                .collect::<Vec<_>>(),
+            independent
+                .vertices
+                .iter()
+                .map(|v| v.rest())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(changed.skin.tris, independent.tris);
+        // A live previous owner is not mutated while later instances rebuild.
+        assert_eq!(
+            same.skin
+                .vertices
+                .iter()
+                .map(|v| v.rest())
+                .collect::<Vec<_>>(),
+            first_positions
+        );
+        w.entity_mut(primitive)
+            .insert(Transform::from_xyz(0.1, 0., 0.));
+        let shifted = cache
+            .get_or_build(&mut w, "tree_lod0", root, again, Family::Wood, settings)
+            .unwrap();
+        assert_ne!(shifted.mesh.id(), changed.mesh.id());
+        let settings = IceSettings {
+            baum_m: settings.baum_m * 0.5,
+            ..settings
+        };
+        let narrower = cache
+            .get_or_build(&mut w, "tree_lod0", root, again, Family::Wood, settings)
+            .unwrap();
+        assert_ne!(narrower.mesh.id(), shifted.mesh.id());
+        // LOD source key is independent, even when bytes match by coincidence.
+        let other_lod = cache
+            .get_or_build(&mut w, "tree_lod1", root, again, Family::Wood, settings)
+            .unwrap();
+        assert_ne!(other_lod.mesh.id(), narrower.mesh.id());
+    }
+
+    #[test]
+    fn inactive_budget_evicts_lru_not_active_owner() {
+        let mut w = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(Cuboid::new(0.1, 0.1, 0.1));
+        w.insert_resource(assets);
+        let root = w.spawn(Transform::IDENTITY).id();
+        let (base, _) = source(&mut w, root, mesh);
+        let settings = IceSettings::load(std::path::Path::new("assets")).unwrap();
+        let mut cache = TemplateCache::default();
+        let active = cache
+            .get_or_build(&mut w, "active", root, base, Family::Wood, settings)
+            .unwrap();
+        drop(cache.get_or_build(&mut w, "older", root, base, Family::Wood, settings));
+        drop(cache.get_or_build(&mut w, "newer", root, base, Family::Wood, settings));
+        let newer_bytes = cache.entries["newer"].bytes;
+        assert!(newer_bytes > 0);
+        cache.retain_budget(1, newer_bytes);
+        assert!(cache.entries.contains_key("active"));
+        assert!(!cache.entries.contains_key("older"));
+        assert!(cache.entries.contains_key("newer"));
+        cache.retain_budget(MAX_IDLE_TEMPLATES, newer_bytes - 1);
+        assert!(!cache.entries.contains_key("newer"));
+        assert!(cache.entries.contains_key("active"));
+        drop(active);
+        cache.retain_budget(0, 0);
+        assert!(cache.entries.is_empty());
+    }
+}
+
 struct Draw {
     near: Entity,
     far: Entity,
@@ -317,8 +743,8 @@ impl Coat {
 
 #[derive(Default)]
 pub(super) struct Coatings {
-    templates: BTreeMap<String, Arc<Template>>,
-    rejected: BTreeSet<String>,
+    templates: TemplateCache,
+    warned_unsupported: BTreeSet<String>,
     active: BTreeMap<DecorId, Coat>,
     applied_versions: crate::global_object_frost::presentation_cache::Versions,
     last_stamp:Option<ObjectPresentationStamp>,
@@ -447,8 +873,8 @@ impl Coatings {
         self.presented = None;
         self.exempt.clear();
         // Last strong handle releases every shared Bevy asset on session reset.
-        self.templates.clear();
-        self.rejected.clear();
+        self.templates = TemplateCache::default();
+        self.warned_unsupported.clear();
     }
     pub(super) fn witness(&self, e: Entity, i: usize) -> Option<BuildingVertexWitness> {
         let c = self.active.get(self.owners.get(&e)?)?;
@@ -484,18 +910,19 @@ impl Coatings {
         self.presented = None;
         self.exempt.clear();
         let Some(palette) = w.get_resource::<IcePalette>().cloned() else {
-            if !self.active.is_empty() {
+            if !self.active.is_empty() || !self.templates.entries.is_empty() {
                 self.clear(w);
             }
             return;
         };
         if !w.resource::<Assets<Shader>>().contains(&palette.shader) {
-            if !self.active.is_empty() {
+            if !self.active.is_empty() || !self.templates.entries.is_empty() {
                 self.clear(w);
             }
             return;
         }
         let Some(stamp)=marks.presentation_stamp() else{self.clear(w);return;};
+        if self.last_stamp.is_some_and(|previous| stamp.replaces(previous)) { self.clear(w); }
         let changes=crate::global_object_frost::presentation_cache::changed_rows(marks,self.last_stamp,stamp);
         let step = dt.min(0.1) / palette.settings.schmelze_s;
         let applied=&self.applied_versions;
@@ -558,29 +985,18 @@ impl Coatings {
                 let Some(&pose) = w.get::<DecorBodyPose>(p.root) else {
                     continue;
                 };
-                let Some(path) = w.get::<Name>(base).map(Name::as_str) else {
+                let Some(path) = w.get::<Name>(base).map(|n| n.as_str().to_owned()) else {
                     continue;
                 };
-                if self.rejected.contains(path) {
-                    continue;
-                }
-                let template = if let Some(t) = self.templates.get(path) {
-                    t.clone()
-                } else {
-                    let Some(skin) = Skin::from_scene(w, p.root, base, family, palette.settings)
-                    else {
+                let Some(template) = self.templates.get_or_build(w, &path, p.root, base, family, palette.settings) else {
+                    if self.warned_unsupported.insert(path.clone()) {
                         warn!("ICE_SHELL: no supported exposed triangles in {path}");
-                        self.rejected.insert(path.to_owned());
-                        continue;
-                    };
-                    let path = path.to_owned();
-                    let mesh = skin.mesh().expect("nonempty frozen surface");
-                    let bounds = mesh.get_aabb().expect("frozen surface has vertices");
-                    let mesh = w.resource_mut::<Assets<Mesh>>().add(mesh);
-                    let t = Arc::new(Template { skin, mesh, bounds });
-                    self.templates.insert(path, t.clone());
-                    t
+                    }
+                    continue;
                 };
+                self.warned_unsupported.remove(&path);
+                #[cfg(feature = "perf-chrome-trace")]
+                let _register_span = bevy::log::info_span!("forest_building_coat_register").entered();
                 let mut coat = Coat {
                     root: p.root,
                     base,
@@ -608,9 +1024,13 @@ impl Coatings {
             // not re-evaluate or respawn a settled unchanged coat.
             let dirty=!coat_rows_match(&self.applied_versions,versions,cache,id,c)
                 &&(indices.is_some()||c.applied!=entries);
+            #[cfg(feature = "perf-chrome-trace")]
+            let update_span = (dirty || c.moving).then(|| bevy::log::info_span!("forest_building_coat_update").entered());
             let valid = c
                 .update_indexed(w, &palette, frame, marks, entries, step, fresh,dirty,indices)
                 .is_some();
+            #[cfg(feature = "perf-chrome-trace")]
+            drop(update_span);
             if valid {
                 if let Some(&v)=versions.get(&id){self.applied_versions.insert(id,v);}
                 else{self.applied_versions.remove(&id);}
@@ -626,7 +1046,7 @@ impl Coatings {
                 }
             }
         }
-        self.templates.retain(|_, t| Arc::strong_count(t) > 1);
+        self.templates.retain_budget(MAX_IDLE_TEMPLATES, MAX_IDLE_TEMPLATE_BYTES);
         self.last_stamp=Some(stamp);
         self.presented = Some(frame);
     }
