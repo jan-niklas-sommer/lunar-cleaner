@@ -304,7 +304,7 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
         .is_some_and(|(id,_,tag)|id==identity&&tag==state.bank_tag);
     if play.bridge.scene_world_identity()!=Some(identity)||(play.bridge.role()!=SessionRole::Solo&&!selected_network)||play.normal_tree_tag!=Some(state.bank_tag)
         ||play.bridge.hd_sandbox_world().is_some()&&(play.bridge.hd_sandbox_tree_profile_tag()!=Some(state.bank_tag)||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>())
-        ||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
+        ||!play.history_ready||play.fatal_visual{return None;}
     if let Some(fleet)=world.get_resource::<fleet::Fleet>().filter(|f|f.seated()){
         // Only a genuinely attached explicit selected Solo HD Fleet may
         // replace the on-foot observer. A foreign/old/guest seat cannot
@@ -313,6 +313,11 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
     }
     let bridge=world.get_resource::<GlobalDecorBridge>()?;let view=bridge.status().view?;
     let pilot=world.get_resource::<Pilot>()?;let direction=pilot.dir.try_normalize().filter(|v|v.is_finite())?;
+    // A selected gameplay-only V2 continuity read cannot inherit an old
+    // physical prefix: require the actual current paired snow/Earth witness
+    // here, then run the same exact decor and original LOD0 collision gates.
+    // The helper fails closed for split, network, seats, loading and faults.
+    if !play.snow_ready&&!native_loading::pending_snow_motion_pair(world,play,pilot,world.get_resource::<GlobalStreamRender>()?){return None;}
     if pilot.frame!=view.frame||direction.distance_squared(view.observer)>1e-20{return None;}
     let world_view=world.get_resource::<WorldView>()?;if world_view.center.is_none(){return None;}
     let cover=bridge.decor().owner_tree_lod0_cover_m(view.observer)?;
