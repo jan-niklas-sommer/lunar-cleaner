@@ -20,12 +20,27 @@ const GUEST_MAP_WAIT:Duration=Duration::from_secs(8);
 struct GuestMapPending{world:replica::WorldIdentity,session:u64,expires:Instant}
 impl GuestMapPending{fn matches(self,key:Option<(replica::WorldIdentity,u64)>)->bool{key==Some((self.world,self.session))}}
 
+/// Presentation-only handover from a genuinely admitted local HD Solo
+/// scene. The map/action read stays strict and does not consume this stamp.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct HudReadStamp{world:replica::WorldIdentity,epoch:u64,source:u64,pending:bool}
+impl HudReadStamp{
+    fn can_follow(self,now:Self)->bool{self.world==now.world&&self.epoch==now.epoch&&now.source>=self.source}
+}
+#[derive(Clone,Copy,Default)]
+struct HudCarryGate{local_lease:bool,modal_clear:bool,actual_row:bool,confirmed:bool}
+impl HudCarryGate{
+    fn admits(self)->bool{self.local_lease&&self.modal_clear&&self.actual_row&&self.confirmed}
+}
 #[derive(Resource,Default)]
 pub(super) struct NativeMapFrame {
     decision:MapControlDecision,
     // The complete previous propagated scene, before the sole movement tick.
     // HUD then reads the actual new receipt/pose, not a second local prediction.
     coherent_before_tick:bool,
+    // Only the HUD retains an admitted scene across a snow mesh rebuild.
+    hud_carry_before:Option<HudReadStamp>,
+    hud_carry_current:bool,
     accepted_pad:Option<Entity>,
     pad:Option<NativePadFrame>,
     fleet_context:bool,
@@ -60,7 +75,7 @@ pub(super) fn install(app:&mut App) {
         // Central consumed native key edges are cleared after actual input
         // collection and before the existing fieldbook's Escape/Update pass.
         .add_systems(PreUpdate,(map_tick,native_split_input::sample).chain().after(bevy::input::InputSystems).after(native_book::book_intents).after(native_control_capture))
-        .add_systems(Update,hud_snapshot.after(native_book::book_sync).after(sync_snow)
+        .add_systems(Update,(hud_carry_read,hud_snapshot).chain().after(native_book::book_sync).after(sync_snow)
             .after(native_visuals::NativeWeatherReady).before(FieldHudContentSet));
 }
 /// Show exactly the actions available to the actual selected input method.
@@ -196,6 +211,82 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
         && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
             .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
             ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
+}
+// Exact same owner/epoch and actual committed pose as the existing optical
+// and physical pendency lease. This only describes presentation coherence.
+fn hud_read_stamp(world:&World,play:&NativeSessionPlay,pilot:&Pilot)->Option<HudReadStamp>{
+    let snow=world.get_resource::<GlobeSnow>()?;
+    current_local_snow_motion_prior(play,pilot,Some(snow))?;
+    Some(HudReadStamp{world:play.bridge.station_solo_world()?,epoch:snow.async_snow.epoch(),source:play.bridge.source_sequence()?,pending:!play.snow_ready})
+}
+fn hud_before_tick(world:&World,ready:bool)->Option<HudReadStamp>{
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let pilot=world.get_resource::<Pilot>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;
+    if !ready&&(!native_loading::pending_snow_motion_pair(world,play,pilot,stream)
+        ||!pending_snow_motion_stamp_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),world.get_resource::<fleet::Fleet>())){return None;}
+    hud_read_stamp(world,play,pilot)
+}
+/// Post-dispatch read for the current HUD only. At this Update point the
+/// object scene's propagated frame may still be the prior frame by design;
+/// the prior physical/scene lease above checked it before dispatch. Current
+/// accepted movement advances the real SnowMotionPrior; we revalidate it and
+/// the drawn Earth/old-or-replaced shell without asserting exact new snow.
+/// No cached financial/progress or pose value is ever used for UI content.
+fn hud_carry_read(world:&mut World){
+    let before=world.resource::<NativeMapFrame>().hud_carry_before;
+    // Ordinary exact-ready frames still use the original strict map gate.
+    // Only a genuinely pending or just-recovered interval can use this lane.
+    if before.is_none_or(|b|!b.pending&&world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.snow_ready)){
+        world.resource_mut::<NativeMapFrame>().hud_carry_current=false;return;
+    }
+    let admitted=(||{
+        let before=before?;
+        let play=world.get_resource::<NativeSessionPlay>()?;
+        let pilot=world.get_resource::<Pilot>()?;
+        let snow=world.get_resource::<GlobeSnow>()?;
+        let view=world.get_resource::<WorldView>()?;
+        let stream=world.get_resource::<GlobalStreamRender>()?;
+        let fleet=world.get_resource::<fleet::Fleet>()?;
+        let map=world.resource::<NativeMapFrame>();
+        let now=hud_read_stamp(world,play,pilot)?;
+        let local_lease=before.can_follow(now)&&play.bridge.role()==SessionRole::Solo&&!play.bridge.local_split_selected()
+            &&!play.bridge.station_solo_pending()&&!play.bridge.station_solo_seated()&&play.normal_tree_tag.is_some()
+            &&play.history_ready&&!play.fatal_visual&&play.bridge.fault().is_none()&&!play.bridge.hd_network_quarantined()
+            &&play.bridge.surface().is_some_and(|s|s.is_compact()&&play.bridge.profile().matches_frost_geometry(s));
+        let modal_clear=world.get_resource::<cozy_menu::FieldState>()?.is_hidden()&&!native_loading::input_blocked(world)
+            &&!world.get_resource::<cozy_menu::loading::LoadingScreen>()?.pending()&&!map.decision.open&&!map.decision.block_local_input
+            &&map.guest_pending.is_none()&&!play.shop&&!fleet.seated()&&!fleet.garage_open()&&pilot.captured
+            &&!world.get_resource::<ControlSettings>().is_some_and(ControlSettings::blocked)
+            &&!world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)
+            &&!world.get_resource::<NativeSplitInput>().is_some_and(NativeSplitInput::assigned);
+        let cell=stream.state().grid().cell_for(pilot.dir)?;
+        let row=snow.resident.get(&cell)?;
+        let earth=stream.active_entities(cell)?.0;
+        let actual_row=view.center.is_some()&&native_split::primary_scene_ready(&play.bridge,stream)
+            &&view.terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)&&stream.visible_earth_at(world,pilot.dir)
+            &&row.parent==earth&&stream.active_request(cell)==Some(row.request)
+            &&row.part.as_ref().is_none_or(|(shell,handle)|world.get::<ChildOf>(*shell).is_some_and(|p|p.parent()==earth)
+                &&world.get::<Visibility>(*shell)==Some(&Visibility::Inherited)
+                &&world.get::<Mesh3d>(*shell).is_some_and(|mesh|mesh.0==*handle)
+                &&world.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(handle).is_some()));
+        let runtime=play.bridge.runtime();let foot=runtime.movement().foot_body();
+        let read=play.controls.hud(&play.bridge).ok()?;let body=read.confirmed_local_pose?;
+        let economy=play.bridge.economy()?;
+        let confirmed=read.role==SessionRole::Solo&&read.phase==global_session_controls::SessionPhase::Solo
+            &&read.source_sequence==Some(now.source)&&read.confirmed_area_m2.zip(play.bridge.area_m2()).is_some_and(|(a,b)|a.is_finite()&&a>=0.&&a.to_bits()==b.to_bits())
+            &&read.confirmed_balance.is_some_and(|b|b.is_finite()&&b>=0.&&b.to_bits()==economy.balance().to_bits())
+            &&body==global_coop_adapter::body_pose_from_movement(runtime.movement(),runtime.settings())
+            &&foot.is_finite()&&foot.try_normalize().is_some_and(|d|d.distance_squared(pilot.dir)<=1e-20);
+        Some(HudCarryGate{local_lease,modal_clear,actual_row,confirmed}.admits())
+    })().unwrap_or(false);
+    // The primary camera is a genuine existing active camera, not a new HUD
+    // render grant; focus loss must not extend the presentation-only path.
+    let focused=world.try_query_filtered::<&Window,With<PrimaryWindow>>().is_some_and(|mut q|q.single(world).is_ok_and(|w|w.focused));
+    let camera=world.try_query_filtered::<(&Camera,Option<&bevy::camera::visibility::RenderLayers>),With<GlobalCamera>>()
+        .is_some_and(|mut q|q.single(world).is_ok_and(|(c,l)|c.is_active&&l.is_none_or(|l|l.intersects(&bevy::camera::visibility::RenderLayers::layer(0)))));
+    world.resource_mut::<NativeMapFrame>().hud_carry_current=admitted&&focused&&camera;
 }
 fn guest_map_key(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
     if play.bridge.role()!=SessionRole::Guest||play.fatal_visual||play.bridge.fault().is_some(){return None;}
@@ -531,7 +622,11 @@ pub(super) fn map_tick(world:&mut World) {
     let accepted_pad=accepted_pad.filter(|_|(fleet_context&&!menu&&!decision.open)||gameplay&&pad.is_some_and(|p|!p.pause&&!p.open_journal&&!p.open_map&&!p.open_shop));
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
     let displayed_guest_frontier=if decision.open{world.get_resource::<NativeSessionPlay>().and_then(guest_map_frontier)}else{None};
-    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage,menu_context:menu,
+    // Previous actual scene is strict for the map/actions. Save a separate
+    // presentation-only witness for the already captured local foot player.
+    let hud_carry_before=if focused&&captured&&!menu&&!shop&&!capture_block&&!fleet_context&&!fleet_garage
+        &&!split_active&&!decision.open&&!decision.block_local_input&&pending.is_none(){hud_before_tick(world,ready)}else{None};
+    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,hud_carry_before,hud_carry_current:false,pad,accepted_pad,fleet_context,fleet_garage,menu_context:menu,
         guest_pending:pending,displayed_guest_frontier,owned_notice,applied_map_hint};
 }
 /// One persistent existing Cozy notice; use only the actual E264 field
@@ -594,7 +689,7 @@ fn hud_snapshot(
     let mut next=if loading.is_some(){HudSnapshot{active:true,reduced_motion:state.quiet,
         notice:Some(NoticeView{id:0xe249_0700,text:format!("{} ({}/{}: {})",lang.text("Gastkarte: bestaetigte Story laedt ...","Guest map: loading confirmed story ..."),hint(A::OpenMap),hint(A::MenuBack),lang.text("Abbrechen","Cancel"))}),..default()}}
     else if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
-        && !map.decision.block_local_input && map.coherent_before_tick && p.history_ready && p.snow_ready
+        && !map.decision.block_local_input && ((map.coherent_before_tick&&p.snow_ready)||map.hud_carry_current) && p.history_ready
         // Current native decor mirrors the actual selected original Homebase
         // and publishes center only when that scene/support is really ready.
         && (p.normal_tree_tag.is_none()||view.center.is_some())
@@ -706,6 +801,22 @@ mod guest_map_pending_tests{
         let mut changed=initial.clone();
         changed.apply(control_settings::ControlCommand::SetMouseSensitivity(2.)).unwrap();
         assert_eq!(en,MapHintKey::current(Language::En,&changed,None));
+    }
+    #[test]
+    fn hud_carry_never_reuses_foreign_epoch_world_or_rolled_back_source(){
+        let world=replica::WorldIdentity{epoch:3,profile:7};let a=HudReadStamp{world,epoch:2,source:8,pending:true};
+        assert!(a.can_follow(a));assert!(a.can_follow(HudReadStamp{source:9,..a}));
+        assert!(!a.can_follow(HudReadStamp{source:7,..a}));assert!(!a.can_follow(HudReadStamp{epoch:3,..a}));
+        assert!(!a.can_follow(HudReadStamp{world:replica::WorldIdentity{epoch:4,..world},..a}));
+    }
+    #[test]
+    fn hud_carry_requires_every_real_gate_and_does_not_change_map_action_coherence(){
+        for bits in 0..16{
+            let gate=HudCarryGate{local_lease:bits&1!=0,modal_clear:bits&2!=0,actual_row:bits&4!=0,confirmed:bits&8!=0};
+            assert_eq!(gate.admits(),bits==15);
+        }
+        let m=NativeMapFrame{hud_carry_current:true,..default()};
+        assert!(!m.coherent_before_tick);assert!(!m.decision.open&&!m.decision.block_local_input);
     }
     #[test]
     fn pending_intent_never_carries_over_another_world_or_binding(){
