@@ -2207,6 +2207,14 @@
       "text": "Native d611af3c 9/14 unique tools plus separate remote Lava pass, zero blank frames in all observations; four short harness rejections and heavy plasma deadline not accepted. User reports stutter. Follow-up f74f2cfa pushed feature/core-all-tool-stutter-20270101; five source packages ready, snow slot2 active exact interior throughput; combined native build pending.",
       "commit": "f74f2cfa",
       "at": "2027-01-01T10:30:15+00:00"
+    },
+    {
+      "id": "kernteam-ee55ecdc5a28",
+      "to": "doti",
+      "kind": "notice",
+      "text": "All six assigned source packages complete; pinned merged 4df9c12f pushed to feature branch. Native Opt2 compile in progress, all-tool and stress/control series queued; status not accepted.",
+      "commit": "4df9c12f",
+      "at": "2027-01-01T10:34:11+00:00"
     }
   ],
   "claims": [
@@ -2496,14 +2504,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Actual plasmawerfer source1 799.99m2, chunk18186 686 triangles, only four per retry, 120 retries still206 pending; inspect exact clear-interior fast path without contour seam/quality or budget relaxation.",
-      "updated": "2027-01-01T10:26:11+00:00"
+      "note": "133de5b1 exact uniform-clear interior proof, conservative analytical kernel bound; actual full test and timing pending on 4df9c12f",
+      "updated": "2027-01-01T10:34:08+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3253,5 +3261,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:30:17+00:00"
+  "reported_at": "2027-01-01T10:34:13+00:00"
 }
