@@ -71,7 +71,7 @@ pub fn install(app: &mut App) -> Result<(), String> {
         bold: server.load("fonts/FiraSans-Bold.ttf"),
         map,
         paper: book,
-        lens: server.load("studio/cozy/icons/status/raster/ice-snow-48.png"),
+        lens: server.load("ui/alw/icons/raster/ice-snow-96.png"),
         hot: server.load("studio/cozy/menus/button-hot.png"),
         rest: server.load("studio/cozy/menus/button-rest.png"),
         slip: server.load("studio/cozy/hud/notice.png"),

@@ -79,3 +79,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 13:42 UTC – Doti – B2 / Worldpack foundation
 - Candidate 934e67d3dfde46c256d4aaab961177c261be1c66 global_movement.rs only: existing exact water_kind for support/classification/retained state; four redundant elevation probes eliminated per affected ground query. Authored bit-parity/threshold/retention tests, rustfmt parse and diff checks green, no actual Rust/native run yet.
 - Next source: PERF-WORLDPACK-FOUNDATION-DOT, one versioned immutable bake foundation for the existing three curated Seed42 worlds. Exact sampler+geometry reuse and bounded region pack, offline writer/validated reader and executable example. Central Earth/Snow integration remains core. No parallel changes to existing E353 paths.
+
+### 2027-01-01 14:52 UTC – Doti – PERF-WORLDPACK-FOUNDATION-DOT
+- Candidate 84c0ae7739853461013cef09304c40d7164a358b on feature/doti-performance-sequential-20270101: exact offline original terrain/shore samples, compact shared 33x33 lattice, 8/16/32 existing topology, bounded read+validation and CPU example. Independent QA, normalized source hash including Cargo.toml, elevation/origin/shore bounds and real coastal seam gate. Three Rustfmt parse checks+patch/diff checks passed; actual build/pilot/bake and central native adoption not performed.
+- Source CLI/test and adapter instructions in candidate docs/world-design/worldpack.md. Next B16 exact cached GasCatalogue identity; no changes to core save/profile.

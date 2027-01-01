@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type=module>
+// Nachbau des Ladebilds aus echten Ringpixeln, Platzierungen und der Lademiniatur.
+// Kein Spielbild: gleiche Koordinaten und Texturen, aber im Browser zusammengesetzt.
+import * as T from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {lade,save,finish} from './bild.js';
+const Q='/art/ui-grafik/vorschau/',Z=2;
+const roh=async(u,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(await(await fetch(u)).arrayBuffer()),w,h),0,0);return c};
+const r=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});r.setSize(880,880,false);r.setClearColor(0,0);r.toneMapping=T.NoToneMapping;
+const s=new T.Scene(),d=await new GLTFLoader().loadAsync('/assets/ui/winterwald.glb');d.scene.traverse(m=>{if(m.isMesh)m.material=new T.MeshBasicMaterial({vertexColors:true})});s.add(d.scene);
+const k=new T.PerspectiveCamera(.56*180/Math.PI,1,.1,100);k.position.set(0,1.45,6.05);k.lookAt(0,0,0);r.render(s,k);
+const atlas=await lade('/assets/ui/alw/menu/loading-nature.png');
+const zelle=n=>{const i=+(n.match(/\d+/)||[0])[0];return n.startsWith('Ice')?[i*64,0,64,192]:n.startsWith('Grass')?[i*192,192,192,120]:[i*128,312,128,128]};
+for(const v of['r0','r1']){const c=document.createElement('canvas');c.width=600*Z;c.height=640*Z;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.scale(Z,Z);
+ const bg=g.createRadialGradient(300,290,60,300,290,420);bg.addColorStop(0,'#1d4a55');bg.addColorStop(1,'#0d2a33');g.fillStyle=bg;g.fillRect(0,0,600,640);
+ g.drawImage(r.domElement,80,70,440,440);g.drawImage(await roh(Q+v+'/ring.rgba',448,448),53,43,494,494);
+ const q=494/448;g.drawImage(await roh(Q+v+'/schnee.rgba',256,256),300,290-250*q,256*q,256*q);
+ for(const p of await(await fetch(Q+v+'/plaetze.json')).json()){let b,z;if(v=='r0'){const n=p.kind;b=await roh(Q+v+'/natur-'+n+'.rgba',80,80);z=[0,0,80,80];const e=b.getContext('2d');e.globalCompositeOperation='multiply';const a=await roh(Q+v+'/natur-'+n+'.rgba',80,80);e.fillStyle=`rgb(${p.tint})`;e.fillRect(0,0,80,80);e.globalCompositeOperation='destination-in';e.drawImage(a,0,0)}
+  else{z=zelle(p.kind);b=document.createElement('canvas');b.width=z[2];b.height=z[3];const e=b.getContext('2d');e.drawImage(atlas,...z,0,0,z[2],z[3]);e.globalCompositeOperation='multiply';e.fillStyle=`rgb(${p.tint})`;e.fillRect(0,0,z[2],z[3]);e.globalCompositeOperation='destination-in';e.drawImage(atlas,...z,0,0,z[2],z[3]);z=[0,0,z[2],z[3]]}
+  g.save();const gr=p.kind.startsWith('Grass'),cx=p.x+p.w/2,cy=p.y+(gr?p.h*75/80:p.h/2);g.translate(cx,cy);g.rotate(p.tilt);g.drawImage(b,...z,-p.w/2,gr?-p.h*75/80:-p.h/2,p.w,p.h);g.restore()}
+ g.fillStyle='#fff1d6';g.font='700 30px Georgia';g.textAlign='center';g.fillText('Welt wird geladen …',300,590);
+ await save(v=='r0'?'laden-vorher':'laden-nachher',c,'jpg')}
+await finish();
+</script>

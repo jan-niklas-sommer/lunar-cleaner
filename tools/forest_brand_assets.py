@@ -49,7 +49,7 @@ BRAND_ICON_ALIASES = BRAND_ROOT + "icons/approved-aliases.txt"
 BRAND_ICON_RASTERS = BRAND_ROOT + "icons/raster/"
 BRAND_ICON_MASTERS = BRAND_ROOT + "icons/masters/"
 ICON_ID = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
-ICON_SIZES = (64, 96, 192)
+ICON_SIZES = (64, 96, 128, 192, 512)
 
 
 def approved_icon_rows(inventory, read_source):

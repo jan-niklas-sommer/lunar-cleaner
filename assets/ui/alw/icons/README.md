@@ -62,3 +62,11 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 **Einzelprüfung 14 - Plasmawerfer:** Visuelle Spielmodellreferenz `art/werkzeuge/plasmawerfer/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `363b2c63071c8520af1ab5fa47fd0e75fe2b20b2bd327a99db51c0dc1399360e`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `18a871e46ec7c703237572459b2948e3bdbca98a1284040a640feba8a8838d20`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
 
 **Stand 31.12.2026:** Alle 14 regulaeren Werkzeuge sind einzeln visuell geprueft und mit 42 exakt geprueften Laufzeitrastern eingebunden. Das optionale Jetpack bleibt bewusst beim bestehenden Originalicon; der Bildgenerator meldete ein Nutzungslimit, kein neues Jetpack-Asset wurde erzeugt oder aktiviert. Nach dem Reset erneut einzeln am E240-Modell pruefen. Die native E352-Abnahme bleibt separat beim Kernteam.
+
+**Ergänzung 01.01.2027 – gerenderte Motive und größere Raster:** Auftrag des Projektinhabers: sichtbar verpixelte UI-Bilder ersetzen, Gestaltung darf sich ändern. Alle 35 Motive liegen jetzt als 64/96/128/192/512 vor. Die 14 Werkzeugmaster und ihre bisherigen Raster 64/96/192 sind unverändert, 128 und 512 kommen aus denselben Mastern.
+
+Neue Master (1024² RGBA), eigenständig mit `tools/ui_art` gerendert, ohne externe Bilder:
+- aus den vorhandenen Spielmodellen (`modelle.html`): g_klasse, unimog, hovercraft, cessna, ufo, jetpack, kleiner_roboter, grosser_roboter, speicher, solarzelle, gasanschluss, pipeline, gasgenerator
+- als eigene 3D-Motive (`symbole.html`): thermodynamik, geologie, maschinenbau, robotik, plasmatechnologie, nav-map, nav-homebase, ice-snow
+
+Renderer ist three.js 0.170.0 (MIT), nur als Werkzeug und nicht im Spiel. Die neuen Alias-IDs sind im Branch eingeschaltet. Der Auftraggeber hat sie am 01.01.2027 über die lokale Durchsichtsseite (`tools/ui_art/durchsicht.py`) freigegeben. Native Abnahme E352 offen.

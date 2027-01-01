@@ -635,6 +635,11 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         .map(|&k| (k, s.load(format!("{ROOT}/{k}.png")))).collect();
     for (key,path) in [
         ("alw-logo","ui/alw/foundation/logo.png"),
+        // Same four semantic keys as the older paper book, newly modelled art.
+        ("icon-solo","ui/alw/menu/icon-solo.png"),
+        ("icon-duo","ui/alw/menu/icon-duo.png"),
+        ("icon-settings","ui/alw/menu/icon-settings.png"),
+        ("icon-back","ui/alw/menu/icon-back.png"),
         ("alw-plaque","ui/alw/foundation/plaque-ivory.png"),
         ("alw-setting-display","ui/alw/map_settings/setting-display.png"),
         ("alw-setting-graphics","ui/alw/map_settings/setting-graphics.png"),
