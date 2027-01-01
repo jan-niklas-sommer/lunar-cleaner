@@ -30,10 +30,30 @@ pub(crate) fn set_late_configured_paint(world:&mut World,enabled:bool){
     if let Some(mut mode)=world.get_resource_mut::<runtime::LatePaint>(){mode.0=enabled;}
 }
 pub(crate) fn mark_native_object_receiver(view:&mut ToolView){view.set_native_object_receiver();}
-pub(crate) fn native_object_strokes(world:&World)->[Option<runtime::strokes::NativeObjectStrokeRead>;2]{runtime::native_object_strokes(world)}
-pub(crate) fn authorize_native_object_strokes(world:&mut World,allowed:[bool;2]){
+pub(crate) fn mark_native_late_continuous(view:&mut ToolView){view.set_native_late_continuous();}
+/// One current late optical read, exact frame and selection, no second clock.
+pub(crate) fn resolve_late_continuous_tool_for(world:&mut World,tool:&ForestTool,index:usize,input:ToolFrameInput)->bool{
+    if !input.held||input.trigger||input.fresh_pulse||!tool.supported
+        ||!matches!(&tool.effect,ForestHeatEffect::Direct)||matches!(tool.id.as_str(),"atem"|"feuerstock")
+        ||world.get_resource::<GlobalToolFrame>().is_none_or(|t|t.rendered!=Some(input.frame)){return false;}
+    let object=matches!(input.contact,ToolContact::Object{..});
+    let Some(prepared)=prepare_tool_view_for(tool,index,input)else{return false;};
+    if !late_configured_paint_enabled(world){return false;}
+    world.get_resource_mut::<runtime::Frame>().is_some_and(|mut f|f.resolve_late_continuous(prepared.sample,prepared.surface,object))
+}
+pub(crate) fn resolve_late_continuous_tool(world:&mut World,economy:&ForestEconomy,input:ToolFrameInput)->bool{
+    resolve_late_continuous_tool_for(world,economy.selected(),economy.selected_index(),input)
+}
+
+pub(crate) use runtime::strokes::{NativeObjectStrokeRead,NativeObjectStrokePermit,NativeVisibleLocalStroke};
+pub(crate) fn native_object_strokes(world:&World)->[Option<NativeObjectStrokeRead>;2]{runtime::native_object_strokes(world)}
+pub(crate) fn native_visible_local_strokes(world:&World)->[Option<NativeVisibleLocalStroke>;2]{runtime::strokes::native_visible_local_strokes(world)}
+pub(crate) fn authorize_native_object_stroke_paths(world:&mut World,allowed:[Option<NativeObjectStrokePermit>;2]){
     let current=runtime::native_object_draw_pending(world)&&late_configured_paint_enabled(world);
-    if let Some(mut gate)=world.get_resource_mut::<runtime::ObjectPaintGate>(){gate.0=if current{allowed}else{[false;2]};}
+    if let Some(mut gate)=world.get_resource_mut::<runtime::ObjectPaintGate>(){gate.0=if current{allowed}else{[None;2]};}
+}
+pub(crate) fn authorize_native_object_strokes(world:&mut World,allowed:[bool;2]){
+    authorize_native_object_stroke_paths(world,allowed.map(|a|a.then_some(NativeObjectStrokePermit::Full)));
 }
 pub(crate) fn late_configured_paint_enabled(world:&World)->bool{
     world.get_resource::<runtime::LatePaint>().is_some_and(|mode|mode.0)

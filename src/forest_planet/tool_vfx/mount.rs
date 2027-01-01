@@ -206,6 +206,13 @@ fn placement(frame: &Frame, tips: [Option<Vec3>; 2]) -> Transform {
         .with_scale(Vec3::splat(scale))
 }
 
+fn safe_release_scale(target:f32,previous:f32,dt:f32)->f32{
+    // Pull in instantly to avoid a newly close receiver. Only ease the
+    // return outward; every intermediate mount is inside the current proof.
+    if !previous.is_finite()||previous<=0.||!dt.is_finite()||dt<0.{return target;}
+    target.min(previous+(3.0*dt.min(0.10)).min(0.045))
+}
+
 pub(super) fn pose(
     mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
     assets: Res<AssetServer>,
@@ -215,7 +222,9 @@ pub(super) fn pose(
     rigs: Query<(&Rig, &WorldAssetRoot)>,
     mut transforms: Query<&mut Transform>,
     mut visibility: Query<&mut Visibility>,
+    time:Res<Time>,mut scale_history:Local<Option<(&'static str,f32)>>,
 ) {
+    let previous=scale_history.take();
     for failure in failures.read() {
         let path = failure.path.path();
         if path.starts_with("models/e226") || path.starts_with("models/player") {
@@ -271,11 +280,20 @@ pub(super) fn pose(
         show(None, false);
         return;
     }
-    let mount = placement(&frame, tool.tips);
+    let mut mount = placement(&frame, tool.tips);
+    if let Some((_,old))=previous.filter(|(id,_)|*id==frame.id){
+        let target=mount.scale.x;
+        if target>0.&&!frame.reduced{
+            let scale=safe_release_scale(target,old,time.delta_secs());
+            mount.translation=frame.eye.translation+(mount.translation-frame.eye.translation)*(scale/target);
+            mount.scale=Vec3::splat(scale);
+        }
+    }
     if mount.scale.x <= 0. {
         show(None, false);
         return;
     }
+    *scale_history=Some((frame.id,mount.scale.x));
     show(Some(tool_root), bilateral);
     *transforms.get_mut(tool_root).unwrap() = mount;
     outlets.0 = tool
@@ -357,5 +375,17 @@ pub(super) fn pose(
                 finger.rotation = Quat::from_rotation_y(side * angle * factor);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod safe_mount_scale_tests{
+    use super::*;
+    #[test]
+    fn shrink_is_immediate_and_recovery_never_exceeds_current_safe_scale(){
+        assert_eq!(safe_release_scale(0.2,1.,0.01),0.2);
+        assert!((safe_release_scale(1.,0.2,0.01)-0.23).abs()<1e-6);
+        assert_eq!(safe_release_scale(0.23,0.2,0.1),0.23);
+        assert!((safe_release_scale(1.,0.2,0.10)-0.245).abs()<1e-6);
     }
 }

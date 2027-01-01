@@ -156,6 +156,8 @@ pub(super) struct NativeVisualSession {
     mount_generation:u64,
     mounted_id:Option<&'static str>,
     tool_input:Option<ToolFrameInput>,
+    direct_visual_read:Option<DirectVisualRead>,
+    late_direct_aim:Option<LateDirectAim>,
     host_direct_source:Option<u64>,
     host_direct_object_revision:Option<u64>,
     guest_pending:Option<GuestActionCandidate>,guest_frontier:Option<(SessionBinding,u64)>,
@@ -363,7 +365,7 @@ enum OpticalMode {Off,Scene,DisplayOnly}
 
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,direct_object_heat:None,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,display_adjusted:None,optical_owner:None,optical_mode:OpticalMode::Off,
+        tool_input:None,direct_visual_read:None,late_direct_aim:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,direct_object_heat:None,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,display_adjusted:None,optical_owner:None,optical_mode:OpticalMode::Off,
         optical_trace:std::env::var_os("FOREST_OPTICAL_LEASE_TRACE").is_some_and(|v|v=="1"),wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),bird:native_bird::Bird::default(),visor:None,visor_frost_enabled:true}
 }
@@ -426,6 +428,12 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         // AssetEventSystems in Bevy 0.20.1; putting it here makes the thermal
         // material update (after HeatLightingPresent, before AssetEventSystems)
         // form a real schedule cycle.
+        .add_systems(PostUpdate,resolve_late_pending_direct.after(native_object_scene)
+            .after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(heat_submit).before(present_local_direct_object)
+            .in_set(global_tool_presentation::LateConfiguredPaint))
         .add_systems(PostUpdate,heat_submit.after(native_object_scene)
             .after(native_book::NativeBookVisibilityReady)
             .after(bevy::transform::TransformSystems::Propagate)
@@ -500,7 +508,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
-    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.guest_object_tail=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
+    state.tool_input=None;state.direct_visual_read=None;state.late_direct_aim=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.guest_object_tail=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.display_adjusted=None;state.optical_owner=None;
     state.optical_mode=OpticalMode::Off;state.wind=None;state.guest_binding=None;state.reset_living=false;
     clear_living(world,state);
@@ -564,7 +572,7 @@ pub(super) fn end_session(world:&mut World) {
 pub(super) fn begin_frame(world:&mut World) {
     remote_breath::begin_frame(world);
     remote_tool_fx::begin_frame(world);
-    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;}
+    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.direct_visual_read=None;state.late_direct_aim=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;}
 }
 /// Real current on-foot owner pose only. A seated actor's parked foot is
 /// not a swimmer and cannot suppress another actor's accepted presentation.
@@ -593,12 +601,171 @@ fn swim_direct_frontier(play:&NativeSessionPlay,tick:&ControlsTick)->Option<(Ses
 }
 fn discard_local_swim_tool(state:&mut NativeVisualSession){
     state.guest_pending=None;state.guest_tail=None;state.guest_presented=None;state.guest_object_tail=None;
-    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;
+    state.tool_input=None;state.direct_visual_read=None;state.late_direct_aim=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;
     // Deliberately keep guest_frontier, the separate remote breath owner,
     // and authoritative simulated actions/receipts unchanged.
 }
+/// The existing canonical dispatch may temporarily withhold new continuous
+/// heat while exact snow meshes converge. Its already validated local held
+/// intent is a separate (visual-only) fact. No impulse/configured activation,
+/// authority permission, delayed pulse or network/Guest input is inferred.
+fn continuous_direct_tool(tool:&preview_economy::ForestTool)->bool{
+    tool.supported&&matches!(&tool.effect,preview_economy::ForestHeatEffect::Direct)
+        &&!matches!(tool.id.as_str(),"atem"|"feuerstock")
+}
+fn continuous_direct_visual_held(play:&NativeSessionPlay,tool:&preview_economy::ForestTool)->bool{
+    play.audio_pending_interval&&play.audio_pending_held
+        &&selected_local_snow_motion_owner(play).is_some()&&continuous_direct_tool(tool)
+}
+// The actual normal admitted held view can also have no optical target in
+// one frame (e.g. no runtime slice resolves it). This permits a fresh late
+// read only; it never replaces the dispatch's actual receipt or cadence.
+fn continuous_late_aim_allowed(play:&NativeSessionPlay,tool:&preview_economy::ForestTool)->bool{
+    continuous_direct_tool(tool)&&selected_local_snow_motion_owner(play).is_some()
+        &&(play.snow_ready||continuous_direct_visual_held(play,tool))
+}
+/// Only for current presentation, never an authority / receipt witness.
+/// The existing retained drawable pair is independently checked with the
+/// actual same-world admitted body; do not make a pending shell current.
+fn visual_probe()->bool {
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ENABLED.get_or_init(||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some())
+}
+fn visual_gate(world:&World,stage:&str,reason:&str){
+    if visual_probe(){
+        eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage={stage} reason={reason}",
+            world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0));
+    }
+}
+pub(super) fn current_pending_direct_scene(world:&World,play:&NativeSessionPlay,frame:LocalFrame)->bool{
+    let result=(||->Result<(),&'static str>{
+        let p=world.get_resource::<Pilot>().ok_or("pilot")?;
+        let stream=world.get_resource::<GlobalStreamRender>().ok_or("stream")?;
+        let view=world.get_resource::<WorldView>().ok_or("view")?;
+        let tool=play.bridge.economy().ok_or("economy")?.selected();
+        if !continuous_direct_tool(tool)||selected_local_snow_motion_owner(play).is_none()
+            ||(!play.snow_ready&&!play.audio_pending_held){
+            return Err("held-owner");
+        }
+        if !p.captured||p.frame!=frame||stream.frame()!=frame{return Err("capture-frame");}
+        if view.center!=Some(p.dir)||!stream.observers_ready(){return Err("observer");}
+        if !play.snow_ready&&current_local_snow_motion_prior(play,p,world.get_resource::<GlobeSnow>()).is_none(){return Err("motion-prior");}
+        if play.shop||!world.get_resource::<cozy_menu::FieldState>().ok_or("book")?.is_hidden()
+            ||world.get_resource::<native_interface::NativeMapFrame>().ok_or("map")?.blocks_input()
+            ||world.get_resource::<fleet::Fleet>().is_none_or(|f|f.seated()||f.garage_open())
+            ||world.get_resource::<cozy_menu::loading::LoadingScreen>().is_none_or(|l|l.blocks_input()||l.pending()){
+            return Err("modal");
+        }
+        if play.object_scene_frame!=Some(frame)||play.object_stamp.is_none()
+            ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
+            ||play.bridge.guest_session()!=play.object_guest_session{return Err("object-publication");}
+        let current=if play.snow_ready{
+            native_split::primary_scene_ready(&play.bridge,stream)&&stream.visible_earth_at(world,p.dir)
+        }else{native_loading::pending_snow_motion_pair(world,play,p,stream)};
+        if !current{return Err("retained-pair");}
+        if !world.get_resource::<GlobalDecorBridge>().ok_or("decor")?.local_ready_current(world,p.dir,frame,24_f64.max(f64::from(tool.reach_m)+16.)){
+            return Err("decor-current");
+        }
+        Ok(())
+    })();
+    if let Err(reason)=result{visual_gate(world,"pending-scene",reason);}
+    result.is_ok()
+}
+/// A read-only pose for proof tooling. A real accepted receiver or fresh
+/// current optical query is distinguished from unavailable/blocked/miss.
+#[derive(Clone,Copy,Debug)]
+pub(super) struct DirectVisualRead{
+    pub(super) native_frame:u32,pub(super) source:u64,pub(super) selected:usize,
+    pub(super) frame:LocalFrame,pub(super) held:bool,pub(super) contact:ToolContact,
+    pub(super) trigger:bool,pub(super) fresh_pulse:bool,
+    /// Only a genuine current late Object→Blocked/Miss transition may set
+    /// this aim endpoint. It is not a receiving plane, hit, or receipt.
+    pub(super) neutral_transition_target:Option<DVec3>,
+}
+pub(super) fn direct_visual_read(world:&World)->Option<DirectVisualRead>{
+    let state=world.get_resource::<NativeVisualSession>()?;
+    let read=state.direct_visual_read?;
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    (state.active&&world.get_resource::<bevy::diagnostic::FrameCount>()?.0==read.native_frame
+        &&play.bridge.source_sequence()==Some(read.source)
+        &&play.bridge.economy().is_some_and(|e|e.selected_index()==read.selected)
+        &&world.get_resource::<Pilot>()?.frame==read.frame).then_some(read)
+}
+#[derive(Clone,Copy)]
+struct LateDirectAim{
+    native_frame:u32,source:u64,selected:usize,world:replica::WorldIdentity,
+    marks:ObjectPresentationStamp,input:ToolFrameInput,
+}
+/// Only a genuine held view lacking a current target needs this read-only receiver. Use
+/// the existing genuine resolver (same canonical frost/first live receiver),
+/// not a guessed endpoint or a cached old ray. No trigger or pulse returned.
+fn pending_direct_contact(world:&World,scene:&SceneContactQuery,play:&NativeSessionPlay,input:ToolFrameInput)
+    ->Option<(ToolContact,Option<ObjectFrostContact>)>{
+    if !current_pending_direct_scene(world,play,input.frame){return None;}
+    let eye=play.controls.presentation_camera(&play.bridge)?;
+    if eye.origin_body!=input.eye||eye.forward!=input.forward||eye.up!=input.up{return None;}
+    let view=world.get_resource::<WorldView>()?;let frost=play.bridge.surface()?;
+    let tool=play.bridge.economy()?.selected();
+    let aim=BodyHeatAim{frame:input.frame,origin:input.eye,forward:input.forward,eye_height_m:input.eye_height_m};
+    Some(match resolve_heat_target(world,scene,&view.terrain,frost,tool,aim,SNOW_M).ok()?{
+        HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)=>{
+            let sample=view.terrain.sample(g.direction)?;
+            (ToolContact::Ground{contact:g,normal:sample.normal,snow_present:frost.frost_at(g.direction)?>0},None)
+        }
+        HeatTarget::Object(o)=>{
+            let confirmed=play.bridge.confirmed_object_read()?.coverage_at(&o.site).is_some_and(|v|v>0.);
+            (ToolContact::Object{point:o.live_body_point,normal:o.body_normal,confirmed},Some(o))
+        }
+        HeatTarget::Blocked{..}=>(ToolContact::Blocked{surface:None},None),
+        HeatTarget::Miss=>(ToolContact::Miss,None),
+    })
+}
+/// The real object presenter refreshes frame/mark evidence in PostUpdate,
+/// AFTER the ordinary ToolView submission. A withheld continuous cadence
+/// must therefore wait for this same-frame current publication, not retry an
+/// old Update-stage ray. Update has already animated/mounted exactly once;
+/// this system only installs a fresh optical endpoint before the one late
+/// draw. Unknown/blocked/failed proof leaves the provisional slot empty.
+fn resolve_late_pending_direct(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    let request=world.get_resource_mut::<NativeVisualSession>().and_then(|mut s|s.late_direct_aim.take());
+    let Some(request)=request else{return;};
+    let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
+    let active={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|c|c.is_active)};
+    if !focused||!active||local_swimming(world)||!world.contains_resource::<NativeSessionPlay>(){
+        visual_gate(world,"late-aim","focus-camera-hands");return;
+    }
+    world.resource_scope(|world,play:Mut<NativeSessionPlay>|{
+        let Some(e)=play.bridge.economy() else{visual_gate(world,"late-aim","economy");return;};
+        let mut input=request.input;
+        if world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0)!=Some(request.native_frame)
+            ||play.bridge.source_sequence()!=Some(request.source)||play.bridge.station_solo_world()!=Some(request.world)
+            ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(request.marks)
+            ||e.selected_index()!=request.selected||!continuous_late_aim_allowed(&play,e.selected())
+            ||!input.held||input.trigger||input.fresh_pulse||!matches!(input.contact,ToolContact::Unavailable){
+            visual_gate(world,"late-aim","request-scope");return;
+        }
+        let Some((contact,object))=contacts.get(world).ok().and_then(|scene|pending_direct_contact(world,&scene,&play,input)) else{
+            visual_gate(world,"late-aim","no-current-receiver");return;
+        };
+        input.contact=contact;
+        if !global_tool_presentation::resolve_late_continuous_tool(world,e,input){
+            visual_gate(world,"late-aim","renderer-rejected");return;
+        }
+        let candidate=object.and_then(|hit|DirectObjectCandidate::new(world,&play,input,e.selected_index(),hit,None));
+        if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>(){
+            // The late read is optical only. Never feed an impact, heat/light
+            // observation or confirmed pulse from this fallback.
+            state.prepared=None;state.prepared_ground=false;
+            state.direct_object_prepared=candidate;
+            if let Some(read)=state.direct_visual_read.as_mut(){
+                read.contact=contact;read.trigger=false;read.fresh_pulse=false;
+            }
+        }
+        if visual_probe(){eprintln!("E353_DIRECT_VISUAL_GATE frame={} stage=late-aim reason=resolved contact={contact:?}",request.native_frame);}
+    });
+}
 /// Actual selected catalog, confirmed post-dispatch camera and current target.
-/// No second tool pulse clock, aim query, contact authority or borrowed receipt.
+/// No second tool pulse clock, contact authority or borrowed receipt.
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
     water_rings::record(world,play,tick,input,frame,ready);
     tracks::record(world,play,tick,input,frame,ready);
@@ -741,7 +908,9 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
     if configured {trigger=false;fresh=false;contact=ToolContact::Unavailable;}
     let frame_input=ToolFrameInput {frame,eye:eye.origin_body,forward:eye.forward,up:eye.up,
         eye_height_m:eye_height,clearance_m:clearance,controls_enabled:true,shop_open:false,driving:false,
-        held:!guest_idle&&input.local.heat_held&&!configured,trigger,fresh_pulse:fresh,contact};
+        held:!guest_idle&&!configured&&(input.local.heat_held
+            ||economy.is_some_and(|e|continuous_direct_visual_held(play,e.selected()))),
+        trigger,fresh_pulse:fresh,contact};
     let guest_decision=match guest_mode{
         Some(mode@GuestToolMode::V8) if play.bridge.guest_action_v8_status().1=>tick.received_guest_action_decisions().filter_map(|(binding,d)|{
             let ActionOutcome::Accepted{ray,contact}=d.outcome else{return None;};
@@ -850,6 +1019,17 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                         &&(host_object_revision.is_none()||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()).map(|m|m.revision)!=host_object_revision){
                         input.contact=ToolContact::Unavailable;input.fresh_pulse=false;input.trigger=false;
                     }
+                    // The true selected local held intent may survive
+                    // canonical visual debt. Its missing target is resolved
+                    // only after the actual current object frame publication
+                    // in PostUpdate; no stale Update-stage receiver may
+                    // become a free ray or impact.
+                    let late_request=(guest_focused&&input.held&&continuous_late_aim_allowed(&play,e.selected())
+                        &&matches!(input.contact,ToolContact::Unavailable)&&!input.trigger&&!input.fresh_pulse).then(||{
+                        Some(LateDirectAim{native_frame:world.get_resource::<bevy::diagnostic::FrameCount>()?.0,
+                            source:play.bridge.source_sequence()?,selected:e.selected_index(),world:play.bridge.station_solo_world()?,
+                            marks:play.bridge.confirmed_object_read()?.presentation_stamp()?,input})
+                    }).flatten();
                     state.prepared=global_tool_presentation::prepare_tool_view(e,input);
                     state.prepared_ground=state.prepared.is_some()&&matches!(input.contact,ToolContact::Ground{..});
                     let object=matches!(input.contact,ToolContact::Object{..});
@@ -859,6 +1039,17 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                         let submitted=if play.bridge.role()==SessionRole::Host{global_tool_presentation::submit_host_local_tool_view(&mut tracking,&mut view,e,input)}
                             else{global_tool_presentation::submit_tool_view(&mut tracking,&mut view,e,input)};
                         if submitted&&object{global_tool_presentation::mark_native_object_receiver(&mut view);}
+                        if submitted&&late_request.is_some(){
+                            global_tool_presentation::mark_native_late_continuous(&mut view);
+                            state.late_direct_aim=late_request;
+                        }
+                        if submitted&&play.bridge.role()==SessionRole::Solo
+                            &&matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Direct){
+                            state.direct_visual_read=world.get_resource::<bevy::diagnostic::FrameCount>()
+                                .zip(play.bridge.source_sequence()).map(|(f,source)|DirectVisualRead{
+                                native_frame:f.0,source,selected:e.selected_index(),frame:input.frame,held:input.held,
+                                contact:input.contact,trigger:input.trigger,fresh_pulse:input.fresh_pulse,neutral_transition_target:None});
+                        }
                     });
                 }else if play.guest_camera_frame==Some(input.frame)&&!play.fatal_visual&&play.snow_ready&&play.history_ready
                     &&world.resource::<WorldView>().center==Some(world.resource::<Pilot>().dir) {
@@ -1026,21 +1217,82 @@ fn present_remote_breath(world:&mut World){
         })
     });
 }
+/// A small genuine muzzle-origin first-contact trace for the fallback
+/// neutral plume only. The actual canonical ground and live scene picker
+/// arbitrate the same local ray; an unknown/error/embedded origin has no
+/// optical endpoint. Never reuse the eye's ray distance from a different
+/// outlet, or lend a ground/object interaction any authority.
+fn current_clear_muzzle_end(world:&World,scene:&SceneContactQuery,terrain:&ForestTerrain,
+    frost:&FrostSurface,frame:LocalFrame,start:Vec3,current_target:Vec3,old_len:f32)->Option<Vec3>{
+    const MARGIN:f32=0.05;
+    let delta=current_target-start;
+    let distance=delta.length();
+    if !distance.is_finite()||!old_len.is_finite(){return None;}
+    // Stay strictly short of the freshly known receiver even if the limited
+    // muzzle ray itself ends before it; never past the old planned length.
+    let cap=(distance-MARGIN).min(old_len).min(0.60);
+    if !cap.is_finite()||cap<=0.015{return None;}
+    let ray=AimRay::new(start,delta,cap)?;
+    let origin=frame.local_to_body(ray.origin().as_dvec3());
+    let direction=frame.local_to_body(ray.direction().as_dvec3())-frame.origin_body();
+    let ground=global_heat::first_ground_contact_checked(terrain,frost,SNOW_M,origin,direction,
+        f64::from(ray.reach_m()),None).ok()?;
+    let witness=ground.map_or(global_object_frost::GroundWitness::Miss,|g|
+        global_object_frost::GroundWitness::Hit{distance_m:g.distance_m,body_point:g.point});
+    let outcome=global_object_frost::resolve_object_contact(world,scene,frame,ray,witness).ok()?;
+    let stop=match outcome{
+        ObjectContactOutcome::GroundFirst=>ground?.distance_m as f32,
+        ObjectContactOutcome::SolidBlocked{distance_m}=>distance_m,
+        ObjectContactOutcome::Object(o)=>o.distance_m,
+        ObjectContactOutcome::Miss=>return Some(ray.point_at(cap)),
+    };
+    if !stop.is_finite()||stop<=MARGIN||stop>cap+0.001{return None;}
+    let end=(stop-MARGIN).min(cap);
+    (end>0.015).then(||ray.point_at(end))
+}
+/// The same actual planned original outlets from this frame, but an
+/// independently current late Blocked/Miss ray. The permit owner must
+/// validate these newly traced ends and can only draw a neutral transition.
+fn transition_muzzle_paths(world:&World,scene:&SceneContactQuery,terrain:&ForestTerrain,
+    frost:&FrostSurface,frame:LocalFrame,
+    strokes:[Option<global_tool_presentation::NativeObjectStrokeRead>;2],mount:MountedToolRead,target:Option<DVec3>)
+    ->([Option<global_tool_presentation::NativeObjectStrokeRead>;2],[Option<Vec3>;2],Option<Vec3>){
+    let target=target.map(|p|frame.body_to_local(p).as_vec3()).filter(|p|p.is_finite());
+    let pair=std::array::from_fn(|i|{
+        let s=strokes[i]?;
+        if i==0&&mount.outlet_local!=Some(s.tip){return None;}
+        let len=s.start.distance(s.end);
+        if !len.is_finite()||len<=0.015||!s.width.is_finite()||s.width<=0.{return None;}
+        Some(s)
+    });
+    let ends=target.map_or([None;2],|target|pair.map(|stroke|stroke.and_then(|s|
+        current_clear_muzzle_end(world,scene,terrain,frost,frame,s.start,target,s.start.distance(s.end)))));
+    (pair,ends,target)
+}
 /// Only authorize the existing actual direct slot(s), using its exact
 /// animated start/end/width and original current Mount outlets. No extra
 /// stroke submission, camera, receiver owner, animation or heat command.
 fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     global_tool_presentation::authorize_native_object_strokes(world,[false;2]);
-    if !global_tool_presentation::late_configured_paint_enabled(world){return;}
+    let expects_object=visual_probe()&&direct_visual_read(world).is_some_and(|r|
+        r.held&&matches!(r.contact,ToolContact::Object{..}));
+    if !global_tool_presentation::late_configured_paint_enabled(world){
+        if expects_object{visual_gate(world,"object","late-mode-disabled");}return;
+    }
     let strokes=global_tool_presentation::native_object_strokes(world);
-    if strokes.iter().all(Option::is_none){return;}
+    if strokes.iter().all(Option::is_none){
+        if expects_object{visual_gate(world,"object","no-original-stroke");}return;
+    }
     let candidate={let Some(mut s)=world.get_resource_mut::<NativeVisualSession>()else{return;};
         if !s.active{return;}s.direct_object_prepared.take()};
-    let Some(c)=candidate else{return;};
+    let Some(c)=candidate else{if expects_object{visual_gate(world,"object","no-candidate");}return;};
     let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
     let camera_active={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|cam|cam.is_active)};
-    if !focused||!camera_active||local_swimming(world){return;}
-    let prepared=(||->Option<([Option<RemotePaintVolume>;2],ObjectPaintReceiver,DVec3,DVec3,&'static str)>{
+    if !focused||!camera_active||local_swimming(world){
+        if expects_object{visual_gate(world,"object","focus-camera-hands");}return;
+    }
+    let mut transition=None;
+    let prepared=(||{
         let play=world.get_resource::<NativeSessionPlay>()?;let p=world.get_resource::<Pilot>()?;
         let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
         let mount=*world.get_resource::<MountedToolRead>()?;
@@ -1049,14 +1301,20 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
             ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(c.scope.marks)||play.object_stamp!=Some(c.scope.marks)
             ||play.object_scene_frame!=Some(c.scope.frame)||play.bridge.guest_session()!=play.object_guest_session
             ||p.frame!=c.scope.frame||stream.frame()!=p.frame||!stream.observers_ready()||view.center!=Some(p.dir)
-            ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+            ||play.shop||play.fatal_visual||!play.history_ready
+            ||(!play.snow_ready&&!current_pending_direct_scene(world,play,c.scope.frame))
+            ||play.bridge.fault().is_some()
             ||world.get_resource::<cozy_menu::FieldState>().is_some_and(|v|!v.is_hidden())
             ||world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
             ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
             ||mount.id!=Some(id)||mount.frame!=Some(c.scope.frame)||mount.outlet_local.is_none()
-            ||c.scope.index!=0&&global_tool_presentation::actual_mounted_root(world,id).is_none(){return None;}
+            ||c.scope.index!=0&&global_tool_presentation::actual_mounted_root(world,id).is_none(){
+            if expects_object{visual_gate(world,"object","scope-frame-mount");}return None;
+        }
         let body=play.controls.presentation_camera(&play.bridge)?;
-        if body.origin_body.distance(c.aim.origin)>0.002||body.forward.dot(c.aim.forward)<0.99995{return None;}
+        if body.origin_body.distance(c.aim.origin)>0.002||body.forward.dot(c.aim.forward)<0.99995{
+            if expects_object{visual_gate(world,"object","current-camera-mismatch");}return None;
+        }
         let tool=if let Some(stamp)=c.guest_stamp{
             if !guest_stamp_current(stamp,play,p,stream,view){return None;}
             local_guest_tool(play).filter(|(mode,_)|*mode==stamp.mode).map(|(_,tool)|tool)?
@@ -1066,14 +1324,70 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
             if economy.selected_index()!=c.scope.index||identity!=c.scope.world{return None;}economy.selected()
         };
         if !tool.supported||tool.id!=id||!matches!(&tool.effect,preview_economy::ForestHeatEffect::Direct)
-            ||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,p.dir,p.frame,24_f64.max(f64::from(tool.reach_m)+16.)){return None;}
+            ||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,p.dir,p.frame,24_f64.max(f64::from(tool.reach_m)+16.)){
+            if expects_object{visual_gate(world,"object","selected-tool-decor");}return None;
+        }
         // One current read-only first receiver for both actual nozzle strokes.
         let scene=contacts.get(world).ok()?;
-        let HeatTarget::Object(hit)=resolve_heat_target(world,&scene,&view.terrain,play.bridge.surface()?,tool,c.aim,SNOW_M).ok()? else{return None;};
-        if hit.geometry!=c.hit.geometry||world.get::<Mesh3d>(hit.geometry.mesh)?.0.id()!=c.mesh
-            ||hit.site.id!=c.hit.site.id||hit.site.surface!=c.hit.site.surface||hit.site.object_point_m.distance(c.hit.site.object_point_m)>0.003
-            ||hit.live_body_point.distance(c.hit.live_body_point)>0.002||hit.body_normal.dot(c.hit.body_normal)<0.9995{return None;}
-        let receiver=ObjectPaintReceiver::from_contact(world,c.scope.frame,hit,c.scope.source,c.scope.marks.revision)?;
+        let resolved=resolve_heat_target(world,&scene,&view.terrain,play.bridge.surface()?,tool,c.aim,SNOW_M);
+        // The real current first receiver can move or disappear during
+        // same-frame deformation. Only the existing local continuous held
+        // presentation can use a fresh neutral prefix (not old impact/plane).
+        let local_neutral=c.scope.role==SessionRole::Solo&&c.guest_stamp.is_none()
+            &&continuous_direct_tool(tool)&&selected_local_snow_motion_owner(play).is_some()
+            &&(play.snow_ready||current_pending_direct_scene(world,play,c.scope.frame))
+            &&direct_visual_read(world).is_some_and(|r|r.held&&r.selected==c.scope.index&&r.source==c.scope.source
+                &&r.frame==c.scope.frame&&matches!(r.contact,ToolContact::Object{..}));
+        let hit=match resolved{
+            Ok(HeatTarget::Object(hit))=>hit,
+            Ok(HeatTarget::Blocked{distance_m}) if local_neutral=>{
+                // The old frost receiver is gone. Keep the actual known
+                // blocker distance, never infer a receiving normal/plane.
+                let contact=ToolContact::Blocked{surface:None};
+                let target=(distance_m.is_finite()&&distance_m>0.&&distance_m<=f64::from(tool.reach_m)+0.001)
+                    .then(||c.aim.forward.try_normalize().map(|dir|c.aim.origin+dir*distance_m)).flatten();
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,play.bridge.surface()?,
+                    c.scope.frame,strokes,mount,target);
+                transition=Some((contact,pair,ends,target_local));return None;
+            }
+            Ok(HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)) if local_neutral=>{
+                // The old object can recede far enough to reveal genuine
+                // canonical ground this same frame. Keep the actual new
+                // first contact, not the old object or any prior impact.
+                // This is still only a neutral outlet prefix; the next
+                // authoritative ground receipt is independent.
+                let frost=play.bridge.surface()?;
+                let sample=view.terrain.sample(g.direction)?;
+                let contact=ToolContact::Ground{contact:g,normal:sample.normal,snow_present:frost.frost_at(g.direction)?>0};
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,frost,
+                    c.scope.frame,strokes,mount,Some(g.point));
+                transition=Some((contact,pair,ends,target_local));return None;
+            }
+            Ok(HeatTarget::Miss) if local_neutral=>{
+                // The actual current ray now genuinely misses. It is not
+                // permission to carry the old object impact/endpoint. Prove
+                // a new tiny muzzle prefix toward the real free aim instead.
+                let target=c.aim.forward.try_normalize().map(|dir|c.aim.origin+dir*f64::from(tool.reach_m));
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,play.bridge.surface()?,
+                    c.scope.frame,strokes,mount,target);
+                transition=Some((ToolContact::Miss,pair,ends,target_local));return None;
+            }
+            other=>{
+                if expects_object{eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=current-first-receiver result={other:?}",world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0));}return None;
+            }
+        };
+        if hit.site.id!=c.hit.site.id||hit.site.surface!=c.hit.site.surface{
+            if expects_object{visual_gate(world,"object","receiver-identity-changed");}return None;
+        }
+        let exact_candidate=hit.geometry==c.hit.geometry&&world.get::<Mesh3d>(hit.geometry.mesh)?.0.id()==c.mesh
+            &&hit.site.object_point_m.distance(c.hit.site.object_point_m)<=0.003
+            &&hit.live_body_point.distance(c.hit.live_body_point)<=0.002&&hit.body_normal.dot(c.hit.body_normal)>=0.9995;
+        if !exact_candidate&&!local_neutral{
+            if expects_object{visual_gate(world,"object","changed-plane-no-neutral");}return None;
+        }
+        let Some(receiver)=ObjectPaintReceiver::from_contact(world,c.scope.frame,hit,c.scope.source,c.scope.marks.revision)else{
+            if expects_object{visual_gate(world,"object","current-receiver-construction");}return None;
+        };
         let pair=std::array::from_fn(|i|{
             let s=strokes[i]?;
             // Actual first published original tip and, for the double
@@ -1081,26 +1395,76 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
             // actual existing lower-visor outlet, not a fictional tool root.
             if i==0&&mount.outlet_local!=Some(s.tip)||i>0&&c.scope.index==0{return None;}
             let n=s.normal.try_normalize()?;let len=s.start.distance(s.end);
-            if !len.is_finite()||len<=0.015||!s.width.is_finite()||s.width<=0.||n.dot(s.end-s.start)>=0.{return None;}
-            let object=receiver.for_stroke_plane(s.end,n)?;
-            let radius=len*0.5+s.width*3.4;
-            (radius<=5.75).then_some(RemotePaintVolume{center:(s.start+s.end)*0.5,radius,ground:None,object:Some(object)})
+            if !len.is_finite()||len<=0.015||!s.width.is_finite()||s.width<=0.{return None;}
+            // The original receiving-plane orientation is mandatory for
+            // Full. Neutral is separately bounded before the current actual
+            // receiver and proves its own clear volume, never this old plane.
+            if !local_neutral{
+                if n.dot(s.end-s.start)>=0.{return None;}
+                receiver.for_stroke_plane(s.end,n)?;
+            }
+            // Pass the actual authorized original stroke to the one existing
+            // volume owner. It may prove a shorter neutral outlet prefix,
+            // but never promote that to a receiving impact/light witness.
+            Some(s)
         });
-        Some((pair,receiver,hit.live_body_point,hit.body_normal,id))
+        let clear_muzzle_ends=if local_neutral{
+            let target=c.scope.frame.body_to_local(hit.live_body_point).as_vec3();
+            let frost=play.bridge.surface()?;
+            pair.map(|stroke|stroke.and_then(|s|current_clear_muzzle_end(world,&scene,&view.terrain,frost,
+                c.scope.frame,s.start,target,s.start.distance(s.end))))
+        }else{[None;2]};
+        let confirmed=play.bridge.confirmed_object_read()?.coverage_at(&hit.site).is_some_and(|v|v>0.);
+        if pair.iter().all(Option::is_none)&&expects_object{visual_gate(world,"object","original-tip-plane");}
+        if expects_object&&local_neutral&&clear_muzzle_ends.iter().all(Option::is_none){visual_gate(world,"object","no-clear-muzzle-prefix");}
+        Some((pair,receiver,hit.live_body_point,hit.body_normal,id,exact_candidate,local_neutral,confirmed,clear_muzzle_ends))
     })();
-    let Some((pair,receiver,point,normal,id))=prepared else{return;};
+    if let Some((contact,pair,ends,target_local))=transition{
+        // A genuine current scene classification supersedes the earlier
+        // pre-deformation object for presentation/proof only. Canonical
+        // receipts stay with the original actual tick, never with this ray.
+        let allowed=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+            if let Some(read)=state.direct_visual_read.as_mut(){
+                read.contact=contact;read.trigger=false;read.fresh_pulse=false;
+                read.neutral_transition_target=target_local.map(|p|c.scope.frame.local_to_body(p.as_dvec3()));
+            }
+            state.direct_object_heat=None;
+            let generation=state.generation;
+            target_local.map_or([None;2],|target|state.heat_volume.prove_local_direct_transition_paths(
+                w,generation,c.scope,pair,ends,target))
+        });
+        if expects_object{eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=current-transition contact={contact:?} permitted={:?}",
+            world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0),allowed.map(|p|p.is_some()));}
+        global_tool_presentation::authorize_native_object_stroke_paths(world,allowed);
+        return;
+    }
+    let Some((pair,receiver,point,normal,id,exact_candidate,local_neutral,confirmed,clear_muzzle_ends))=prepared else{
+        if expects_object{visual_gate(world,"object","prepare-rejected");}return;
+    };
     let (allowed,contact_light)=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
         let generation=state.generation;
-        let allowed=state.heat_volume.prove_local_direct_objects(w,generation,c.scope,pair);
+        if !exact_candidate {
+            if let Some(read)=state.direct_visual_read.as_mut(){
+                read.contact=ToolContact::Object{point,normal,confirmed};
+                read.fresh_pulse=false; // no old receipt is moved to this fresh plane
+            }
+        }
+        let allowed=state.heat_volume.prove_local_direct_stroke_paths(w,generation,c.scope,pair,receiver,exact_candidate,local_neutral,clear_muzzle_ends);
         // Positive contact bit remains on the existing actor1 observation.
         // Prove the actual independent larger art light radius at this exact
         // current receiver (never substitute the admitted paint radius).
-        let contact_light=state.direct_object_heat.filter(|_|allowed.iter().any(|a|*a)&&state.mounted_id==Some(id))
+        let contact_light=state.direct_object_heat.filter(|_|allowed.iter().any(|a|
+            matches!(a,Some(global_tool_presentation::NativeObjectStrokePermit::Full)))&&state.mounted_id==Some(id))
             .filter(|_|state.heat_volume.prove_direct_object_contact_light(w,generation,c.scope,id,receiver,point,normal))
             .map(|owner|(owner,generation));
         (allowed,contact_light)
     });
-    global_tool_presentation::authorize_native_object_strokes(world,allowed);
+    if expects_object{
+        eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=path-permits exact={exact_candidate} neutral={local_neutral} permitted={:?}",
+            world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0),
+            allowed.map(|p|p.map(|p|matches!(p,global_tool_presentation::NativeObjectStrokePermit::Full))));
+    }
+    global_tool_presentation::authorize_native_object_stroke_paths(world,allowed);
     if let Some((owner,generation))=contact_light{
         world.resource_mut::<HeatLightFrame>().confirm_existing_object_contact(owner,generation,c.scope.frame,id,point,normal);
     }

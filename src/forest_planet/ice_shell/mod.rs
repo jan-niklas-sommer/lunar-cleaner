@@ -442,8 +442,8 @@ mod template_cache_tests {
         // In-place same-AssetId mutation, before an asset event: no stale hit.
         {
             let mut assets = w.resource_mut::<Assets<Mesh>>();
-            let current = assets.get_mut(&mesh).unwrap();
-            let positions = positions(current)
+            let mut current = assets.get_mut(&mesh).unwrap();
+            let positions = positions(&current)
                 .unwrap()
                 .iter()
                 .map(|[x, y, z]| [x + 0.2, *y, *z])
