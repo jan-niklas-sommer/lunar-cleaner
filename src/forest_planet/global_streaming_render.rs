@@ -178,6 +178,80 @@ impl ChunkParts {
     }
 }
 
+/// Exact directed edge dependencies for one immutable publication revision.
+/// Only the current staged/active requests may supply rows. A failed row
+/// blocks itself and its actual predecessors, not every visited sibling.
+#[derive(Default)]
+struct EdgeGroupMemo {
+    dependencies: BTreeMap<ChunkId, Vec<ChunkId>>,
+    required_by: BTreeMap<ChunkId, Vec<ChunkId>>,
+    blocked: BTreeSet<ChunkId>,
+}
+impl EdgeGroupMemo {
+    fn invalidate(&mut self) {
+        *self = Self::default();
+    }
+
+    fn mark_blocked(&mut self, start: ChunkId) {
+        let mut pending = vec![start];
+        while let Some(id) = pending.pop() {
+            if self.blocked.insert(id) {
+                if let Some(dependents) = self.required_by.get(&id) {
+                    pending.extend(dependents.iter().copied());
+                }
+            }
+        }
+    }
+
+    fn group(
+        &mut self,
+        start: ChunkId,
+        mut expand: impl FnMut(ChunkId) -> Option<Vec<ChunkId>>,
+    ) -> Option<BTreeSet<ChunkId>> {
+        // Resolve newly reached rows once. Finish the reachable search even
+        // after a failure so already reached independent branches can be used
+        // later. A blocked row itself needs no outgoing expansion.
+        let mut queue = VecDeque::from([start]);
+        while let Some(id) = queue.pop_front() {
+            if self.blocked.contains(&id) || self.dependencies.contains_key(&id) {
+                continue;
+            }
+            let Some(deps) = expand(id) else {
+                self.mark_blocked(id);
+                continue;
+            };
+            let blocked = deps.iter().any(|d| self.blocked.contains(d));
+            for &dep in &deps {
+                self.required_by.entry(dep).or_default().push(id);
+            }
+            if !blocked {
+                queue.extend(deps.iter().copied());
+            }
+            self.dependencies.insert(id, deps);
+            if blocked {
+                self.mark_blocked(id);
+            }
+        }
+        if self.blocked.contains(&start) {
+            return None;
+        }
+        // Collect the original complete forward closure, including cycles.
+        // Never infer success from the absence of a cached blocker alone.
+        let mut group = BTreeSet::new();
+        let mut queue = VecDeque::from([start]);
+        while let Some(id) = queue.pop_front() {
+            if !group.insert(id) {
+                continue;
+            }
+            if self.blocked.contains(&id) {
+                return None;
+            }
+            queue.extend(self.dependencies.get(&id)?.iter().copied());
+        }
+        Some(group)
+    }
+}
+
 /// Native caller certifies exactly one hidden Earth request against its
 /// matching current Frost shell. None here means an actual successful empty
 /// shell build, not a missing or deferred job. The renderer rechecks native
@@ -771,6 +845,7 @@ impl GlobalStreamRender {
         // geometry builds and Mesh insertions have separate small budgets.
         // Each group is bounded by the local residency budget, never global.
         let mut attempted = BTreeSet::new();
+        let mut edge_memo = EdgeGroupMemo::default();
         for id in std::mem::take(&mut self.publish_order) {
             if self.stats.activation_groups_this_tick >= self.budget.max_activation_groups_per_tick
             {
@@ -779,7 +854,7 @@ impl GlobalStreamRender {
             if attempted.contains(&id) || !self.staged.contains_key(&id) {
                 continue;
             }
-            match self.compatible_group(id) {
+            match self.compatible_group(id, &mut edge_memo) {
                 Some(group) => {
                     attempted.extend(group.iter().copied());
                     if self.snow_pairing_enabled()&&!group.iter().all(|id|self.snow_pair_ready(world,*id)){
@@ -787,6 +862,8 @@ impl GlobalStreamRender {
                         continue;
                     }
                     self.activate_group(world, &group);
+                    // Activation changes both active and staged edge witnesses.
+                    edge_memo.invalidate();
                 }
                 None => {
                     attempted.insert(id);
@@ -1014,18 +1091,18 @@ impl GlobalStreamRender {
     /// Return a complete dependency component of ready replacement chunks.
     /// A staged chunk may be shown only if every still-active incompatible
     /// neighbour is also replaced in the same exclusive activation step.
-    fn compatible_group(&self, start: ChunkId) -> Option<BTreeSet<ChunkId>> {
-        let mut group = BTreeSet::new();
-        let mut queue = VecDeque::from([start]);
+    fn compatible_group(
+        &self,
+        start: ChunkId,
+        memo: &mut EdgeGroupMemo,
+    ) -> Option<BTreeSet<ChunkId>> {
         let grid = self.state.grid();
-        while let Some(id) = queue.pop_front() {
-            if !group.insert(id) {
-                continue;
-            }
+        memo.group(start, |id| {
             let next = self.staged.get(&id)?.request;
             if !next.is_current(&self.state) {
                 return None;
             }
+            let mut deps = Vec::new();
             for edge in ChunkEdge::ALL {
                 let neighbor = grid.neighbor(id, edge)?;
                 if let Some(active) = self.active.get(&neighbor) {
@@ -1039,11 +1116,11 @@ impl GlobalStreamRender {
                     {
                         return None;
                     }
-                    queue.push_back(neighbor);
+                    deps.push(neighbor);
                 }
             }
-        }
-        Some(group)
+            Some(deps)
+        })
     }
     fn activate_group(&mut self, world: &mut World, group: &BTreeSet<ChunkId>) {
         // No Bevy extraction occurs between these operations: exclusive ECS
@@ -1190,6 +1267,129 @@ mod tests {
     use super::*;
     use crate::terrain::WaterKind;
     use bevy::mesh::VertexAttributeValues;
+
+    // Reference traversal matches the pre-memo publication search: one
+    // request expansion per visited node and immediate failure at a blocker.
+    fn reference_edge_group(
+        start: ChunkId,
+        mut expand: impl FnMut(ChunkId) -> Option<Vec<ChunkId>>,
+    ) -> Option<BTreeSet<ChunkId>> {
+        let mut group = BTreeSet::new();
+        let mut queue = VecDeque::from([start]);
+        while let Some(id) = queue.pop_front() {
+            if group.insert(id) {
+                queue.extend(expand(id)?);
+            }
+        }
+        Some(group)
+    }
+
+    #[test]
+    fn delayed_edge_chain_expands_each_row_only_once() {
+        let n = 240u32;
+        let chain = |id: ChunkId| (id.0 + 1 < n).then(|| vec![ChunkId(id.0 + 1)]);
+        let mut memo = EdgeGroupMemo::default();
+        let (mut original_visits, mut memo_visits) = (0, 0);
+        for id in (0..n).map(ChunkId) {
+            assert_eq!(
+                memo.group(id, |r| {
+                    memo_visits += 1;
+                    chain(r)
+                }),
+                reference_edge_group(id, |r| {
+                    original_visits += 1;
+                    chain(r)
+                })
+            );
+        }
+        assert_eq!(original_visits, n * (n + 1) / 2);
+        assert_eq!(memo_visits, n);
+        assert_eq!(memo.blocked.len(), n as usize);
+
+        // A newly staged last tile is reconsidered on the next publish.
+        let mut memo = EdgeGroupMemo::default();
+        let reachable = memo.group(ChunkId(0), |r| {
+            if r.0 + 1 == n {
+                Some(Vec::new())
+            } else {
+                chain(r)
+            }
+        });
+        assert_eq!(reachable, Some((0..n).map(ChunkId).collect()));
+    }
+
+    #[test]
+    fn directed_blocker_does_not_invalidate_independent_ready_branch() {
+        // 0 -> {1,2}; 1 -> missing 3; 2 -> 4 -> 2 (ready cycle).
+        // 5 depends only on 2 and remains ready, despite the failed 0.
+        let expand = |id: ChunkId| {
+            Some(match id.0 {
+                0 => vec![ChunkId(1), ChunkId(2)],
+                1 => vec![ChunkId(3)],
+                2 => vec![ChunkId(4)],
+                4 | 5 => vec![ChunkId(2)],
+                _ => return None,
+            })
+        };
+        let mut memo = EdgeGroupMemo::default();
+        let mut visits = 0;
+        for id in [0, 1, 2, 4, 5, 3].map(ChunkId) {
+            assert_eq!(
+                memo.group(id, |r| {
+                    visits += 1;
+                    expand(r)
+                }),
+                reference_edge_group(id, expand)
+            );
+        }
+        assert_eq!(memo.blocked, [0, 1, 3].map(ChunkId).into_iter().collect());
+        assert_eq!(visits, 6);
+    }
+
+    #[test]
+    fn activation_invalidates_cached_dependency_closure() {
+        let (a, b) = (ChunkId(0), ChunkId(1));
+        let mut memo = EdgeGroupMemo::default();
+        let mut rows = BTreeMap::from([(a, vec![b]), (b, Vec::new())]);
+        assert_eq!(memo.group(a, |id| rows.get(&id).cloned()), Some(BTreeSet::from([a, b])));
+        assert_eq!(memo.group(b, |id| rows.get(&id).cloned()), Some(BTreeSet::from([b])));
+
+        // Once b activates, it no longer has a staged row; a's now-compatible
+        // active neighbour needs no replacement. An old closure would wrongly
+        // demand b's removed staged row. Production calls invalidate exactly
+        // after activate_group, before examining another start.
+        rows.remove(&b);
+        rows.insert(a, Vec::new());
+        memo.invalidate();
+        assert_eq!(memo.group(a, |id| rows.get(&id).cloned()), Some(BTreeSet::from([a])));
+        assert_eq!(memo.group(b, |id| rows.get(&id).cloned()), None);
+    }
+
+    #[test]
+    fn edge_memo_matches_reference_for_all_three_node_directed_graphs() {
+        let ids = [0, 1, 2].map(ChunkId);
+        for absent in 0u32..8 {
+            for edges in 0u32..512 {
+                let expand = |id: ChunkId| {
+                    (absent & (1 << id.0) == 0).then(|| {
+                        ids.into_iter()
+                            .filter(|&other| edges & (1 << (3 * id.0 + other.0)) != 0)
+                            .collect::<Vec<_>>()
+                    })
+                };
+                for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+                    let mut memo = EdgeGroupMemo::default();
+                    for id in order.map(ChunkId) {
+                        assert_eq!(
+                            memo.group(id, expand),
+                            reference_edge_group(id, expand),
+                            "absent={absent} edges={edges} start={id:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     fn settings() -> StreamingSettings {
         StreamingSettings {
