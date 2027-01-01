@@ -3106,8 +3106,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3116,8 +3116,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Actual verified offroad route 104.086m, before-after active captures, strict identity + true GPU ack and7 positive receipts, Exit0, exact opt-in Main25283d2c.",
-      "updated": "2027-01-01T18:01:00+00:00"
+      "note": "Actual private lease-native proof: stable fixed top geometry, two exact buffer identities, real GPU ack and no duplicate CPU job, failclosed fallback. Only proof support file.",
+      "updated": "2027-01-01T18:02:25+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3187,50 +3187,37 @@
     },
     {
       "task": "SNOW-GPU-DATA-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_snow_heightfield.rs"
       ],
-      "note": "15673d2c actual native contour records 16605, 84 captures, exact source; coalescence diagnostic separate, product live pending.",
-      "updated": "2027-01-01T17:04:59+00:00"
-    },
-    {
-      "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_road_async.rs",
-        "docs/abnahme/performance-sprint/road-mitigation.md",
-        "examples/support/forest_snow_heightfield_pilot.rs"
-      ],
-      "note": "Actual dry live chunk18298 source0→7 same mesh/mask/material and real GPU ack, 7 receipts and 6.2519m2, 3342/3342 HUD, Exit0; Main25283d2c opt-in. Old CPU lane retained, double-buffer work separate.",
-      "updated": "2027-01-01T18:00:57+00:00"
+      "note": "Exact public canonical padded-pristine boundary helper and bounded dirty-safety tests for lease; no changes to canonical authority or actual data projection semantics.",
+      "updated": "2027-01-01T18:02:23+00:00"
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "examples/forest_snow_heightfield_cpu.rs",
         "examples/forest_snow_heightfield_probe.rs",
         "examples/support/forest_snow_heightfield_proof.rs",
         "tools/snow_heightfield/benchmark.py"
       ],
-      "note": "84 exact native matched frames and actual live active before-after proof 43e5c75b pass; actual dry only, visual full product and performance next.",
-      "updated": "2027-01-01T18:01:02+00:00"
+      "note": "Independent survey-free benchmark analyzer/harness design and proof manifest for lease A/B. Existing exact benchmark tools/probe scope; no extra GPU runs, no production changes.",
+      "updated": "2027-01-01T18:02:28+00:00"
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "assets/forest_preview/global_snow_heightfield.wesl",
         "src/forest_planet/global_snow_heightfield_material.rs"
       ],
-      "note": "Exact c1281342 scoped procedural wall frustum fix actual live 43e5c75b PASS, genuine wall compile/visibility/ack; shader/source byte-identical verified subset Main25283d2c. Full road/water/art/Koop/perf remain.",
-      "updated": "2027-01-01T18:00:55+00:00"
+      "note": "Check double-buffer material binding correctness and actual bounded custom wall culling; minimal helper only if needed by pilot, preserve current visual shader and exact coverage.",
+      "updated": "2027-01-01T18:02:31+00:00"
     },
     {
       "task": "E353-STORY-EXACT-CORE",
@@ -3258,6 +3245,28 @@
       ],
       "note": "Reproduced prior sink insert panic; actual corrected pilot ON road fallback Lava Exit0 6 receipts and 127/127 HUD, Plasma async Exit0 2 receipts 520/520 HUD. Byte-identical source Main7fae68c6. Genuine full acoustic/Koop checks open.",
       "updated": "2027-01-01T17:20:32+00:00"
+    },
+    {
+      "task": "SNOW-GPU-DOUBLE-BUFFER-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_snow_heightfield_pilot.rs"
+      ],
+      "note": "Second opt-in lease phase only, two preallocated exact R8 visual buffers + wall records, stable top geometry and real render ack, preserve last complete visual; no default activation. Coordinate typed lease with CPU agent.",
+      "updated": "2027-01-01T18:02:18+00:00"
+    },
+    {
+      "task": "SNOW-GPU-CPU-LEASE-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_road_async.rs",
+        "docs/abnahme/performance-sprint/road-mitigation.md"
+      ],
+      "note": "Exact one-row lease excludes only validated active CPU job; real pending/debt and failclosed fallback retained. Only global_play edits; atomic safety, no receipt/collision/Koop changes. Coordinate typed API with pilot.",
+      "updated": "2027-01-01T18:02:20+00:00"
     }
   ],
   "acks": [
@@ -3504,5 +3513,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T18:01:06+00:00"
+  "reported_at": "2027-01-01T18:02:32+00:00"
 }
