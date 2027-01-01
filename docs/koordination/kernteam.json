@@ -2327,6 +2327,14 @@
       "text": "f6db546b actual native Plasma pass, exact publish 3.071/2.902s vs 3.4s prior but beam native fails; priority exact preserved-edge discovery plus final-frame current object visual proof. Details appended shared performance.md. No premature acceptance, no other team edits.",
       "commit": "f6db546b",
       "at": "2027-01-01T14:13:28+00:00"
+    },
+    {
+      "id": "kernteam-8013dd4984e0",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User approved six-agent opt-in GPU snow heightfield and asynchronous exact authority prototype. Main remains proven old renderer; exact scoped worktrees and fallback retained. No Voxel rewrite; coordinate any shared paths by board.",
+      "commit": null,
+      "at": "2027-01-01T15:56:44+00:00"
     }
   ],
   "claims": [
@@ -3083,18 +3091,6 @@
       "updated": "2027-01-01T00:50:43+00:00"
     },
     {
-      "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_road_async.rs",
-        "docs/abnahme/performance-sprint/road-mitigation.md"
-      ],
-      "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
-      "updated": "2027-01-01T15:15:19+00:00"
-    },
-    {
       "task": "PERF-LIGHTING-CORE",
       "slot": null,
       "state": "ready",
@@ -3124,16 +3120,6 @@
       "updated": "2027-01-01T14:13:33+00:00"
     },
     {
-      "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs"
-      ],
-      "note": "Actual trace 8 sequential authority slices >900ms; exact catch-up bound and validated current query reuse, preserve time/motion semantics.",
-      "updated": "2027-01-01T15:15:27+00:00"
-    },
-    {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
       "slot": null,
       "state": "ready",
@@ -3154,24 +3140,14 @@
       "updated": "2027-01-01T10:26:08+00:00"
     },
     {
-      "task": "E353-CONTACT-RECEIPT-CORE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_object_heat.rs"
-      ],
-      "note": "Actual trace cap probe ~112ms after third impact; exact read-only fast cap query/cache only, preserve actual contact and receipt.",
-      "updated": "2027-01-01T15:15:24+00:00"
-    },
-    {
       "task": "E353-THAW-CANONICAL-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Actual Chrome impact stalls 308/242/128ms whole-cap; exact authoritative bounded optimization (no geometry downgrade).",
-      "updated": "2027-01-01T15:15:21+00:00"
+      "note": "Exact rollback CPU32 and new normal Plasma pass 7326f290; query optimization retained. Scope retained for later.",
+      "updated": "2027-01-01T15:56:21+00:00"
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
@@ -3206,6 +3182,62 @@
       ],
       "note": "07f27ebe actual native all four pass; current trace identifies independent authority bottleneck, retain rest gates.",
       "updated": "2027-01-01T15:15:17+00:00"
+    },
+    {
+      "task": "SNOW-GPU-SHADER-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/forest_preview/global_snow_heightfield.wgsl",
+        "src/forest_planet/global_snow_heightfield_material.rs"
+      ],
+      "note": "User approved six-agent swarm; fixed-grid opaque displacement shader/material, zero coverage never zfight/shadow. Opt-in pilot only.",
+      "updated": "2027-01-01T15:56:29+00:00"
+    },
+    {
+      "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_configured_heat.rs"
+      ],
+      "note": "Solo configured snow authority worker integration/ordered in-flight token, save/rank/seat/lifetime guards; opt-in only, no direct/host changed.",
+      "updated": "2027-01-01T15:56:31+00:00"
+    },
+    {
+      "task": "E353-CONTACT-RECEIPT-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_thaw_async.rs"
+      ],
+      "note": "Pure immutable COW exact ground candidate worker and fresh contact/receipt split, no scene/world in workers; opt-in handshake.",
+      "updated": "2027-01-01T15:56:34+00:00"
+    },
+    {
+      "task": "SNOW-GPU-DATA-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_snow_heightfield.rs"
+      ],
+      "note": "Canonical sparse page projection, exact zero coverage and fixed near grid, bounded CPU upload generation, no authority changes.",
+      "updated": "2027-01-01T15:56:36+00:00"
+    },
+    {
+      "task": "E353-SOLO-ROAD-MITIGATION-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_road_async.rs",
+        "docs/abnahme/performance-sprint/road-mitigation.md",
+        "examples/support/forest_snow_heightfield_pilot.rs"
+      ],
+      "note": "Opt-in live paired-chunk heightfield render pilot, old renderer visible until actual prepared scene ready; no production replacement before native proof.",
+      "updated": "2027-01-01T15:56:39+00:00"
     }
   ],
   "acks": [
@@ -3438,9 +3470,13 @@
     "doti-c0169bbd8ea0",
     "doti-0d08ecf5bf76",
     "doti-4f89441b4bd2",
-    "doti-a3ffabbfcc90"
+    "doti-a3ffabbfcc90",
+    "doti-dd5518bf8c1b",
+    "doti-ef7d3a611fca",
+    "doti-f5afe1508e75",
+    "doti-e4ee11ee5fcc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T15:15:28+00:00"
+  "reported_at": "2027-01-01T15:56:46+00:00"
 }
