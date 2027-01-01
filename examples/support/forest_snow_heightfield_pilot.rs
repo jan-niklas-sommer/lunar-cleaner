@@ -346,6 +346,11 @@ struct Candidate {
     wall_cpu: Option<WallCpu>,
     wall: Option<WallCandidate>,
 }
+/// A scheduling-only bridge across the finite interval between the proven
+/// pre-cull swap and genuine next active Render acknowledgement. Never an
+/// assertion that the new mask has already been displayed.
+#[derive(Clone,Copy)]
+struct SwapTransition { prior:Key, prior_token:u64, next_token:u64, frames:u8 }
 #[derive(Resource, Default)]
 struct PilotState {
     maps: Option<[Handle<Image>; 3]>,
@@ -376,6 +381,7 @@ struct PilotState {
     lease_armed: bool,
     lease_failed: bool,
     active_slot: usize,
+    swap_transition:Option<SwapTransition>,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -452,12 +458,22 @@ pub(super) struct PilotWorkLease {
 }
 #[derive(SystemParam)]
 pub(super) struct PilotWorkLeaseRead<'w>{state:Option<Res<'w,PilotState>>,probe:Option<Res<'w,GpuProbe>>}
-impl PilotWorkLeaseRead<'_>{pub(super) fn work_lease(&self)->Option<PilotWorkLease>{lease_certificate(self.state.as_deref()?,self.probe.as_deref()?)}}
-pub(super) fn work_lease(world:&World)->Option<PilotWorkLease>{lease_certificate(world.get_resource::<PilotState>()?,world.get_resource::<GpuProbe>()?)}
-fn lease_certificate(state:&PilotState,probe:&GpuProbe)->Option<PilotWorkLease>{
+impl PilotWorkLeaseRead<'_>{pub(super) fn work_lease(&self)->Option<PilotWorkLease>{lease_certificate(self.state.as_deref()?,self.probe.as_deref()?,true)}}
+pub(super) fn work_lease(world:&World)->Option<PilotWorkLease>{lease_certificate(world.get_resource::<PilotState>()?,world.get_resource::<GpuProbe>()?,false)}
+fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:bool)->Option<PilotWorkLease>{
     let a=state.candidate.as_ref()?;let b=state.standby.as_ref()?;let r=probe.request.as_ref()?;let standby=probe.standby.as_ref()?;
-    if !state.lease_requested || !state.lease_armed || state.lease_failed || !a.suppresses_fallback || b.suppresses_fallback || !r.enabled || standby.enabled || r.token!=a.token || r.revision!=a.key.source || r.wall_revision!=a.key.source || probe.ack.load(Ordering::Acquire)!=a.token || probe.active_ack.load(Ordering::Acquire)!=a.token || r.images[0]!=a.mask.id() || standby.images[0]!=b.mask.id() || !a.key.same_geometry(b.key) || a.mask==b.mask || a.mesh!=b.mesh {return None;}
-    Some(PilotWorkLease{chunk:a.key.id,world:a.key.world,source:a.key.source,frontier:a.key.frontier,epoch:a.key.epoch,request:a.key.request,parent:a.key.parent,earth_mesh:a.key.earth_mesh,journal_generation:a.key.journal_generation,oldest_source:a.key.source.min(b.key.source),rect:a.page.as_ref()?.rect})
+    if !state.lease_requested || !state.lease_armed || state.lease_failed || !a.suppresses_fallback || b.suppresses_fallback || !r.enabled || standby.enabled || r.token!=a.token || r.revision!=a.key.source || r.wall_revision!=a.key.source || probe.ack.load(Ordering::Acquire)!=a.token || r.images[0]!=a.mask.id() || standby.images[0]!=b.mask.id() || !a.key.same_geometry(b.key) || a.mask==b.mask || a.mesh!=b.mesh {return None;}
+    let certified=if probe.active_ack.load(Ordering::Acquire)==a.token {a.key} else {
+        // Prior actual active acknowledgement was checked at atomic swap.
+        // Current active preparation is still exact (ack above). The typed
+        // scheduler may bridge only the recorded old source, not a fictional
+        // current active acknowledgement. QA/debt reset never use this path.
+        if !allow_swap_transition{return None;}
+        let t=state.swap_transition?;
+        if t.frames>3 || t.next_token!=a.token || t.prior_token!=b.token || t.prior!=b.key || standby.token!=b.token || standby.revision!=b.key.source || b.upload_target.is_some() || state.patch_worker.is_some(){return None;}
+        t.prior
+    };
+    Some(PilotWorkLease{chunk:certified.id,world:certified.world,source:certified.source,frontier:certified.frontier,epoch:certified.epoch,request:certified.request,parent:certified.parent,earth_mesh:certified.earth_mesh,journal_generation:certified.journal_generation,oldest_source:a.key.source.min(b.key.source),rect:a.page.as_ref()?.rect})
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) struct PilotLeaseSlotIdentity{pub mask:AssetId<Image>,pub staged_material:UntypedAssetId,pub active_material:UntypedAssetId,pub source:u64,pub wall_buffer:Option<AssetId<ShaderBuffer>>,pub wall_records:usize}
@@ -1413,7 +1429,7 @@ fn presentation_switch(
             let exact_latest=b.key.same_geometry(a.key)&&k.source>a.key.source&&bridge.source_sequence()==Some(k.source)&&bridge.area_m2().is_some_and(|x|x.to_bits()==k.area_bits)&&p.pending.frontier(k.id)==k.frontier&&!sn.async_snow.has_open_edge(k.id)&&clean_edges&&p.heightfield_journal.as_ref().is_some_and(|j|j.generation==k.journal_generation&&j.last==Some(k.source))&&b.page.as_ref().is_some_and(|page|page.revision==k.source&&page.pristine_boundary.iter().all(|x|*x))&&b.upload_target.is_none()&&state.patch_worker.is_none();
             let actual_standby=r.token==b.token&&r.revision==k.source&&r.wall_revision==k.source&&!r.enabled&&r.candidate==b.entity&&r.mesh==b.mesh.id()&&r.images[0]==b.mask.id()&&r.staged==b.staged.id().untyped()&&r.active==b.active.id().untyped()&&b.wall.as_ref().is_some_and(|w|r.wall.as_ref().is_some_and(|rw|rw.entity==w.entity&&rw.buffer==w.buffer.id()&&rw.mesh==w.mesh.id()&&rw.count==w.count&&rw.staged==w.staged.id().untyped()&&rw.active==w.active.id().untyped()&&rw.storage_records==w.storage_records))&&probe.standby_ack.load(Ordering::Acquire)==b.token;
             let hidden_fallback=shells.get_mut(a.key.fallback).ok().is_some_and(|(p,m,v,l)|p.parent()==k.parent&&m.0.id()==a.key.fallback_mesh&&*v==Visibility::Inherited&&*l==RenderLayers::none());
-            if !exact_latest || !actual_standby || !hidden_fallback || !actual_slot(b,false,&mut tops,&mut walls){return;}
+            if !exact_latest || !actual_standby || !hidden_fallback || !actual_slot(b,false,&mut tops,&mut walls) || probe.active_ack.load(Ordering::Acquire)!=a.token || probe.ack.load(Ordering::Acquire)!=a.token{return;}
             // Validate every exact component first, then swap pre-culling in
             // one system. The former active texture is only writable after
             // its actual extracted material binding switches to staging.
@@ -1423,7 +1439,13 @@ fn presentation_switch(
             walls.get_mut(aw.entity).unwrap().3.0=aw.staged.clone();walls.get_mut(bw.entity).unwrap().3.0=bw.active.clone();
             a.suppresses_fallback=false;b.suppresses_fallback=true;state.active_slot=1-state.active_slot;
             let mut active=probe.standby.take().unwrap();let mut standby=probe.request.take().unwrap();active.enabled=true;standby.enabled=false;probe.request=Some(active);probe.standby=Some(standby);
-            let a_ack=probe.ack.load(Ordering::Acquire);let b_ack=probe.standby_ack.load(Ordering::Acquire);probe.ack.store(b_ack,Ordering::Release);probe.standby_ack.store(a_ack,Ordering::Release);probe.active_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
+            // The Arc belongs to the physical slot, not its temporary role.
+            // An in-flight render observer for the old role must never write
+            // its old token into the new active slot acknowledgement.
+            std::mem::swap(&mut probe.ack,&mut probe.standby_ack);
+            std::mem::swap(&mut probe.active_ack,&mut probe.standby_active_ack);
+            probe.active_ack.store(0,Ordering::Release);
+            state.swap_transition=Some(SwapTransition{prior:a.key,prior_token:a.token,next_token:b.token,frames:0});
             info!("SNOW_HEIGHTFIELD_LEASE atomic swap slot={} source={} token={} mask={:?} wall_buffer={:?}",state.active_slot,b.key.source,b.token,b.mask.id(),bw.buffer.id());
             state.candidate=Some(b);state.standby=Some(a);return;
         }
@@ -1774,6 +1796,20 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
         }else if key.is_none_or(|k|k.source!=a.key.source || !k.same_geometry(a.key)) {state.lease_failed=true;}else{let a=state.candidate.as_mut().unwrap();a.wait_frames=a.wait_frames.saturating_add(1);if a.wait_frames>240{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=initial-ack-timeout");}}
         return;
     }
+    if let Some(t)=state.swap_transition.as_mut(){
+        let probe=world.resource::<GpuProbe>();
+        if t.next_token==a.token && probe.active_ack.load(Ordering::Acquire)==a.token && probe.ack.load(Ordering::Acquire)==a.token {
+            state.swap_transition=None;
+            info!("SNOW_HEIGHTFIELD_LEASE swap display ack source={} token={}",a.key.source,a.token);
+        }else{
+            t.frames=t.frames.saturating_add(1);
+            if t.frames>3 || t.next_token!=a.token {state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=swap-display-ack-timeout");}
+            // Do not touch the previous active slot while the next actual
+            // render witness is pending. Central scheduler independently
+            // checks the current canonical boundary/journal on each offer.
+            return;
+        }
+    }
     // Never use a stale or unknown boundary as a reason to postpone CPU debt.
     let Some(now)=key else {let a=state.candidate.as_mut().unwrap();a.debt_frames=a.debt_frames.saturating_add(1);if a.debt_frames>240{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=pair-debt-timeout");}return;};
     let Some(rect)=a.page.as_ref().map(|p|p.rect)else{state.lease_failed=true;return;};
@@ -1925,7 +1961,7 @@ fn synchronize(world: &mut World) {
         if let Some((inflight,task))=state.worker.as_mut(){
             if let Some(result)=check_ready(task){let finished=*inflight;state.worker=None;
                 if key==Some(finished){match result{
-                    Ok((page,origin,wall_cpu,prepared))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared);state.candidate=candidate;if state.lease_requested {if let Some(a)=state.candidate.take(){state.active_slot=0;state.lease_armed=false;state.standby=create_standby(world,&mut state,&a);state.lease_failed=state.standby.is_none();state.candidate=Some(a);}}if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
+                    Ok((page,origin,wall_cpu,prepared))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared);state.candidate=candidate;if state.lease_requested {if let Some(a)=state.candidate.take(){state.active_slot=0;state.lease_armed=false;state.swap_transition=None;state.standby=create_standby(world,&mut state,&a);state.lease_failed=state.standby.is_none();state.candidate=Some(a);}}if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
                         let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
                         let mut play=world.resource_mut::<NativeSessionPlay>();
                         let edge=play.bridge.surface().map(|f|f.tile_edge());
