@@ -1563,6 +1563,7 @@ struct PositiveQuadTolerance {
     coarsen_patches: bool,
     patch_position_m: f64,
     patch_normal: f64,
+    coarse_visual_blocks: bool,
 }
 const ADAPTIVE_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     position_m: MAX_SIMPLIFIED_CENTER_ERROR_M,
@@ -1573,6 +1574,7 @@ const ADAPTIVE_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     coarsen_patches: true,
     patch_position_m: MAX_SIMPLIFIED_CENTER_ERROR_M,
     patch_normal: MAX_SIMPLIFIED_NORMAL_ERROR,
+    coarse_visual_blocks: false,
 };
 // Native visual A/B only. The default remains the approved strict interior
 // witness, and the original single-cell quad tolerances never change.
@@ -1583,22 +1585,35 @@ const PREVIEW_INTERIOR_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance 
     patch_normal: PREVIEW_PATCH_NORMAL,
     ..ADAPTIVE_QUAD_TOLERANCE
 };
+// User-approved lower visual tessellation, independently of canonical depth
+// byte runs. Only a strictly interior fan with all old fine sample signs
+// and geometric witnesses satisfied uses these tolerances. Source edges and
+// rejected candidate blocks stay on the original strict recipe.
+const COARSE_VISUAL_BLOCK_EDGE: u32 = 8;
+const COARSE_VISUAL_POSITION_M: f64 = 0.02;
+const COARSE_VISUAL_NORMAL: f64 = 0.65;
+const COARSE_VISUAL_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
+    coarse_visual_blocks: true,
+    patch_position_m: COARSE_VISUAL_POSITION_M,
+    patch_normal: COARSE_VISUAL_NORMAL,
+    ..ADAPTIVE_QUAD_TOLERANCE
+};
 fn process_quad_tolerance() -> PositiveQuadTolerance {
     // Freeze the selection for the entire process: all exact caches and
     // asynchronously generated meshes use the same visual recipe throughout
-    // their lifetime. An unset, invalid, or non-UTF8 value is strict.
-    static MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *MODE.get_or_init(|| {
-        let preview = std::env::var_os("FOREST_SNOW_INTERIOR").is_some_and(|v| v == "preview-045");
-        if preview {
-            eprintln!("FOREST_SNOW_INTERIOR_MODE preview-045 positive interior only max_position_m=0.00045 max_normal_chord=0.015");
+    // their lifetime. Unknown/unset mode remains the existing strict recipe.
+    static MODE: std::sync::OnceLock<PositiveQuadTolerance> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var_os("FOREST_SNOW_INTERIOR").as_deref() {
+        Some(v) if v == "adaptive-grid-8" => {
+            eprintln!("FOREST_SNOW_INTERIOR_MODE adaptive-grid-8 real visual raster with shared adaptive contour edges");
+            COARSE_VISUAL_TOLERANCE
         }
-        preview
-    }) {
-        PREVIEW_INTERIOR_TOLERANCE
-    } else {
-        ADAPTIVE_QUAD_TOLERANCE
-    }
+        Some(v) if v == "preview-045" => {
+            eprintln!("FOREST_SNOW_INTERIOR_MODE preview-045 positive interior only max_position_m=0.00045 max_normal_chord=0.015");
+            PREVIEW_INTERIOR_TOLERANCE
+        }
+        _ => ADAPTIVE_QUAD_TOLERANCE,
+    })
 }
 #[cfg(test)]
 const BASELINE_PATCH_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
@@ -1615,6 +1630,7 @@ const PREVIOUS_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     coarsen_patches: false,
     patch_position_m: 1e-5,
     patch_normal: 1e-5,
+    coarse_visual_blocks: false,
 };
 const MAX_SHOULDER_SAMPLE_CACHE: usize = 131_072;
 type ShoulderSamples = RefCell<HashMap<[u64; 2], round::Sample>>;
@@ -1992,6 +2008,383 @@ fn try_positive_interior_patch(
     Ok(true)
 }
 
+// Coarse *visual* raster, independent of the authoritative equal-byte runs.
+// Merge actual unaffected blocks before meshing; all affected blocks retain
+// their own real rounded field. Canonical full-resolution scan is unchanged.
+fn coarse_visual_rects(
+    triangle: &RefinementTriangle,
+    field: &mut BevelField,
+    edge: u32,
+) -> Result<Vec<(DepthRect, bool)>, RefinementError> {
+    let r = triangle.cell_rect;
+    let mut result = Vec::new();
+    let mut active = BTreeMap::<(u32, u32), DepthRect>::new();
+    let mut y = r.y0 / edge * edge;
+    while y < r.y1 {
+        let y1 = (y + edge).min(triangle.face_resolution);
+        let mut next = BTreeMap::new();
+        let mut start = None;
+        let mut x = r.x0 / edge * edge;
+        let end =
+            r.x1.div_ceil(edge)
+                .saturating_mul(edge)
+                .min(triangle.face_resolution);
+        while x <= end {
+            let x1 = (x + edge).min(triangle.face_resolution);
+            let rect = DepthRect {
+                x0: x,
+                x1,
+                y0: y,
+                y1,
+                depth: FULL_FROST,
+            };
+            let inside = x < end
+                && polygon_area(&clip_rect(
+                    &triangle.cell_triangle,
+                    f64::from(x),
+                    f64::from(x1),
+                    f64::from(y),
+                    f64::from(y1),
+                ))
+                .abs()
+                    > EPS;
+            let affected = inside && field.affects(r.face, rect)?;
+            // Outside the source triangle may join a full run, because
+            // the final polygon is clipped back to that exact triangle.
+            // Breaking full runs at every diagonal boundary row would
+            // otherwise create hundreds of pointless pristine strips.
+            if x == end || affected {
+                if let Some(x0) = start.take() {
+                    let mut q = active.remove(&(x0, x)).unwrap_or(DepthRect {
+                        x0,
+                        x1: x,
+                        y0: y,
+                        y1,
+                        depth: FULL_FROST,
+                    });
+                    q.y1 = y1;
+                    next.insert((x0, x), q);
+                }
+                if affected {
+                    result.push((rect, true));
+                }
+            } else if start.is_none() {
+                start = Some(x);
+            }
+            if x == end {
+                break;
+            }
+            x = x1;
+        }
+        result.extend(active.into_values().map(|r| (r, false)));
+        active = next;
+        y = y1;
+    }
+    result.extend(active.into_values().map(|r| (r, false)));
+    Ok(result)
+}
+fn visual_source_edge(t: &RefinementTriangle, p: DVec2) -> bool {
+    t.barycentric(p)
+        .is_some_and(|w| w.iter().any(|v| v.abs() <= 1e-8))
+}
+fn visual_needs_split(a: round::Sample, b: round::Sample, m: round::Sample, nominal: f64) -> bool {
+    let predicted = (a.level + b.level) * 0.5;
+    // Same deterministic rule on either side of the common edge. Actual
+    // near-zero curvature/hidden transitions and positive depth changes
+    // refine locally; smoothly positive and fully clear spans stay coarse.
+    (predicted > 0.) != (m.level > 0.)
+        || (m.depth - (a.depth + b.depth) * 0.5).abs() * nominal > 0.010
+        || ((a.level > 0.) != (b.level > 0.) && (m.level - predicted).abs() > 0.05)
+}
+fn visual_split_edge(
+    a: DVec2,
+    b: DVec2,
+    sample: &impl Fn(DVec2) -> round::Sample,
+    nominal: f64,
+    depth: u8,
+    out: &mut Vec<DVec2>,
+) {
+    let m = (a + b) * 0.5;
+    if depth < 2
+        && a.distance(b) > 2. + EPS
+        && visual_needs_split(sample(a), sample(b), sample(m), nominal)
+    {
+        visual_split_edge(a, m, sample, nominal, depth + 1, out);
+        out.push(m);
+        visual_split_edge(m, b, sample, nominal, depth + 1, out);
+    }
+}
+fn coarse_visual_boundary(
+    t: &RefinementTriangle,
+    poly: &[DVec2],
+    edge: u32,
+    sample: &impl Fn(DVec2) -> round::Sample,
+) -> Result<Vec<DVec2>, RefinementError> {
+    let full = stitched_boundary(poly)?;
+    let base: Vec<_> = full
+        .into_iter()
+        .filter(|p| {
+            if poly.contains(p) {
+                return true;
+            }
+            let aligned = |v: f64| v.fract() == 0. && (v as i64).rem_euclid(i64::from(edge)) == 0;
+            if let Some(w) = t.barycentric(*p) {
+                // Along a real *paired* source edge, the same global lattice
+                // intersections are shared even when the triangle sees the edge
+                // reversed or on another cube chart. Adaptive true field samples
+                // between these knots are identical on both sides. Keeping every
+                // old unit point here dominates dense whole-chunk geometry.
+                if let Some(i) = w.iter().position(|v| v.abs() <= 1e-8) {
+                    let a = t.cell_triangle[(i + 1) % 3];
+                    let b = t.cell_triangle[(i + 2) % 3];
+                    let d = b - a;
+                    return if d.x.abs() <= EPS {
+                        aligned(p.y)
+                    } else if d.y.abs() <= EPS {
+                        aligned(p.x)
+                    } else {
+                        aligned(p.x) || aligned(p.y)
+                    };
+                }
+            }
+            aligned(p.x) && aligned(p.y)
+        })
+        .collect();
+    let mut out = Vec::new();
+    for i in 0..base.len() {
+        let a = base[i];
+        let b = base[(i + 1) % base.len()];
+        out.push(a);
+        visual_split_edge(a, b, sample, t.nominal_thickness_m, 0, &mut out);
+    }
+    Ok(out)
+}
+fn visual_vertex(
+    t: &RefinementTriangle,
+    frost: &FrostSurface,
+    rect: DepthRect,
+    p: DVec2,
+    h: f64,
+    slope: DVec3,
+    preserve: [bool; 3],
+) -> Result<SurfaceVertex, RefinementError> {
+    // The existing preserved coarse chord still validates actual canonical
+    // bytes, including completely removed boundary samples; never fake a
+    // full byte merely because this is a coarser visual lattice.
+    let depth = if preserve.iter().any(|x| *x) && visual_source_edge(t, p) {
+        frost
+            .frost_at(
+                t.support_at(p)
+                    .ok_or(RefinementError::InvalidInput)?
+                    .direction,
+            )
+            .ok_or(RefinementError::InvalidInput)?
+    } else {
+        FULL_FROST
+    };
+    fine_surface_vertex(t, DepthRect { depth, ..rect }, p, h, slope, preserve)
+}
+fn visual_emit_fan_triangle(
+    t: &RefinementTriangle,
+    frost: &FrostSurface,
+    rect: DepthRect,
+    points: [DVec2; 3],
+    values: [round::Sample; 3],
+    sample: &impl Fn(DVec2) -> round::Sample,
+    preserve: [bool; 3],
+    affected: bool,
+    depth: u8,
+    out: &mut ExactRefinement,
+    intern: &mut HashMap<VertexKey, u32>,
+) -> Result<(), RefinementError> {
+    let area = polygon_area(&points).abs();
+    if area <= EPS {
+        return Ok(());
+    }
+    let center = (points[0] + points[1] + points[2]) / 3.;
+    // Real interior adaptive sample: keep the outer common edges unchanged.
+    // This captures an actual little isolated clear/positive centre rather
+    // than invent a giant triangle-shaped opening. Sparse mesh, not a second
+    // thaw field. At most two bounded interior subdivisions per visual face.
+    if affected && depth < 2 {
+        let m = sample(center);
+        let predicted = (values[0].level + values[1].level + values[2].level) / 3.;
+        let h = (values[0].depth + values[1].depth + values[2].depth) / 3.;
+        if (m.level > 0.) != (predicted > 0.)
+            || (m.depth - h).abs() * t.nominal_thickness_m > COARSE_VISUAL_POSITION_M
+        {
+            for i in 0..3 {
+                let j = (i + 1) % 3;
+                visual_emit_fan_triangle(
+                    t,
+                    frost,
+                    rect,
+                    [points[i], points[j], center],
+                    [values[i], values[j], m],
+                    sample,
+                    preserve,
+                    affected,
+                    depth + 1,
+                    out,
+                    intern,
+                )?;
+            }
+            return Ok(());
+        }
+    }
+    let mut cut = [(DVec2::ZERO, 0.); 4];
+    let mut count = 0;
+    round::clip(
+        points,
+        values,
+        |a, b, t| a.lerp(b, t),
+        |p, h| {
+            cut[count] = (p, h);
+            count += 1;
+        },
+    );
+    let mut covered = 0.;
+    if count >= 3 {
+        if out.mesh.indices.len() + (count - 2) * 3 > MAX_REFINED_INDICES {
+            return Err(RefinementError::ComplexityLimit);
+        }
+        let mut ids = [0u32; 4];
+        for (i, &(p, h)) in cut[..count].iter().enumerate() {
+            let slope = if h > 0. && h < 1. {
+                sample(p).slope
+            } else {
+                DVec3::ZERO
+            };
+            ids[i] = intern_exact_vertex(
+                out,
+                intern,
+                visual_vertex(t, frost, rect, p, h, slope, preserve)?,
+            )?;
+        }
+        for i in 2..count {
+            let piece = 0.5 * cross(cut[i - 1].0 - cut[0].0, cut[i].0 - cut[0].0).abs();
+            if piece <= EPS {
+                continue;
+            }
+            covered += piece;
+            out.mesh.indices.extend([ids[0], ids[i - 1], ids[i]]);
+        }
+    }
+    out.covered_projected_cells2 += covered;
+    out.clear_projected_cells2 += (area - covered).max(0.);
+    Ok(())
+}
+fn emit_coarse_visual_grid(
+    t: &RefinementTriangle,
+    frost: &FrostSurface,
+    field: &mut BevelField,
+    samples: &ShoulderSamples,
+    preserve: [bool; 3],
+    out: &mut ExactRefinement,
+    intern: &mut HashMap<VertexKey, u32>,
+) -> Result<(), RefinementError> {
+    // 2R/n bounds the physical angular metre step on every cube chart. Keep
+    // the initial visual lattice <= ~18cm across its diagonal for all sizes.
+    let mut edge = COARSE_VISUAL_BLOCK_EDGE;
+    while edge > 2
+        && 2. * field.radius_m / f64::from(field.n) * f64::from(edge) * 2f64.sqrt() > 0.18
+    {
+        edge /= 2;
+    }
+    let rects = coarse_visual_rects(t, field, edge)?;
+    let sample = |p| cached_shoulder_sample(samples, field, t.cell_rect.face, p);
+    // Unrefined neighbours still require the *old* exact full/chord guard.
+    // Validate every fine source-edge crossing even when the visual coarse
+    // mesh does not need to retain a vertex there. No omitted proof.
+    if preserve.iter().any(|b| *b) {
+        let guard = DepthRect {
+            x0: t.cell_rect.x0,
+            x1: t.cell_rect.x1,
+            y0: t.cell_rect.y0,
+            y1: t.cell_rect.y1,
+            depth: FULL_FROST,
+        };
+        for p in stitched_boundary(&t.cell_triangle)? {
+            let v = sample(p);
+            visual_vertex(t, frost, guard, p, v.depth, v.slope, preserve)?;
+        }
+    }
+    for (rect, affected) in rects {
+        let poly = clip_rect(
+            &t.cell_triangle,
+            f64::from(rect.x0),
+            f64::from(rect.x1),
+            f64::from(rect.y0),
+            f64::from(rect.y1),
+        );
+        if polygon_area(&poly).abs() <= EPS {
+            continue;
+        }
+        let boundary = coarse_visual_boundary(t, &poly, edge, &sample)?;
+        if boundary.len() < 3 {
+            return Err(RefinementError::InvalidInput);
+        }
+        let mut center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+        let levels: Vec<_> = boundary.iter().map(|&p| sample(p)).collect();
+        if affected {
+            // Actual quarter samples catch small features that happen to sit
+            // between coarse nodes. Choose a real opposite-sign interior
+            // witness as the fan anchor where the whole boundary agrees.
+            let center_sample = sample(center);
+            if levels.iter().all(|v| v.level > 0.) && center_sample.level > 0. {
+                if let Some(p) = poly
+                    .iter()
+                    .map(|p| (*p + center) * 0.5)
+                    .filter(|&p| sample(p).level <= 0.)
+                    .min_by(|&a, &b| sample(a).level.total_cmp(&sample(b).level))
+                {
+                    center = p;
+                }
+            } else if levels.iter().all(|v| v.level <= 0.) && center_sample.level <= 0. {
+                if let Some(p) = poly
+                    .iter()
+                    .map(|p| (*p + center) * 0.5)
+                    .filter(|&p| sample(p).level > 0.)
+                    .max_by(|&a, &b| sample(a).level.total_cmp(&sample(b).level))
+                {
+                    center = p;
+                }
+            }
+        }
+        let cv = sample(center);
+        for i in 0..boundary.len() {
+            let a = (i + boundary.len() - 1) % boundary.len();
+            // Preserve old exact coarse chord gate even when a fine edge is
+            // fully clear and therefore contributes no emitted indices.
+            if preserve.iter().any(|b| *b) && visual_source_edge(t, boundary[i]) {
+                visual_vertex(
+                    t,
+                    frost,
+                    rect,
+                    boundary[i],
+                    levels[i].depth,
+                    levels[i].slope,
+                    preserve,
+                )?;
+            }
+            visual_emit_fan_triangle(
+                t,
+                frost,
+                rect,
+                [boundary[a], boundary[i], center],
+                [levels[a], levels[i], cv],
+                &sample,
+                preserve,
+                affected,
+                0,
+                out,
+                intern,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn emit_rect(
     triangle: &RefinementTriangle,
     rect: DepthRect,
@@ -2316,6 +2709,18 @@ fn refine_exact_with_tolerance(
     };
     let mut intern = HashMap::new();
     let samples = ShoulderSamples::default();
+    if fine && tolerance.coarse_visual_blocks {
+        emit_coarse_visual_grid(
+            triangle,
+            frost,
+            &mut field,
+            &samples,
+            preserve_coarse_edges,
+            &mut out,
+            &mut intern,
+        )?;
+        return Ok(out);
+    }
     for rect in rects {
         emit_rect(
             triangle,
@@ -4857,6 +5262,333 @@ mod tests {
     }
 
     #[test]
+    fn coarse_visual_blocks_preserve_real_contour_and_reduce_geometry() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let n = FINE_FACE_RESOLUTION;
+        let index = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, index);
+        let c = source
+            .iter()
+            .map(|v| cell_coords(face, v.direction, n).unwrap())
+            .sum::<DVec2>()
+            / 3.;
+        let mut total_saved = 0;
+        for (label, area, budget, spread) in [
+            ("small8", 0.025, 0.0125, 1.),
+            ("large8_overlap", 4., 0.25, 4.),
+        ] {
+            let mut frost = FrostSurface::new(RADIUS, n).unwrap();
+            let mut paid = 0.;
+            for (x, y) in [
+                (0., 0.),
+                (1., 1.),
+                (-5., 3.),
+                (2., -7.),
+                (8., 4.),
+                (-9., -5.),
+                (0., 0.),
+                (-3., 8.),
+            ] {
+                let d = direction_at(face, c + DVec2::new(x, y) * spread, n);
+                paid += frost
+                    .apply_budgeted_disc(d, (area / std::f64::consts::PI).sqrt(), budget)
+                    .unwrap()
+                    .newly_thawed_m2;
+            }
+            assert!(paid > 0.);
+            let snapshot = frost.snapshot();
+            let (mut old_v, mut new_v, mut old_i, mut new_i, mut old_patches, mut new_patches) =
+                (0, 0, 0, 0, 0, 0);
+            let (mut strict_us, mut preview_us) = (0u128, 0u128);
+            let (mut max_pos, mut max_normal) = (0f64, 0f64);
+            let (mut old_meshes, mut new_meshes) = (Vec::new(), Vec::new());
+            let mut exact_boundary_count = 0;
+            for i in [index, index + 1] {
+                let tri =
+                    RefinementTriangle::new(id, i, face, triangle_source(&g, i), &frost, NOMINAL)
+                        .unwrap();
+                // Same actual canonical snapshot in both modes. Alternate
+                // stage order between the two triangles; stage CPU elapsed
+                // is evidence only, not a frame-time or whole-game measure.
+                let run = |mode| {
+                    let start = std::time::Instant::now();
+                    let result = refine_exact_with_tolerance(
+                        &tri,
+                        &frost,
+                        MAX_REFINEMENT_CELLS,
+                        [false; 3],
+                        mode,
+                    )
+                    .unwrap();
+                    (result, start.elapsed().as_micros())
+                };
+                let ((old, ot), (new, nt)) = if i == index {
+                    (run(ADAPTIVE_QUAD_TOLERANCE), run(COARSE_VISUAL_TOLERANCE))
+                } else {
+                    let n = run(COARSE_VISUAL_TOLERANCE);
+                    let o = run(ADAPTIVE_QUAD_TOLERANCE);
+                    (o, n)
+                };
+                strict_us += ot;
+                preview_us += nt;
+                assert_eq!(old.scanned_cells, new.scanned_cells);
+                let area = polygon_area(&tri.cell_triangle).abs();
+                assert!(
+                    (new.clear_projected_cells2 + new.covered_projected_cells2 - area).abs() < 1e-5
+                );
+                assert!(
+                    (old.clear_projected_cells2 - new.clear_projected_cells2).abs() <= area * 0.005,
+                    "visual clear area change exceeds 0.5% of actual source triangle"
+                );
+                assert!(old.max_simplified_center_error_m <= MAX_SIMPLIFIED_CENTER_ERROR_M);
+                assert!(old.max_simplified_normal_error <= MAX_SIMPLIFIED_NORMAL_ERROR);
+                assert!(new.max_simplified_center_error_m <= COARSE_VISUAL_POSITION_M);
+                assert!(new.max_simplified_normal_error <= COARSE_VISUAL_NORMAL);
+                max_pos = max_pos.max(new.max_simplified_center_error_m);
+                max_normal = max_normal.max(new.max_simplified_normal_error);
+                let on_boundary = |v: &SurfaceVertex| {
+                    cell_coords(face, v.direction, n)
+                        .and_then(|p| tri.barycentric(p))
+                        .is_some_and(|b| b.iter().any(|x| x.abs() < 1e-8))
+                };
+                let mut source_edges = Vec::new();
+                for ids in new.mesh.indices.chunks_exact(3) {
+                    for j in 0..3 {
+                        let a = &new.mesh.vertices[ids[j] as usize];
+                        let b = &new.mesh.vertices[ids[(j + 1) % 3] as usize];
+                        if on_boundary(a) && on_boundary(b) {
+                            source_edges.push((a.body_position, b.body_position));
+                        }
+                    }
+                }
+                for v in old.mesh.vertices.iter().filter(|v| on_boundary(v)) {
+                    let nearest = source_edges
+                        .iter()
+                        .map(|&(a, b)| {
+                            let d = b - a;
+                            let q = if d.length_squared() > 0. {
+                                ((v.body_position - a).dot(d) / d.length_squared()).clamp(0., 1.)
+                            } else {
+                                0.
+                            };
+                            v.body_position.distance(a + d * q)
+                        })
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(
+                        nearest <= 0.035,
+                        "source edge visual contour moved {nearest}m"
+                    );
+                    exact_boundary_count += 1;
+                }
+                let contour = |mesh: &SurfaceMeshData| {
+                    let zero: Vec<_> = mesh
+                        .vertices
+                        .iter()
+                        .map(|v| {
+                            let p = cell_coords(face, v.direction, n).unwrap();
+                            v.body_position
+                                .distance(tri.support_at(p).unwrap().body_position)
+                                < 1e-8
+                        })
+                        .collect();
+                    let mut edges = Vec::new();
+                    for ids in mesh.indices.chunks_exact(3) {
+                        for k in 0..3 {
+                            let a = ids[k] as usize;
+                            let b = ids[(k + 1) % 3] as usize;
+                            if zero[a] && zero[b] {
+                                edges.push((
+                                    mesh.vertices[a].body_position,
+                                    mesh.vertices[b].body_position,
+                                ));
+                            }
+                        }
+                    }
+                    edges
+                };
+                let a = contour(&old.mesh);
+                let b = contour(&new.mesh);
+                let distance = |p: DVec3, (a, b): (DVec3, DVec3)| {
+                    let d = b - a;
+                    let q = if d.length_squared() > 0. {
+                        ((p - a).dot(d) / d.length_squared()).clamp(0., 1.)
+                    } else {
+                        0.
+                    };
+                    p.distance(a + d * q)
+                };
+                let max_error = |a: &[(DVec3, DVec3)], b: &[(DVec3, DVec3)]| {
+                    a.iter()
+                        .flat_map(|&(a, b)| [a, (a + b) * 0.5, b])
+                        .map(|p| {
+                            b.iter()
+                                .map(|&q| distance(p, q))
+                                .fold(f64::INFINITY, f64::min)
+                        })
+                        .fold(0., f64::max)
+                };
+                let contour_error = max_error(&a, &b).max(max_error(&b, &a));
+                assert!(
+                    contour_error <= 0.06,
+                    "contour error {contour_error}m exceeds 6cm"
+                );
+                println!(
+                    "GLOBAL_SNOW_BLOCKS_CONTOUR {label} tri={i} contour={contour_error:.8}m clear_delta_cells={:.8}",
+                    (old.clear_projected_cells2 - new.clear_projected_cells2).abs()
+                );
+                old_v += old.mesh.vertices.len();
+                new_v += new.mesh.vertices.len();
+                old_i += old.mesh.indices.len();
+                new_i += new.mesh.indices.len();
+                old_patches += old.simplified_positive_patches;
+                new_patches += new.simplified_positive_patches;
+                old_meshes.push(old.mesh);
+                new_meshes.push(new.mesh);
+            }
+            assert_eq!(frost.snapshot(), snapshot);
+            assert_eq!(g.earth, earth);
+            let a = junction_witness(&old_meshes.iter().collect::<Vec<_>>(), face);
+            let b = junction_witness(&new_meshes.iter().collect::<Vec<_>>(), face);
+            assert_eq!(b.hanging + b.cracks + b.coincident_mismatch, 0, "{b:?}");
+            assert_eq!(a.cracks, b.cracks);
+            assert_eq!(a.coincident_mismatch, b.coincident_mismatch);
+            println!(
+                "GLOBAL_SNOW_BLOCKS_AB {label} paid={paid:.8} strict_vertices={old_v} preview_vertices={new_v} strict_indices={old_i} preview_indices={new_i} strict_patches={old_patches} preview_patches={new_patches} strict_us={strict_us} preview_us={preview_us} max_position_m={max_pos:.9} max_normal={max_normal:.9} exact_boundary={exact_boundary_count} old_gap={:.9} new_gap={:.9} cracks={}",
+                a.max_gap_m, b.max_gap_m, b.cracks
+            );
+            assert!(new_v <= old_v && new_i <= old_i);
+            total_saved += old_i - new_i;
+        }
+        assert!(
+            total_saved > 0,
+            "coarse blocks must actually reduce geometry on genuine heat workload"
+        );
+    }
+
+    #[test]
+    fn coarse_visual_grid_dense_partial_heat_actual_capacity() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let mut dirty = None::<DirtyFrostTiles>;
+        let mut paid = 0.;
+        let mut pulses = 0;
+        // 128 real local partial-depth receipts dispersed across one actual
+        // 32-segment chunk. Not a fabricated scalar or unrecorded user aim.
+        for y in (1usize..32).step_by(2) {
+            for x in (2usize..31).step_by(4) {
+                let i = 2 * (y * 32 + x);
+                let c = triangle_source(&g, i)
+                    .iter()
+                    .map(|v| v.direction)
+                    .sum::<DVec3>()
+                    .normalize();
+                let d = frost
+                    .apply_budgeted_disc(c, (0.12 / std::f64::consts::PI).sqrt(), 0.035)
+                    .unwrap();
+                paid += d.newly_thawed_m2;
+                pulses += 1;
+                if let Some(q) = &mut dirty {
+                    q.merge_delta(&d).unwrap();
+                } else {
+                    dirty = Some(DirtyFrostTiles::from_delta(&d).unwrap());
+                }
+            }
+        }
+        let dirty = dirty.unwrap();
+        let snapshot = frost.snapshot();
+        let order = (0..g.earth.triangle_count()).collect::<Vec<_>>();
+        let plan = ExactFrostPagePlan::new(&g, &t, &frost, NOMINAL, &order, |tri| {
+            Ok(dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let ids = plan.selected_pages().collect::<Vec<_>>();
+        assert!(ids.len() >= 768, "selected actual {}", ids.len());
+        let mut strict = (0usize, 0usize, 0u128);
+        let mut coarse = (0usize, 0usize, 0u128);
+        let mut max_area_delta = 0f64;
+        let mut edges = BTreeMap::<(u32, u32), Vec<ExactFrostPageEdge>>::new();
+        let mut shared = 0;
+        for id in ids.iter().copied() {
+            let row = plan.row(id).unwrap();
+            let preserve = row.selection.unwrap().unwrap();
+            let tri = &row.triangle;
+            let start = std::time::Instant::now();
+            let a = refine_exact_with_tolerance(
+                tri,
+                &frost,
+                MAX_REFINEMENT_CELLS,
+                preserve,
+                ADAPTIVE_QUAD_TOLERANCE,
+            )
+            .unwrap();
+            strict.2 += start.elapsed().as_micros();
+            let start = std::time::Instant::now();
+            let b = refine_exact_with_tolerance(
+                tri,
+                &frost,
+                MAX_REFINEMENT_CELLS,
+                preserve,
+                COARSE_VISUAL_TOLERANCE,
+            )
+            .unwrap();
+            coarse.2 += start.elapsed().as_micros();
+            strict.0 += a.mesh.vertices.len();
+            strict.1 += a.mesh.indices.len();
+            coarse.0 += b.mesh.vertices.len();
+            coarse.1 += b.mesh.indices.len();
+            let area = polygon_area(&tri.cell_triangle).abs();
+            assert!((b.clear_projected_cells2 + b.covered_projected_cells2 - area).abs() < 1e-5);
+            max_area_delta = max_area_delta
+                .max((a.clear_projected_cells2 - b.clear_projected_cells2).abs() / area);
+            let page_edges = page_edges(row, &b.mesh).unwrap();
+            for (e, segments) in page_edges.into_iter().enumerate() {
+                let a = row.source_ids[e];
+                let b = row.source_ids[(e + 1) % 3];
+                let key = (a.min(b), a.max(b));
+                if let Some(other) = edges.remove(&key) {
+                    assert!(
+                        page_same_edge(&other, &segments),
+                        "actual coarse shared source seam mismatch {key:?}"
+                    );
+                    shared += 1;
+                } else {
+                    edges.insert(key, segments);
+                }
+            }
+        }
+        assert_eq!(frost.snapshot(), snapshot);
+        assert_eq!(g.earth, earth);
+        assert!(
+            max_area_delta < 0.015,
+            "visual coverage delta max {max_area_delta}"
+        );
+        println!(
+            "GLOBAL_SNOW_GRID_DENSE pulses={pulses} selected={} paid={paid:.8} strict_vertices={} coarse_vertices={} strict_indices={} coarse_indices={} strict_us={} coarse_us={} shared_seams={shared} max_clear_area_ratio={max_area_delta:.8} fit_legacy={}",
+            ids.len(),
+            strict.0,
+            coarse.0,
+            strict.1,
+            coarse.1,
+            strict.2,
+            coarse.2,
+            coarse.0 <= MAX_REFINED_VERTICES && coarse.1 <= MAX_REFINED_INDICES
+        );
+        assert!(
+            coarse.0 * 3 < strict.0 && coarse.1 * 3 < strict.1,
+            "dense visual reduction must exceed 3x"
+        );
+    }
+
+    #[test]
     fn exact_bevel_preserves_area_and_earth_and_has_intermediate_normal_thickness() {
         let t = terrain();
         let grid = ChunkGrid::new(56).unwrap();
@@ -4963,6 +5695,123 @@ mod tests {
             delta.newly_thawed_m2, exact.clear_projected_cells2, exact.scanned_cells
         );
     }
+    #[test]
+    fn coarse_visual_grid_cross_cube_seam() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let n = u32::from(grid.side());
+        let id = ChunkId((n / 2) * n);
+        let edge = ChunkEdge::UMin;
+        let neighbor = grid.neighbor(id, edge).unwrap();
+        let other = grid.reciprocal_edge(id, neighbor).unwrap();
+        let a = geometry(&t, grid, id, 64);
+        let b = geometry(&t, grid, neighbor, 64);
+        let av = a.edge(edge);
+        let a0 = av[av.len() / 2];
+        let a1 = av[av.len() / 2 + 1];
+        let da0 = a.earth.vertices[a0 as usize].direction;
+        let da1 = a.earth.vertices[a1 as usize].direction;
+        let find_b = |d: DVec3| {
+            *b.edge(other)
+                .iter()
+                .find(|&&i| b.earth.vertices[i as usize].direction.distance(d) < 1e-12)
+                .unwrap()
+        };
+        let b0 = find_b(da0);
+        let b1 = find_b(da1);
+        let index_for = |g: &ChunkGeometry, u: u32, v: u32| {
+            g.earth
+                .indices
+                .chunks_exact(3)
+                .position(|face| face.contains(&u) && face.contains(&v))
+                .unwrap()
+        };
+        let ai = index_for(&a, a0, a1);
+        let bi = index_for(&b, b0, b1);
+        let fa = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let fb = frost_face(grid.cell_coords(neighbor).unwrap().0).unwrap();
+        assert_ne!(fa, fb);
+        let center = (da0 + da1).normalize();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let delta = frost
+            .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        let ta =
+            RefinementTriangle::new(id, ai, fa, triangle_source(&a, ai), &frost, NOMINAL).unwrap();
+        let tb =
+            RefinementTriangle::new(neighbor, bi, fb, triangle_source(&b, bi), &frost, NOMINAL)
+                .unwrap();
+        assert!(
+            bevel_search_rects(&ta)
+                .unwrap()
+                .iter()
+                .any(|r| r.face == fb)
+        );
+        assert!(
+            bevel_search_rects(&tb)
+                .unwrap()
+                .iter()
+                .any(|r| r.face == fa)
+        );
+        let ra = refine_exact_with_tolerance(
+            &ta,
+            &frost,
+            MAX_REFINEMENT_CELLS,
+            [false; 3],
+            COARSE_VISUAL_TOLERANCE,
+        )
+        .unwrap();
+        let rb = refine_exact_with_tolerance(
+            &tb,
+            &frost,
+            MAX_REFINEMENT_CELLS,
+            [false; 3],
+            COARSE_VISUAL_TOLERANCE,
+        )
+        .unwrap();
+        assert!(ra.clear_projected_cells2 > 0. && rb.clear_projected_cells2 > 0.);
+        let plane = da0.cross(da1).normalize();
+        let mut matches = 0;
+        let mut tapered = 0;
+        let mut max_error = 0.0_f64;
+        for va in &ra.mesh.vertices {
+            if va.direction.dot(plane).abs() > 1e-10 {
+                continue;
+            }
+            if let Some(vb) = rb
+                .mesh
+                .vertices
+                .iter()
+                .find(|v| v.direction.distance(va.direction) < 1e-10)
+            {
+                matches += 1;
+                let error = va.body_position.distance(vb.body_position);
+                max_error = max_error.max(error);
+                let pa = cell_coords(fa, va.direction, FINE_FACE_RESOLUTION).unwrap();
+                let base = ta.support_at(pa).unwrap();
+                let height = (va.body_position - base.body_position).dot(base.body_normal);
+                if height > 1e-7 && height < NOMINAL - 1e-7 {
+                    tapered += 1;
+                }
+            }
+        }
+        assert!(
+            matches > 10 && tapered > 2,
+            "matches={matches} tapered={tapered}"
+        );
+        assert!(max_error < 1e-7, "seam bevel difference {max_error}");
+        let junctions = junction_witness(&[ra.mesh(), rb.mesh()], fa);
+        println!("GLOBAL_SNOW_GRID_CUBE_JUNCTION {junctions:?}");
+        assert_eq!(
+            junctions.hanging + junctions.cracks + junctions.coincident_mismatch,
+            0,
+            "{junctions:?}"
+        );
+        println!(
+            "GLOBAL_SNOW_GRID_CUBE_SEAM matches={matches} tapered={tapered} max_error_m={max_error:.12}"
+        );
+    }
+
     #[test]
     fn exact_bevel_uses_shared_spherical_lower_cells_across_cube_face() {
         let t = terrain();
