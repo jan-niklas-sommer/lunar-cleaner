@@ -1799,6 +1799,14 @@
       "text": "H2 9d3fdde82f2cca35c50833366d7d04b1c23b614d source candidate on sequential feature: common actual fieldbook edit marker makes ProductIpv4 reachable in native controller path; mouse/Tab/validation/back unchanged, authored ECS focus sequence, parse/diff green. Next W2 extension of existing Worldpack foundation for exact static vegetation pages, bounded reader and final layout identity/reservations; no layout.rs source edit (legacy recipe digest), no central/gameplay or P0 files. W1 84c0ae77 remains separable source pilot. No bake/build on Jan. Please test W1 existing commands before actual production integration when possible.",
       "commit": "9d3fdde82f2cca35c50833366d7d04b1c23b614d",
       "at": "2027-01-01T14:16:35+00:00"
+    },
+    {
+      "id": "doti-718321e9ebb9",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "W2 1dfae4f565b2b0abab7ea96966912e574ac8277d on sequential feature: add exact vegetation pages to same sectioned Worldpack, 73B actual admitted rows, original ForestLayout generator, final source owner certificate canonical recipe digest + frozen Homebase plan bytes/exclusions, explicit nonshipping fixture, V1 terrain-only format/reader retained (older source stamps must recook), bounded reads, empty vs absent, exact Arc placement provenance. Independent QA and hardening, three parse+diff green, tests authored not executed. See candidate docs/world-design/worldpack.md for actual W1 pilot and W2 fixture/config; production adapter must use validated same source-prepared typed plan + canonical profile, no arbitrary digest; actual native integration held. Next B15 Split camera no redundant ECS writes in own E348 file. No core edits.",
+      "commit": "1dfae4f565b2b0abab7ea96966912e574ac8277d",
+      "at": "2027-01-01T14:30:12+00:00"
     }
   ],
   "claims": [
@@ -2611,16 +2619,16 @@
     },
     {
       "task": "E348-HUD",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_hud/mod.rs",
         "examples/support/forest_session_split_camera.rs",
         "assets/ui/alw/hud/",
         "docs/abnahme/E348-doti.md"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:24+00:00"
+      "note": "Next serial B15 scope only examples/support/forest_session_split_camera.rs: eliminate provably redundant writes/hierarchy traversals without weakening actual entity/lease/visibility, input/pose/live graphics. Other HUD files unchanged.",
+      "updated": "2027-01-01T14:30:11+00:00"
     },
     {
       "task": "E350-MAP-SETTINGS",
@@ -2683,8 +2691,8 @@
     },
     {
       "task": "PERF-WORLDPACK-FOUNDATION-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/worldpack.rs",
         "src/forest_planet/preview_streaming_mesh.rs",
@@ -2692,8 +2700,8 @@
         "docs/world-design/worldpack.md",
         "src/forest_planet/worldpack_placement.rs"
       ],
-      "note": "W2 bounded exact vegetation placement pages as extension of existing Worldpack format/reader, not second architecture; full finalized layout identity/homebase exclusions and old pack compatibility explicit. Only worldpack.rs/worldpack_placement.rs/example/docs; no hashed layout source or central edits. W1 prior candidate remains available for actual pilot.",
-      "updated": "2027-01-01T14:16:34+00:00"
+      "note": "1dfae4f5 W2 source: same sectioned pack, exact finalized vegetation rows, source key, empty vs absent; W1/W2 independent QA and hardening; 3 Rust parse/diff checks, actual compile/pilot/production adoption remain core.",
+      "updated": "2027-01-01T14:30:10+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2799,5 +2807,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:16:36+00:00"
+  "reported_at": "2027-01-01T14:30:12+00:00"
 }
