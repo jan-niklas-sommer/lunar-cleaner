@@ -3186,14 +3186,14 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_configured_heat.rs"
       ],
-      "note": "Exact same accepted token bounded source-conflict retry and story preflight; actual worker safety, no duplicate payout. Native gate open.",
-      "updated": "2027-01-01T16:20:56+00:00"
+      "note": "5fea6792 and worker f7238bf1 merged dcd1de0b, actual cargo check Exit0, normal Opt2 native build underway; bounded same-token retry and story preflight, no production activation.",
+      "updated": "2027-01-01T16:27:15+00:00"
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
@@ -3226,32 +3226,32 @@
         "docs/abnahme/performance-sprint/road-mitigation.md",
         "examples/support/forest_snow_heightfield_pilot.rs"
       ],
-      "note": "Opt-in live paired-chunk heightfield render pilot, old renderer visible until actual prepared scene ready; no production replacement before native proof.",
-      "updated": "2027-01-01T15:56:39+00:00"
+      "note": "9cc513a1 actual compile green; bounded multi-frame dirty uploads. Add conservative rendered dry/no-road gate in existing live pilot only; no native claim.",
+      "updated": "2027-01-01T16:27:25+00:00"
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "examples/forest_snow_heightfield_cpu.rs",
         "examples/forest_snow_heightfield_probe.rs",
         "examples/support/forest_snow_heightfield_proof.rs",
         "tools/snow_heightfield/benchmark.py"
       ],
-      "note": "Proof 696e6b60 merged; actual 799.9897m² fixed 4096 triangles, native first shader compiler failure corrected; real pixel rerun pending.",
-      "updated": "2027-01-01T16:20:21+00:00"
+      "note": "Matched actual same-camera frozen/mixed/clear and shadow reference proof, no extra build by agent; exact source scope retained.",
+      "updated": "2027-01-01T16:27:22+00:00"
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/forest_preview/global_snow_heightfield.wesl",
         "src/forest_planet/global_snow_heightfield_material.rs"
       ],
-      "note": "Pinned Bevy 0.20.1 uses WESL PBR imports; exact zero coverage all passes, fixed grid opaque displacement, opt-in.",
-      "updated": "2027-01-01T15:58:23+00:00"
+      "note": "WESL correction 9ffddb66 actual 5 native captures Exit0, genuine tiny sky slits at grazing; not accepted. Bounded side-wall strategy design in review, shader source unchanged.",
+      "updated": "2027-01-01T16:27:18+00:00"
     }
   ],
   "acks": [
@@ -3492,5 +3492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:20:58+00:00"
+  "reported_at": "2027-01-01T16:27:28+00:00"
 }
