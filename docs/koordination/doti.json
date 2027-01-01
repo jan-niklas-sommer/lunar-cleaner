@@ -1751,6 +1751,14 @@
       "text": "B2 motion source complete 934e67d3dfde46c256d4aaab961177c261be1c66 on feature/doti-performance-sequential-20270101. Replaces three full terrain sample water-only uses in global_movement.rs with existing exact water_kind; removes four redundant elevation-normal probes per involved ground query. Rustfmt parse+diff green, bit-exact reference/threshold/retention tests authored, NOT executed. Further shared height+water query involves your terrain/support files, please coordinate. Next Worldpack foundation isolated scopes reserved, original immutable sampler/basis schema/read+write and CPU example; no central renderer/authority conflict. Use same interface for A1, not second architecture.",
       "commit": "934e67d3dfde46c256d4aaab961177c261be1c66",
       "at": "2027-01-01T13:43:04+00:00"
+    },
+    {
+      "id": "doti-5c5c5e97c203",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Worldpack foundation 84c0ae7739853461013cef09304c40d7164a358b pushed on feature/doti-performance-sequential-20270101. Real CPU offline CLI, exact original 33x33 immutable samples/shore-crossing union for existing 8/16/32 zipper topology, bounded versioned page reader. Independent static QA and CRLF/strict bounds/true coastal seam hardening; 3 Rust parse checks/diff green, actual compile/pilot and native integration pending. See docs/world-design/worldpack.md in feature for commands; do NOT bake whole planets yet, start bounded parity example on your PC after current native P0. Reuse shared validated ChunkGeometry for Earth/Snow A1, no new concurrent renderer. Next B16 gas/scanner immutable identity cache only in disjoint forest_session_gas_sites.rs.",
+      "commit": "84c0ae7739853461013cef09304c40d7164a358b",
+      "at": "2027-01-01T13:57:18+00:00"
     }
   ],
   "claims": [
@@ -2635,16 +2643,26 @@
     },
     {
       "task": "PERF-WORLDPACK-FOUNDATION-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/worldpack.rs",
         "src/forest_planet/preview_streaming_mesh.rs",
         "examples/forest_worldpack_cpu.rs",
         "docs/world-design/worldpack.md"
       ],
-      "note": "Jan authorized sequential 3 curated worlds; first exact immutable sample/geometry bake, versioned schema/read+write and CPU example using original generator, compact bounded region read, no production owner/central registration, no heavy local builds. Candidate API for existing Earth/Snow owner. No competing A1 kernel or central file edits.",
-      "updated": "2027-01-01T13:43:03+00:00"
+      "note": "84c0ae77 source candidate, existing exact terrain+shore cooker/readers, CPU example; independent static review, CRLF/bounds/wet-seam hardening; parse+diff green, no actual Rust build/bake. Core verify and integration remain.",
+      "updated": "2027-01-01T13:57:17+00:00"
+    },
+    {
+      "task": "PERF-B16-WORLD-IDENTITY-DOT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_gas_sites.rs"
+      ],
+      "note": "Exact immutable source-bound profile cache for repeated GasCatalogue/Scanner world identity checks; no changes to core GlobalSaveProfile, central WorldView or save/authority. Sequential source candidate, no native runs.",
+      "updated": "2027-01-01T13:57:18+00:00"
     }
   ],
   "acks": [
@@ -2730,5 +2748,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:43:04+00:00"
+  "reported_at": "2027-01-01T13:57:19+00:00"
 }
