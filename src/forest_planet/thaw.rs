@@ -1999,8 +1999,11 @@ impl FrostSurface {
                             let cover = if full {
                                 FULL_FROST
                             } else {
-                                self.bounded_coverage_steps_with_area(cell,center,chord,
-                                    ||area_terms.cell_area(self,cell),None)
+                                // Native trace: the exact threshold solver
+                                // wins for read-only availability, but its
+                                // full scalar traversal costs more here.
+                                self.coverage_steps_with_area(cell,center,chord,
+                                    ||area_terms.cell_area(self,cell))
                             };
                             let available = from.saturating_sub(FULL_FROST - cover);
                             if available == 0 {continue;}
