@@ -3,14 +3,18 @@
 
 Usage: benchmark.py run.json [run2.json ...]
 Manifest (paths relative to manifest):
-  {"renderer":"old|heightfield", "mode":"control|sustained|configured",
+  {"renderer":"old|heightfield|lease", "mode":"control|sustained|configured",
    "revision":"<commit>", "binary":"<exe>", "binary_sha256":"<sha256>",
    "stage_sha256":"<sha256>", "fixture_sha256":"<sha256>",
    "scene":"medium-v2-hd-solo", "resolution":[1280,800], "present_mode":"...",
    "backend":"...", "native_log":"native.log", "app_tsv":"heat-timing.tsv",
    "present_csv":"present.csv", "process_id":1234,
    "window_qpc_ms":[<actual marker start>,<actual marker end>]}
-Existing gameplay heat-timing.tsv is accepted for diagnostics. A representative
+`app_tsv`, `present_csv` and `window_qpc_ms` may be absent for native-only
+lease diagnostics. No PresentMon file means no measured GPU/display pacing.
+`launch_json` is the actual walk-launch record; verify its binary/stage/revision
+before interpreting a matching comparison. Existing gameplay heat-timing.tsv
+is accepted for diagnostics. A representative
 claim requires actual native `SNOW_HEIGHTFIELD_BENCH_WINDOW` with matching mode,
 start/end QPC and zero survey_queries_in_window; without it the result is
 explicitly diagnostic only, never benchmark acceptance. A standalone fixture
@@ -55,30 +59,46 @@ def distribution(xs: list[float]) -> dict|None:
             'gt_33_33':sum(x>1000/30 for x in xs),'gt_50':sum(x>50 for x in xs)}
 
 def app_rows(path: Path) -> dict:
-    with path.open(newline='',encoding='utf-8-sig') as f: rows=list(csv.DictReader(f,delimiter='\t'))
+    with path.open(newline='',encoding='utf-8-sig') as f:
+        reader=csv.DictReader(f,delimiter='\t')
+        required=set('native_frame elapsed_ns app_gap_ns phase tool input_held input_consumed pending source area_m2 screenshot focused camera layer visible control'.split())
+        need(required<=set(reader.fieldnames or []),'missing real native app/authority/optical columns')
+        rows=list(reader)
     need(bool(rows),'no actual app rows')
     # Native heat proof measures raw held Burst only. Drain remains available
     # in the source artifact but not part of active input pacing.
-    a=[r for r in rows if r.get('phase','Burst')=='Burst']
+    a=[r for r in rows if r['phase']=='Burst']
     need(len(a)>=2,'no actual active window')
-    t0=int(a[0]['elapsed_ns']);last_t=t0;last_frame=int(a[0].get('native_frame',a[0].get('frame','0')))
-    gaps=[]; receipt_count=0; held=0; pending=0; sources=[]; areas=[]
+    t0=int(a[0]['elapsed_ns']);last_t=t0;last_frame=int(a[0]['native_frame'])
+    gaps=[]; receipt_count=0; held=0; pending=0; sources=[]; areas=[]; receipt_rows=[]; all_drawable=True
+    tool=a[0]['tool']; control=a[0]['control'];need(control in ('true','false'),'invalid control mode')
+    def flag(r,k):
+        need(r[k] in ('true','false'),f'invalid actual {k} flag')
+        return r[k]=='true'
     for i,r in enumerate(a):
-        frame=int(r.get('native_frame',r.get('frame','0')));t=int(r['elapsed_ns']);dt=int(r['app_gap_ns'])
+        frame=int(r['native_frame']);t=int(r['elapsed_ns']);dt=int(r['app_gap_ns'])
+        need(frame>0 and t>=0 and dt>=0 and r['tool']==tool and r['control']==control,'invalid/mixed actual app window')
         if i:
             need(frame==last_frame+1 and t>last_t and dt==t-last_t,'app window noncontiguous or inconsistent clock')
             gaps.append(dt/1e6)
         last_t=t;last_frame=frame
-        receipt_count+=int(r.get('input_consumed','0'))
-        held+=r.get('input_held','false')=='true';pending+=r.get('pending','false')=='true'
-        if 'source' in r:sources.append(int(r['source']))
-        if 'area_m2' in r:areas.append(float(r['area_m2']))
-        need(r.get('screenshot','false')!='true','screenshot work inside measured frame window')
-    need(all(math.isfinite(a) and a>=0 for a in areas),'invalid canonical area')
-    need(all(x<=y for x,y in zip(sources,sources[1:])) and all(x<=y for x,y in zip(areas,areas[1:])),'nonmonotone native source/area')
-    return {'duration_s':(last_t-t0)/1e9,'frames':len(a),'app_interval':distribution(gaps),'actual_positive_receipt_rows':receipt_count,
-            'held_frames':held,'pending_frames':pending,'source_start':sources[0] if sources else None,'source_end':sources[-1] if sources else None,
-            'area_delta_m2':areas[-1]-areas[0] if areas else None,'source_file_sha256':sha(path)}
+        consumed=int(r['input_consumed']);source=int(r['source']);area=float(r['area_m2'])
+        need(consumed>=0 and source>=0 and math.isfinite(area) and area>=0,'invalid actual receipt/source/area')
+        if i:
+            need(source>=sources[-1] and area>=areas[-1],'nonmonotone native source/area')
+            need((consumed>0)==(source>sources[-1] and area>areas[-1]),'actual app receipt not aligned to positive native progression')
+            need(consumed>0 or (source==sources[-1] and area==areas[-1]),'unwitnessed native progression')
+        receipt_count+=consumed
+        if consumed:receipt_rows.append((source,area.hex(),consumed))
+        held+=flag(r,'input_held');pending+=flag(r,'pending');sources.append(source);areas.append(area)
+        need(not flag(r,'screenshot'),'screenshot work inside measured frame window')
+        all_drawable &= all([flag(r,k) for k in ('focused','camera','layer','visible')])
+    return {'duration_s':(last_t-t0)/1e9,'frames':len(a),'frame_range':[int(a[0]['native_frame']),last_frame],
+            'tool':tool,'control':control=='true','all_drawable':all_drawable,'app_interval':distribution(gaps),
+            'actual_positive_receipt_rows':receipt_count,'receipt_ticks':len(receipt_rows),'receipt_rows':receipt_rows,
+            'held_frames':held,'pending_frames':pending,'source_start':sources[0],'source_end':sources[-1],
+            'area_start_hex':areas[0].hex(),'area_end_hex':areas[-1].hex(),'area_delta_m2':areas[-1]-areas[0],
+            'source_file_sha256':sha(path)}
 
 def present_rows(path: Path,pid:int,begin:float,end:float)->dict:
     with path.open(newline='',encoding='utf-8-sig') as f: rows=list(csv.DictReader(f))
@@ -107,20 +127,73 @@ def present_rows(path: Path,pid:int,begin:float,end:float)->dict:
             'cpu_busy':distribution(cpu),'cpu_wait':distribution(wait),'display_latency':distribution(latency),'actual_present_mode':next(iter(modes)),
             'source_file_sha256':sha(path)}
 
-def native_evidence(path:Path,mode:str,begin:float,end:float)->dict:
-    text=path.read_text(encoding='utf-8',errors='strict')
+
+def lease_work_evidence(line:str|None)->dict|None:
+    if line is None:return None
+    pattern=(r'HEIGHTFIELD_LEASE_PROOF RESULT pass=(true|false) chunk=ChunkId\((\d+)\) '
+             r'source_start=(\d+) source_end=(\d+) frontier_start=(\d+) frontier_end=(\d+) '
+             r'cpu_suppressed_delta=(\d+) cpu_started_delta=(\d+) cpu_published_delta=(\d+) '
+             r'cpu_discarded_delta=(\d+) outstanding_debt=(true|false) baseline_built_tick=(\d+) '
+             r'active_slot_acks=(\d+) actual_receipts=(\d+) blank_frames=(\d+) '
+             r'paid_area_delta_m2=([^ ]+) fallback_lane_loss_recovery=(\w+)')
+    m=re.fullmatch(pattern,line)
+    need(m is not None,'malformed actual lease work proof terminal')
+    passed,chunk,source0,source1,frontier0,frontier1,suppressed,started,published,discarded,debt,built,acks,receipts,blank,area,recovery=m.groups()
+    v=[int(x) for x in (chunk,source0,source1,frontier0,frontier1,suppressed,started,published,discarded,built,acks,receipts,blank)]
+    chunk,source0,source1,frontier0,frontier1,suppressed,started,published,discarded,built,acks,receipts,blank=v
+    area=float(area);need(math.isfinite(area) and area>=0,'invalid actual lease paid area')
+    certified=(passed=='true' and source1>source0 and frontier1>frontier0 and suppressed>0 and started==0 and published==0
+               and debt=='true' and acks==3 and receipts>0 and blank==0 and area>0)
+    return {'native_pass':passed=='true','cpu_work_suppression_certified':certified,'chunk':chunk,
+            'source_range':[source0,source1],'frontier_range':[frontier0,frontier1],
+            'cpu_suppressed_delta':suppressed,'cpu_started_delta':started,'cpu_published_delta':published,
+            'cpu_discarded_delta':discarded,'outstanding_debt':debt=='true','baseline_built_tick':built,'active_slot_acks':acks,
+            'actual_receipts':receipts,'blank_frames':blank,'paid_area_delta_m2':area,'fallback_lane_loss_recovery':recovery,
+            'scope':'native local CPU-work suppression and acknowledged drawable state; paid area is canonical m², not currency; not timed frame, GPU/display or fallback-loss proof'}
+
+def native_evidence(path:Path,mode:str,begin:float|None,end:float|None)->dict:
+    text=path.read_text(encoding='utf-8-sig',errors='strict')
     result=re.findall(r'^ALL_TOOL_PROOF RESULT .+$',text,re.M)
     need(len(result)==1,'expected exactly one actual gameplay proof summary; fixture is not gameplay authority')
     line=result[0];need(' pass=true ' in line and ' blank_frames=0 ' in line,'native gameplay proof unsuccessful')
+    tool_match=re.search(r'\btool=([^ ]+)',line);need(tool_match is not None,'missing actual native selected tool');tool=tool_match[1]
     def int_field(k):
         m=re.search(r'\b'+k+r'=(\d+)\b',line);need(m is not None,f'missing real native {k}');return int(m[1])
     receipts=int_field('accepted_receipts'); completions=int_field('ground_completions')
     if mode=='control':need(receipts==0 and completions==0,'control changed real gameplay')
     elif mode=='configured':need(receipts>=2 and completions>=2,'configured no real repeat impact/receipt')
     else:need(receipts>=2,'sustained no actual positive receipt')
+    # Preserve the exact observed canonical receipt and target sequence. Two
+    # visually similar scripted runs may have different aim or cadence; do not
+    # label those a matched authority A/B solely from similar final area.
+    rows=[]
+    for row in re.findall(r'^ALL_TOOL_PROOF receipt .+$',text,re.M):
+        m=re.search(r'\bsequence=(\d+) chunk=ChunkId\((\d+)\) foot=ChunkId\((\d+)\) area=([^ ]+) delta_m2=([^ ]+) actual_contact=DVec3\(([^,]+), ([^,]+), ([^)]+)\)$',row)
+        need(m is not None,'missing actual native receipt identity/contact')
+        seq,chunk,foot=map(int,m.groups()[:3]);area,delta,*point=map(float,m.groups()[3:])
+        need(seq>0 and math.isfinite(area) and math.isfinite(delta) and 0<delta<=area and all(math.isfinite(v) for v in point),'invalid native receipt')
+        need(not rows or seq>rows[-1][0] and area>float.fromhex(rows[-1][3]),'nonmonotone actual native receipt sequence')
+        rows.append((seq,chunk,foot,area.hex(),delta.hex(),*(v.hex() for v in point)))
+    need(len(rows)==receipts,'actual native receipt lines do not match proof summary')
     stamps=re.findall(r'^SNOW_HEIGHTFIELD_BENCH_WINDOW mode=(\w+) qpc_start_ms=([\d.]+) qpc_end_ms=([\d.]+) survey_queries_in_window=(\d+) warmup_ready=(true|false)$',text,re.M)
-    clean=len(stamps)==1 and stamps[0][0]==mode and abs(float(stamps[0][1])-begin)<=.01 and abs(float(stamps[0][2])-end)<=.01 and stamps[0][3]=='0' and stamps[0][4]=='true'
-    return {'gameplay_receipts':receipts,'configured_positive_completions':completions,'representative_window_certified':clean,'source_file_sha256':sha(path)}
+    clean=begin is not None and end is not None and len(stamps)==1 and stamps[0][0]==mode and abs(float(stamps[0][1])-begin)<=.01 and abs(float(stamps[0][2])-end)<=.01 and stamps[0][3]=='0' and stamps[0][4]=='true'
+    lease=re.findall(r'^HEIGHTFIELD_LEASE_PROOF RESULT .+$',text,re.M)
+    need(len(lease)<=1,'ambiguous native lease proof terminal')
+    work=lease_work_evidence(lease[0] if lease else None)
+    if work is not None:
+        starts=re.findall(r'^ALL_TOOL_PROOF burst_start .*? source=(\d+) area=([^ ]+) remote_required=false$',text,re.M)
+        witness=False
+        if len(starts)==1 and rows:
+            source0=int(starts[0][0]);area0=float(starts[0][1]);area1=float.fromhex(rows[-1][3])
+            witness=(math.isfinite(area0) and area0>=0 and work['actual_receipts']==receipts and work['source_range']==[source0,rows[-1][0]]
+                     and all(r[1]==work['chunk'] for r in rows) and work['paid_area_delta_m2']==area1-area0)
+        work['matched_actual_native_receipts']=witness
+        work['cpu_work_suppression_certified'] &= witness
+    return {'tool':tool,'gameplay_receipts':receipts,'configured_positive_completions':completions,'receipt_sequence':rows,
+            'representative_window_certified':clean,'lease_terminal':lease[0] if lease else None,
+            'lease_work':work,
+            'source_file_sha256':sha(path)}
+
 
 def one(manifest:Path)->dict:
     m=json.loads(manifest.read_text(encoding='utf-8'));dir=manifest.parent
@@ -129,17 +202,70 @@ def one(manifest:Path)->dict:
     for k in ('binary_sha256','stage_sha256','fixture_sha256'):need(sha_text(m.get(k)),f'invalid {k}')
     need(sha(file('binary'))==m['binary_sha256'],'native binary hash mismatch')
     need(re.fullmatch(r'[0-9a-f]{7,40}',m['revision']) is not None,'no pinned revision')
-    need(m['renderer'] in ('old','heightfield') and m['mode'] in ('control','sustained','configured'),'invalid mode/renderer')
+    need(m['renderer'] in ('old','heightfield','lease') and m['mode'] in ('control','sustained','configured'),'invalid mode/renderer')
     need(m['scene']=='medium-v2-hd-solo' and len(m['resolution'])==2 and all(isinstance(v,int) and v>0 for v in m['resolution']),'unmatched actual fixture config')
-    begin,end=map(float,m['window_qpc_ms']);need(math.isfinite(begin) and math.isfinite(end) and end-begin>=8000.,'window shorter than bounded representative measurement')
-    a=app_rows(file('app_tsv'));need(abs(a['duration_s']*1000-(end-begin))<300.,'app/present window duration mismatch')
+    launch=None;launch_profile=None
+    if m.get('launch_json'):
+        launch=json.loads(file('launch_json').read_text(encoding='utf-8-sig'))
+        need(str(launch['rev']).startswith(m['revision']) and launch['exe_sha256']==m['binary_sha256'] and launch['stage_sha']==m['stage_sha256'],'actual launch pin mismatch')
+        flags=launch['selected_forests'];need(isinstance(flags,dict),'missing actual launch profile')
+        pilot=flags.get('FOREST_SNOW_HEIGHTFIELD_PILOT','0');lease=flags.get('FOREST_SNOW_HEIGHTFIELD_LEASE','0')
+        need((pilot,lease)=={'old':('0','0'),'heightfield':('1','0'),'lease':('1','1')}[m['renderer']],'actual renderer/lease flags differ from manifest')
+        need(flags.get('FOREST_PLANET_SIZE')=='medium' and flags.get('FOREST_SESSION_NETWORK_SCOPE')=='local' and flags.get('FOREST_PLANET_GENERATION_V2')=='1','actual launch not matched Medium V2 local Solo')
+        # Allow only the actual renderer toggles and per-run private slot /
+        # capture output path to differ. Other proof/trace flags stay part
+        # of matching setup and cannot conceal differing instrumentation.
+        ignored={'FOREST_SNOW_HEIGHTFIELD_PILOT','FOREST_SNOW_HEIGHTFIELD_LEASE','FOREST_BOOK_PAGED_V2_SOLO_SLOT','FOREST_PERF_FRAMES','TRACE_CHROME'}
+        launch_profile={'selected_forests':{k:v for k,v in flags.items() if k not in ignored},'rust_log':launch.get('rust_log'),'assets_source':launch.get('assets_source')}
+    begin=end=None
+    if m.get('window_qpc_ms') is not None:
+        begin,end=map(float,m['window_qpc_ms']);need(math.isfinite(begin) and math.isfinite(end) and end-begin>=8000.,'window shorter than bounded representative measurement')
+    a=app_rows(file('app_tsv')) if m.get('app_tsv') else None
+    if a is not None and begin is not None and end is not None:
+        need(abs(a['duration_s']*1000-(end-begin))<300.,'app/present window duration mismatch')
     n=native_evidence(file('native_log'),m['mode'],begin,end)
-    if m['mode']=='control':need(a['actual_positive_receipt_rows']==0 and a['area_delta_m2']==0 and a['held_frames']==0,'control input/authority was not neutral')
-    else:need(a['actual_positive_receipt_rows']>=2 and a['area_delta_m2'] is not None and a['area_delta_m2']>0 and a['held_frames']>0,'missing actual positive held canonical measurements')
-    p=present_rows(file('present_csv'),int(m['process_id']),begin,end)
-    match={k:m[k] for k in ('fixture_sha256','stage_sha256','scene','resolution','present_mode','backend','mode')}
-    return {'manifest':str(manifest),'renderer':m['renderer'],'revision':m['revision'],'binary_sha256':m['binary_sha256'],'match':match,'app':a,'present':p,'native':n,
-            'status':'representative_measurement' if n['representative_window_certified'] else 'diagnostic_only_uncertified_survey_window'}
+    if a is not None:
+        if m['mode']=='control':need(a['control'] and a['actual_positive_receipt_rows']==0 and a['area_delta_m2']==0 and a['held_frames']==0,'control input/authority was not neutral')
+        else:need(not a['control'] and a['actual_positive_receipt_rows']>=2 and a['area_delta_m2']>0 and a['held_frames']>0,'missing actual positive held canonical measurements')
+        need(a['all_drawable'] and a['tool']==n['tool'],'actual app sample has unfocused/nondrawable intervals or tool mismatch')
+    p=None
+    if m.get('present_csv'):
+        need(begin is not None and end is not None,'PresentMon requires declared QPC interval; no guessed time alignment')
+        p=present_rows(file('present_csv'),int(m['process_id']),begin,end)
+    match={k:m[k] for k in ('revision','binary_sha256','fixture_sha256','stage_sha256','scene','resolution','present_mode','backend','mode')}
+    match.update(actual_tool=n['tool'],actual_launch_profile=launch_profile)
+    # No representative verdict from a manifest alone or from synthetic
+    # geometry screenshots. Need native clean sample and actual in-window
+    # receipt witness; tail/drain receipts cannot silently be treated as timed.
+    in_window=False
+    if a is not None:
+        native_by_seq={r[0]:r[3] for r in n['receipt_sequence']}
+        in_window=a['actual_positive_receipt_rows']==n['gameplay_receipts'] and all(native_by_seq.get(seq)==area for seq,area,_ in a['receipt_rows'])
+    certified=launch is not None and n['representative_window_certified'] and a is not None and in_window
+    if m['renderer']=='lease':certified=certified and bool(n['lease_work'] and n['lease_work']['cpu_work_suppression_certified'])
+    status=('representative_measurement' if p is not None else 'representative_app_only_no_display_gpu') if certified else 'diagnostic_only_uncertified_survey_window'
+    return {'manifest':str(manifest),'renderer':m['renderer'],'revision':m['revision'],'binary_sha256':m['binary_sha256'],'match':match,
+            'app':a,'present':p,'native':n,'actual_launch_verified':launch is not None,'all_native_receipts_in_app_window':in_window,'status':status}
+
+
+def matched_pairs(runs:list[dict])->list[dict]:
+    pairs=[]
+    for baseline in runs:
+        if baseline['renderer']=='lease':continue
+        for candidate in runs:
+            if candidate['renderer']!='lease' or baseline['match']!=candidate['match']:continue
+            # Same binary, stage, fixture, mode and settings are necessary,
+            # not sufficient: the actual accepted receipt targets/area must
+            # also match exactly. A slightly different route stays diagnostic.
+            receipts_equal=baseline['native']['receipt_sequence']==candidate['native']['receipt_sequence']
+            app_ok=receipts_equal and all(r['status'] in ('representative_measurement','representative_app_only_no_display_gpu') for r in (baseline,candidate))
+            display_ok=app_ok and all(r['status']=='representative_measurement' for r in (baseline,candidate))
+            pairs.append({'baseline':baseline['manifest'],'candidate':candidate['manifest'],'same_binary_and_fixture':True,
+                          'exact_receipt_trajectory_match':receipts_equal,'paired_app_metrics_eligible':app_ok,
+                          'paired_display_gpu_metrics_eligible':display_ok,'lease_native_terminal_present':candidate['native']['lease_terminal'] is not None,
+                          'lease_cpu_work_suppression_certified':bool(candidate['native']['lease_work'] and candidate['native']['lease_work']['cpu_work_suppression_certified']),
+                          'note':'A compatible manifest/receipt pair is not release acceptance; no pooled FPS or causal claim from diagnostic windows.'})
+    return pairs
 
 def matched_visual(directory:Path)->dict:
     # Native exact same camera, swatches and lights. Do not equate any optical
@@ -232,9 +358,12 @@ def main()->int:
         for group in groups.values():
             summary.append({'renderer':group[0]['renderer'],'match':group[0]['match'],'runs':len(group),
               'repeat_window_certified':len(group)>=3 and all(r['status']=='representative_measurement' for r in group),
-              'display_p95_ms_each':[r['present']['displayed_interval']['p95_ms'] for r in group],
-              'display_p99_ms_each':[r['present']['displayed_interval']['p99_ms'] for r in group]})
-        print(json.dumps({'runs':runs,'groups':summary,'release_acceptance':False,'note':'Measured distributions only; visual/authority/Koop/performance acceptance remains independent.'},indent=2));return 0
+              'repeat_app_window_certified':len(group)>=3 and all(r['status'] in ('representative_measurement','representative_app_only_no_display_gpu') for r in group),
+              'display_p95_ms_each':[r['present']['displayed_interval']['p95_ms'] if r['present'] else None for r in group],
+              'display_p99_ms_each':[r['present']['displayed_interval']['p99_ms'] if r['present'] else None for r in group],
+              'app_p95_ms_each':[r['app']['app_interval']['p95_ms'] if r['app'] else None for r in group],
+              'exact_receipt_trajectory_match':all(r['native']['receipt_sequence']==group[0]['native']['receipt_sequence'] for r in group)})
+        print(json.dumps({'runs':runs,'groups':summary,'matched_lease_pairs':matched_pairs(runs),'release_acceptance':False,'note':'Measured distributions only; visual/authority/Koop/performance acceptance remains independent.'},indent=2));return 0
     except (OSError,ValueError,TypeError,KeyError) as e:
         print(json.dumps({'status':'invalid_or_missing_real_evidence','error':str(e),'release_acceptance':False},indent=2));return 2
 if __name__=='__main__':raise SystemExit(main())
