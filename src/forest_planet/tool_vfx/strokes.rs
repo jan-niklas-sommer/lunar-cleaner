@@ -211,12 +211,17 @@ pub(crate) struct NativeObjectStrokeRead{
 /// Full receiver paint retains the actual original plane. A neutral prefix
 /// is a bounded current optical path only: no impact accent or heat receipt.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub(crate) enum NativeObjectStrokePermit{Full,NeutralPrefix{end:Vec3,width:f32,ray_only:bool}}
+pub(crate) enum NativeObjectStrokePermit{
+    Full,NeutralPrefix{end:Vec3,width:f32,ray_only:bool},
+    /// A fresh late blocked/miss replaces the old object witness this frame.
+    /// Guarded draw stays on its actual short muzzle path, no object/impact.
+    NeutralTransition{end:Vec3,width:f32},
+}
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct NativeVisibleLocalStroke{
     pub entity:Entity,pub mesh:AssetId<Mesh>,pub native_frame:u32,pub id:&'static str,
     pub outlet:Vec3,pub start:Vec3,pub end:Vec3,pub width:f32,
-    pub object_receiver:bool,pub impact_receiver:bool,
+    pub object_receiver:bool,pub impact_receiver:bool,pub neutral_transition:bool,
 }
 #[derive(Component,Default)]
 pub(super) struct LocalDrawRead(Option<(usize,NativeVisibleLocalStroke)>);
@@ -236,7 +241,11 @@ pub(crate) fn native_visible_local_strokes(world:&World)->[Option<NativeVisibleL
     out
 }
 fn permitted_local(mut j:Jet,permit:NativeObjectStrokePermit)->Option<Jet>{
-    if let NativeObjectStrokePermit::NeutralPrefix{end,width,ray_only}=permit{
+    if let Some((end,width,ray_only))=match permit{
+        NativeObjectStrokePermit::Full=>None,
+        NativeObjectStrokePermit::NeutralPrefix{end,width,ray_only}=>Some((end,width,ray_only)),
+        NativeObjectStrokePermit::NeutralTransition{end,width}=>Some((end,width,true)),
+    }{
         let len=j.start.distance(end);
         if !end.is_finite()||!len.is_finite()||len<=0.015||len>=j.start.distance(j.end)
             ||!width.is_finite()||width<=0.||width>j.radius*2.{return None;}
@@ -284,9 +293,11 @@ pub(super) fn draw(
         .enumerate()
         .filter_map(|(i, tip)|{
             let tip=(*tip)?;let mut j=local(&f,tip,i,*quality)?;
-            let impact=f.object_receiver&&object_gate.0[i]==Some(NativeObjectStrokePermit::Full);
-            if f.object_receiver{j=permitted_local(j,object_gate.0[i]?)?;}
-            Some((j,Some((i,tip,f.object_receiver,impact))))
+            let permit=object_gate.0[i];
+            let impact=f.object_receiver&&permit==Some(NativeObjectStrokePermit::Full);
+            let transition=f.object_receiver&&matches!(permit,Some(NativeObjectStrokePermit::NeutralTransition{..}));
+            if f.object_receiver{j=permitted_local(j,permit?)?;}
+            Some((j,Some((i,tip,f.object_receiver&&!transition,impact,transition))))
         });
     let poses = std::mem::take(&mut extra.samples)
         .into_iter()
@@ -329,8 +340,8 @@ pub(super) fn draw(
                 .expect("live effect slot owns its reserved mesh handle");
             shape.upload(&mut mesh);
             *bounds = aabb;
-            if let Some(((i,outlet,object_receiver,impact_receiver),frame))=local.zip(native_frame.as_deref()){
-                read.0=Some((i,NativeVisibleLocalStroke{entity,mesh:handle.0.id(),native_frame:frame.0,id:IDS[j.row],outlet,start:j.start,end:j.end,width:j.radius*2.,object_receiver,impact_receiver}));
+            if let Some(((i,outlet,object_receiver,impact_receiver,neutral_transition),frame))=local.zip(native_frame.as_deref()){
+                read.0=Some((i,NativeVisibleLocalStroke{entity,mesh:handle.0.id(),native_frame:frame.0,id:IDS[j.row],outlet,start:j.start,end:j.end,width:j.radius*2.,object_receiver,impact_receiver,neutral_transition}));
             }
             Some(Visibility::Inherited)
         });
@@ -351,5 +362,7 @@ mod neutral_stroke_tests{
         assert!(n.normal.is_none()&&!n.hot&&n.flash==0.);
         assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end:Vec3::X*6.,width:0.2,ray_only:false}).is_none());
         assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.7,ray_only:false}).is_none());
+        let t=permitted_local(j,NativeObjectStrokePermit::NeutralTransition{end,width:0.08}).unwrap();
+        assert_eq!(t.end,end);assert!(t.reduced&&t.normal.is_none()&&!t.hot&&t.flash==0.);
     }
 }

@@ -463,7 +463,8 @@ enum VisualReceiver{Ground,Object,Vegetation}
 struct VisualContinuity{
     target:Option<VisualReceiver>,expected:u64,ground:u64,object:u64,blocked:u64,miss:u64,unavailable:u64,drawn:u64,
     missing:u64,bad_endpoint:u64,bad_mount:u64,mount_jump:u64,invalid_read:u64,positive_object_ticks:u64,positive_objects:u64,
-    neutral_prefix:u64,object_points:std::collections::VecDeque<DVec3>,
+    neutral_prefix:u64,transition_expected:u64,transition_drawn:u64,transition_missing:u64,transition_uncertified:u64,
+    object_points:std::collections::VecDeque<DVec3>,
     last_object_target:Option<ObjectFrostContact>,last_mount:Option<(u32,Vec3,Vec3,DVec3,bool)>,
     tick_target:Option<(u32,global_session_bridge::SessionHeatTarget)>,started:bool,held_samples:u64,
     first_failure:bool,first_screenshot:bool,last_ok:Option<bool>,
@@ -472,6 +473,7 @@ impl VisualContinuity{
     fn object_mode(&self)->bool{matches!(self.target,Some(VisualReceiver::Object|VisualReceiver::Vegetation))}
     fn passed(&self)->bool{
         self.target.is_none()||(self.expected>=20&&self.drawn==self.expected&&self.missing==0&&self.bad_endpoint==0&&self.bad_mount==0&&self.mount_jump==0&&self.unavailable==0&&self.invalid_read==0
+            &&self.transition_drawn==self.transition_expected&&self.transition_missing==0&&self.transition_uncertified==0
             &&match self.target{Some(VisualReceiver::Ground)=>self.ground>=20,Some(VisualReceiver::Object|VisualReceiver::Vegetation)=>self.object>=20&&self.positive_object_ticks>0,None=>true})
     }
 }
@@ -1253,20 +1255,31 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
     v.held_samples+=1;
     let tick=v.tick_target.filter(|(frame,_)|*frame==native).map(|(_,target)|target);
     let contact=read.as_ref().map(|r|r.contact);
+    let transition_target=read.as_ref().and_then(|r|r.neutral_transition_target);
+    let late_kind=matches!(contact,Some(ToolContact::Blocked{..}|ToolContact::Miss));
+    let earlier_object=matches!(tick,Some(global_session_bridge::SessionHeatTarget::Object(_)));
+    // A real late re-resolve may change an earlier object into a blocker
+    // or free aim. It must not be checked against the obsolete receiver or
+    // silently dropped: verify the explicitly certified current muzzle path.
+    let transition=late_kind&&transition_target.is_some_and(DVec3::is_finite);
+    let uncertified=transition_target.is_some_and(|p|!p.is_finite()||!late_kind)
+        ||late_kind&&earlier_object&&transition_target.is_none();
+    if uncertified{v.transition_uncertified+=1;}
     let expected=match contact{
-        Some(ToolContact::Ground{contact,..})=>Some((contact.point,false)),
-        Some(ToolContact::Object{point,..})=>Some((point,true)),
-        Some(ToolContact::Blocked{..})=>{v.blocked+=1;None},
-        Some(ToolContact::Miss)=>{v.miss+=1;None},
+        Some(ToolContact::Ground{contact,..})=>Some((contact.point,false,false)),
+        Some(ToolContact::Object{point,..})=>Some((point,true,false)),
+        Some(ToolContact::Blocked{..})=>{v.blocked+=1;transition_target.filter(|_|transition).map(|p|(p,false,true))},
+        Some(ToolContact::Miss)=>{v.miss+=1;transition_target.filter(|_|transition).map(|p|(p,false,true))},
         _=>{v.unavailable+=1;None},
     };
     let read_current=read.as_ref().is_some_and(|r|r.native_frame==native&&r.source==actual.source&&Some(r.selected)==p.selected&&r.held);
     if !read_current{v.invalid_read+=1;}
-    let mut fail=matches!(contact,None|Some(ToolContact::Unavailable))||!read_current;
+    let neutral_event_ok=!transition||read.as_ref().is_some_and(|r|!r.trigger&&!r.fresh_pulse);
+    let mut fail=matches!(contact,None|Some(ToolContact::Unavailable))||!read_current||uncertified||!neutral_event_ok;
     let mut endpoint_ok=false;let mut mount_ok=false;let mut jump=false;let mut draw=false;
     let mut local_count=0;let mut end_error=None;let mut mount_scale=None;let mut neutral=false;
-    if let Some((point,object))=expected{
-        v.expected+=1;if object{v.object+=1;}else{v.ground+=1;}
+    if let Some((point,object,transition))=expected{
+        v.expected+=1;if transition{v.transition_expected+=1;}else if object{v.object+=1;}else{v.ground+=1;}
         let strokes=global_tool_presentation::native_visible_local_strokes(world);
         let mounted=world.get_resource::<global_tool_presentation::MountedToolRead>().copied();
         let root=global_tool_presentation::actual_mounted_root(world,&p.tool);
@@ -1316,21 +1329,25 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
                 let outlet=mounted.and_then(|m|m.outlet_local);
                 let start_ok=stroke.object_receiver==object&&stroke.width.is_finite()&&stroke.width>0.
                     &&stroke.start.is_finite()&&stroke.end.is_finite()&&outlet.is_some_and(|out|stroke.outlet.distance(out)<0.01&&stroke.start.distance(out)<0.03);
-                let full=start_ok&&error<=0.05;
-                let short=start_ok&&object&&!stroke.impact_receiver&&planned[i].is_some_and(|j|
+                let full=start_ok&&!transition&&!stroke.neutral_transition&&error<=0.05;
+                let short=start_ok&&object&&!transition&&!stroke.neutral_transition&&!stroke.impact_receiver&&planned[i].is_some_and(|j|
                     j.tip.distance(stroke.outlet)<0.01&&j.start.distance(stroke.start)<0.03&&exact_neutral_prefix(stroke.start,stroke.end,local_point,stroke.width,j.width));
+                let current_muzzle=start_ok&&transition&&stroke.neutral_transition&&!stroke.object_receiver&&!stroke.impact_receiver&&neutral_event_ok
+                    &&planned[i].is_some_and(|j|j.tip.distance(stroke.outlet)<0.01&&j.start.distance(stroke.start)<0.03
+                        &&exact_neutral_prefix(stroke.start,stroke.end,local_point,stroke.width,j.width.min(0.08)));
                 // Full path still requires actual exact current endpoint.
                 // A proven neutral prefix can only be shorter, collinear,
                 // no impact, same outlet/slot and original width bound.
-                endpoint_ok|=full||short;neutral|=short&&!full;
+                endpoint_ok|=full||short||current_muzzle;neutral|=short&&!full||current_muzzle;
             }
         }
         if draw{v.drawn+=1;}else{v.missing+=1;}if neutral{v.neutral_prefix+=1;}
+        if transition{if draw&&endpoint_ok&&mount_ok&&!jump&&read_current{v.transition_drawn+=1;}else{v.transition_missing+=1;}}
         if !endpoint_ok{v.bad_endpoint+=1;}if !mount_ok{v.bad_mount+=1;}if jump{v.mount_jump+=1;}
         fail|=!draw||!endpoint_ok||!mount_ok||jump;
     }else{v.last_mount=None;}
     if v.target.is_some()&&(!v.last_ok.is_some_and(|ok|ok==!fail)||fail&&!v.first_failure){
-        println!("HEAT_VISUAL_PROOF transition native_frame={native} source={} held=true observed_held={} tick_target={tick:?} current_contact={contact:?} expected={expected:?} drawn={draw} local_slots={local_count} endpoint_ok={endpoint_ok} endpoint_error={end_error:?} mount_ok={mount_ok} mount_scale={mount_scale:?} jump={jump} neutral_prefix={neutral} okay={}",actual.source,read.as_ref().is_some_and(|r|r.held),!fail);
+        println!("HEAT_VISUAL_PROOF transition native_frame={native} source={} held=true observed_held={} tick_target={tick:?} current_contact={contact:?} expected={expected:?} drawn={draw} local_slots={local_count} endpoint_ok={endpoint_ok} endpoint_error={end_error:?} mount_ok={mount_ok} mount_scale={mount_scale:?} jump={jump} neutral_prefix={neutral} transition_target={transition_target:?} transition_uncertified={uncertified} okay={}",actual.source,read.as_ref().is_some_and(|r|r.held),!fail);
         v.last_ok=Some(!fail);
     }
     let first=fail&&!v.first_failure;if first{v.first_failure=true;}
@@ -1346,7 +1363,7 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     let mut ok=ok;let mut timing_error=None;
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
         let visual_ok=v.passed();ok&=visual_ok;
-        println!("HEAT_VISUAL_PROOF RESULT pass={visual_ok} receiver={:?} expected={} ground={} object={} blocked={} miss={} unavailable={} drawn={} missing={} bad_endpoint={} bad_mount={} mount_jump={} invalid_read={} neutral_prefix={} positive_object_ticks={} positive_objects={} first_screenshot={}",v.target,v.expected,v.ground,v.object,v.blocked,v.miss,v.unavailable,v.drawn,v.missing,v.bad_endpoint,v.bad_mount,v.mount_jump,v.invalid_read,v.neutral_prefix,v.positive_object_ticks,v.positive_objects,v.first_screenshot);
+        println!("HEAT_VISUAL_PROOF RESULT pass={visual_ok} receiver={:?} expected={} ground={} object={} blocked={} miss={} unavailable={} drawn={} missing={} bad_endpoint={} bad_mount={} mount_jump={} invalid_read={} neutral_prefix={} transition_expected={} transition_drawn={} transition_missing={} transition_uncertified={} positive_object_ticks={} positive_objects={} first_screenshot={}",v.target,v.expected,v.ground,v.object,v.blocked,v.miss,v.unavailable,v.drawn,v.missing,v.bad_endpoint,v.bad_mount,v.mount_jump,v.invalid_read,v.neutral_prefix,v.transition_expected,v.transition_drawn,v.transition_missing,v.transition_uncertified,v.positive_object_ticks,v.positive_objects,v.first_screenshot);
     }
     if p.hud.enabled{
         let h=&p.hud;
@@ -2116,7 +2133,8 @@ mod tests {
         assert!(h.passed(true));assert!(!h.passed(false));h.clean-=1;h.blank+=1;assert!(!h.passed(true));
         let mut v=VisualContinuity{target:Some(VisualReceiver::Object),expected:17,object:17,positive_object_ticks:1,missing:17,..default()};
         assert!(!v.passed());v.expected=20;v.object=20;v.missing=0;v.drawn=20;assert!(v.passed());
-        v.invalid_read=1;assert!(!v.passed());
+        v.transition_expected=1;assert!(!v.passed());v.transition_drawn=1;assert!(v.passed());
+        v.transition_uncertified=1;assert!(!v.passed());v.transition_uncertified=0;v.invalid_read=1;assert!(!v.passed());
     }
     #[test]
     fn object_aim_rejects_spent_nearby_mark_but_not_other_actual_regions(){

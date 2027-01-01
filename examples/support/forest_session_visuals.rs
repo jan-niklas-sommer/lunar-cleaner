@@ -670,6 +670,9 @@ pub(super) struct DirectVisualRead{
     pub(super) native_frame:u32,pub(super) source:u64,pub(super) selected:usize,
     pub(super) frame:LocalFrame,pub(super) held:bool,pub(super) contact:ToolContact,
     pub(super) trigger:bool,pub(super) fresh_pulse:bool,
+    /// Only a genuine current late Object→Blocked/Miss transition may set
+    /// this aim endpoint. It is not a receiving plane, hit, or receipt.
+    pub(super) neutral_transition_target:Option<DVec3>,
 }
 pub(super) fn direct_visual_read(world:&World)->Option<DirectVisualRead>{
     let state=world.get_resource::<NativeVisualSession>()?;
@@ -1037,7 +1040,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                             state.direct_visual_read=world.get_resource::<bevy::diagnostic::FrameCount>()
                                 .zip(play.bridge.source_sequence()).map(|(f,source)|DirectVisualRead{
                                 native_frame:f.0,source,selected:e.selected_index(),frame:input.frame,held:input.held,
-                                contact:input.contact,trigger:input.trigger,fresh_pulse:input.fresh_pulse});
+                                contact:input.contact,trigger:input.trigger,fresh_pulse:input.fresh_pulse,neutral_transition_target:None});
                         }
                     });
                 }else if play.guest_camera_frame==Some(input.frame)&&!play.fatal_visual&&play.snow_ready&&play.history_ready
@@ -1239,6 +1242,25 @@ fn current_clear_muzzle_end(world:&World,scene:&SceneContactQuery,terrain:&Fores
     let end=(stop-MARGIN).min(cap);
     (end>0.015).then(||ray.point_at(end))
 }
+/// The same actual planned original outlets from this frame, but an
+/// independently current late Blocked/Miss ray. The permit owner must
+/// validate these newly traced ends and can only draw a neutral transition.
+fn transition_muzzle_paths(world:&World,scene:&SceneContactQuery,terrain:&ForestTerrain,
+    frost:&FrostSurface,frame:LocalFrame,
+    strokes:[Option<global_tool_presentation::NativeObjectStrokeRead>;2],mount:MountedToolRead,target:Option<DVec3>)
+    ->([Option<global_tool_presentation::NativeObjectStrokeRead>;2],[Option<Vec3>;2],Option<Vec3>){
+    let target=target.map(|p|frame.body_to_local(p).as_vec3()).filter(|p|p.is_finite());
+    let pair=std::array::from_fn(|i|{
+        let s=strokes[i]?;
+        if i==0&&mount.outlet_local!=Some(s.tip){return None;}
+        let len=s.start.distance(s.end);
+        if !len.is_finite()||len<=0.015||!s.width.is_finite()||s.width<=0.{return None;}
+        Some(s)
+    });
+    let ends=target.map_or([None;2],|target|pair.map(|stroke|stroke.and_then(|s|
+        current_clear_muzzle_end(world,scene,terrain,frost,frame,s.start,target,s.start.distance(s.end)))));
+    (pair,ends,target)
+}
 /// Only authorize the existing actual direct slot(s), using its exact
 /// animated start/end/width and original current Mount outlets. No extra
 /// stroke submission, camera, receiver owner, animation or heat command.
@@ -1261,6 +1283,7 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
     if !focused||!camera_active||local_swimming(world){
         if expects_object{visual_gate(world,"object","focus-camera-hands");}return;
     }
+    let mut transition=None;
     let prepared=(||{
         let play=world.get_resource::<NativeSessionPlay>()?;let p=world.get_resource::<Pilot>()?;
         let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
@@ -1299,8 +1322,38 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
         // One current read-only first receiver for both actual nozzle strokes.
         let scene=contacts.get(world).ok()?;
         let resolved=resolve_heat_target(world,&scene,&view.terrain,play.bridge.surface()?,tool,c.aim,SNOW_M);
-        let Ok(HeatTarget::Object(hit))=resolved else{
-            if expects_object{eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=current-first-receiver result={resolved:?}",world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0));}return None;
+        // The real current first receiver can move or disappear during
+        // same-frame deformation. Only the existing local continuous held
+        // presentation can use a fresh neutral prefix (not old impact/plane).
+        let local_neutral=c.scope.role==SessionRole::Solo&&c.guest_stamp.is_none()
+            &&continuous_direct_tool(tool)&&selected_local_snow_motion_owner(play).is_some()
+            &&(play.snow_ready||current_pending_direct_scene(world,play,c.scope.frame))
+            &&direct_visual_read(world).is_some_and(|r|r.held&&r.selected==c.scope.index&&r.source==c.scope.source
+                &&r.frame==c.scope.frame&&matches!(r.contact,ToolContact::Object{..}));
+        let hit=match resolved{
+            Ok(HeatTarget::Object(hit))=>hit,
+            Ok(HeatTarget::Blocked{distance_m}) if local_neutral=>{
+                // The old frost receiver is gone. Keep the actual known
+                // blocker distance, never infer a receiving normal/plane.
+                let contact=ToolContact::Blocked{surface:None};
+                let target=(distance_m.is_finite()&&distance_m>0.&&distance_m<=f64::from(tool.reach_m)+0.001)
+                    .then(||c.aim.forward.try_normalize().map(|dir|c.aim.origin+dir*distance_m)).flatten();
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,play.bridge.surface()?,
+                    c.scope.frame,strokes,mount,target);
+                transition=Some((contact,pair,ends,target_local));return None;
+            }
+            Ok(HeatTarget::Miss) if local_neutral=>{
+                // The actual current ray now genuinely misses. It is not
+                // permission to carry the old object impact/endpoint. Prove
+                // a new tiny muzzle prefix toward the real free aim instead.
+                let target=c.aim.forward.try_normalize().map(|dir|c.aim.origin+dir*f64::from(tool.reach_m));
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,play.bridge.surface()?,
+                    c.scope.frame,strokes,mount,target);
+                transition=Some((ToolContact::Miss,pair,ends,target_local));return None;
+            }
+            other=>{
+                if expects_object{eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=current-first-receiver result={other:?}",world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0));}return None;
+            }
         };
         if hit.site.id!=c.hit.site.id||hit.site.surface!=c.hit.site.surface{
             if expects_object{visual_gate(world,"object","receiver-identity-changed");}return None;
@@ -1308,18 +1361,6 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
         let exact_candidate=hit.geometry==c.hit.geometry&&world.get::<Mesh3d>(hit.geometry.mesh)?.0.id()==c.mesh
             &&hit.site.object_point_m.distance(c.hit.site.object_point_m)<=0.003
             &&hit.live_body_point.distance(c.hit.live_body_point)<=0.002&&hit.body_normal.dot(c.hit.body_normal)>=0.9995;
-        // The real current first receiver can move during its same-frame
-        // deformation. Only the existing local continuous held presentation
-        // may show a fresh neutral prefix in that case, never the old plane,
-        // receiver effect, impact or an authenticated Guest/Host fallback.
-        let local_neutral=c.scope.role==SessionRole::Solo&&c.guest_stamp.is_none()
-            &&continuous_direct_tool(tool)&&selected_local_snow_motion_owner(play).is_some()
-            // An ordinarily admitted direct contact already owns its real
-            // confirmed pose/read, and need not possess a pending-snow prior.
-            // Only a genuinely pending scene needs that additional witness.
-            &&(play.snow_ready||current_pending_direct_scene(world,play,c.scope.frame))
-            &&direct_visual_read(world).is_some_and(|r|r.held&&r.selected==c.scope.index&&r.source==c.scope.source
-                &&r.frame==c.scope.frame&&matches!(r.contact,ToolContact::Object{..}));
         if !exact_candidate&&!local_neutral{
             if expects_object{visual_gate(world,"object","changed-plane-no-neutral");}return None;
         }
@@ -1357,6 +1398,25 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
         if expects_object&&local_neutral&&clear_muzzle_ends.iter().all(Option::is_none){visual_gate(world,"object","no-clear-muzzle-prefix");}
         Some((pair,receiver,hit.live_body_point,hit.body_normal,id,exact_candidate,local_neutral,confirmed,clear_muzzle_ends))
     })();
+    if let Some((contact,pair,ends,target_local))=transition{
+        // A genuine current scene classification supersedes the earlier
+        // pre-deformation object for presentation/proof only. Canonical
+        // receipts stay with the original actual tick, never with this ray.
+        let allowed=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+            if let Some(read)=state.direct_visual_read.as_mut(){
+                read.contact=contact;read.trigger=false;read.fresh_pulse=false;
+                read.neutral_transition_target=target_local.map(|p|c.scope.frame.local_to_body(p.as_dvec3()));
+            }
+            state.direct_object_heat=None;
+            let generation=state.generation;
+            target_local.map_or([None;2],|target|state.heat_volume.prove_local_direct_transition_paths(
+                w,generation,c.scope,pair,ends,target))
+        });
+        if expects_object{eprintln!("E353_DIRECT_VISUAL_GATE frame={:?} stage=object reason=current-transition contact={contact:?} permitted={:?}",
+            world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0),allowed.map(|p|p.is_some()));}
+        global_tool_presentation::authorize_native_object_stroke_paths(world,allowed);
+        return;
+    }
     let Some((pair,receiver,point,normal,id,exact_candidate,local_neutral,confirmed,clear_muzzle_ends))=prepared else{
         if expects_object{visual_gate(world,"object","prepare-rejected");}return;
     };

@@ -437,6 +437,36 @@ impl HeatVolumeProbe {
             else if open[base+5]{neutral[i][1]}else{ray_fallback[i]}
         })
     }
+    /// The actual late first receiver changed to a known positive blocker
+    /// or genuine miss after the same frame's earlier Object Animate. The
+    /// old guarded slot publishes only a freshly queried muzzle segment;
+    /// no old ObjectPaintReceiver, plane, impact, light or gameplay result.
+    pub(super) fn prove_local_direct_transition_paths(&mut self,world:&mut World,generation:u64,scope:LocalDirectPaintScope,
+        strokes:[Option<NativeObjectStrokeRead>;2],clear_muzzle_ends:[Option<Vec3>;2],target_local:Vec3)->[Option<NativeObjectStrokePermit>;2]{
+        if generation==0||!target_local.is_finite()||scope.role!=SessionRole::Solo||scope.guest.is_some(){return [None;2];}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let current=world.get_resource::<NativeSessionPlay>().is_some_and(|p|
+            p.bridge.role()==scope.role&&p.bridge.extended_world_identity()==scope.world
+            &&p.bridge.source_sequence()==Some(scope.source)&&p.object_stamp==Some(scope.marks)
+            &&p.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==Some(scope.marks)
+            &&p.object_scene_frame==Some(scope.frame)&&p.history_ready&&!p.fatal_visual&&p.bridge.fault().is_none()&&!p.shop
+            &&p.bridge.economy().is_some_and(|e|e.selected_index()==scope.index&&e.selected().supported
+                &&matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Direct)
+                &&!matches!(e.selected().id.as_str(),"atem"|"feuerstock")));
+        let mount=world.get_resource::<MountedToolRead>();
+        if !current||mount.is_none_or(|m|m.frame!=Some(scope.frame)||m.id!=transport::EQUIPMENT_IDS.get(scope.index).copied()){return [None;2];}
+        let permits=std::array::from_fn(|i|{
+            let s=strokes[i]?;let end=clear_muzzle_ends[i]?;
+            if i==0&&mount?.outlet_local!=Some(s.tip)||!s.width.is_finite()||s.width<=0.{return None;}
+            let delta=end-s.start;let len=delta.length();let ray=(target_local-s.start).try_normalize()?;
+            let along=delta.dot(ray);
+            if !end.is_finite()||!len.is_finite()||len<=0.015||len>0.6001||len>=s.start.distance(s.end)
+                ||along<=0.||along+0.001>=s.start.distance(target_local)||(delta-ray*along).length()>0.002{return None;}
+            Some(NativeObjectStrokePermit::NeutralTransition{end,width:s.width.min(0.08)})
+        });
+        if fx_proof_trace(){println!("E353_FX_TRANSITION ray={:x}",fx_mask(permits.map(|p|p.is_some())));}
+        permits
+    }
     /// Separate exact art contact-light volume for the same actually
     /// current direct receiver already admitted to the original paint.
     /// A smaller verified stroke sphere is not evidence for the lamp.
