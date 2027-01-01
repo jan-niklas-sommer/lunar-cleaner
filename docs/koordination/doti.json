@@ -1767,6 +1767,14 @@
       "text": "B16 source b852ba27b452b7b20094902b7a642701a04fcafc on sequential feature: Scanner/Industry gas catalogue exact world profile validator outcome cached one strong Arc terrain/layout pair plus thickness bits, each caller identity compared, invalid cases fail-closed, existing current/source/asset/authority unchanged. Single file examples/support/forest_session_gas_sites.rs, Rustfmt parse+diff green, authored 11 rebuilds test not executed. Next B8 LOD dependency traversal exact safe memoization, only own ROUND4-STREAM global_streaming_render.rs.",
       "commit": "b852ba27b452b7b20094902b7a642701a04fcafc",
       "at": "2027-01-01T14:00:27+00:00"
+    },
+    {
+      "id": "doti-ca213d1d03cb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B8 source a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46 on sequential feature. Directed staged/active edge dependency memo, proven blockers propagate only to actual predecessors, invalidated after each activation and each publish; original complete closure, order and snow gates preserved. Four authored tests incl. expected 240-chain 28,920 to 240 expansions, exhaustive 3-node directed graphs; Rustfmt parse+diff green, actual tests NOT run. Next H5 + B17 in own E349 shop/fleet UI scope, no foreign runtime edits.",
+      "commit": "a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46",
+      "at": "2027-01-01T14:05:31+00:00"
     }
   ],
   "claims": [
@@ -2479,15 +2487,15 @@
     },
     {
       "task": "ROUND4-STREAM",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "Sequential performance B8 potential quadratic LOD dependency traversal, only global_streaming_render.rs, no other ROUND4 or core edits, exact publication preserve.",
-      "updated": "2027-01-01T14:00:26+00:00"
+      "note": "B8 a5b9bd7c source exact blocked LOD directed dependency memo per publish revision; four authored regression tests; rustfmt parse+diff green, core actual tests pending. No new changes other files.",
+      "updated": "2027-01-01T14:05:29+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2625,8 +2633,8 @@
     },
     {
       "task": "E349-SHOP-UX",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/shop_pages.rs",
         "src/forest_planet/fleet/hud.rs",
@@ -2635,8 +2643,8 @@
         "tickets/E349.md",
         "examples/support/forest_session_industry_runtime.rs"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:25+00:00"
+      "note": "Next serial small H5 truthful shop compare neutral separator and B17 visible Fleet HUD formatting optimization, only shop_pages.rs and fleet/hud.rs; preserve latest approved UI art, control/authority and native visibility. No industry/runtime changes in this package.",
+      "updated": "2027-01-01T14:05:30+00:00"
     },
     {
       "task": "PERF-V1-LARGE-WETNESS",
@@ -2756,5 +2764,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:00:27+00:00"
+  "reported_at": "2027-01-01T14:05:31+00:00"
 }
