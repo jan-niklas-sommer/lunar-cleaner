@@ -1111,17 +1111,39 @@ fn resolve_configured_memo(
 fn async_solo_ground_enabled()->bool {
     !cfg!(feature="shipping") && std::env::var_os("FOREST_SNOW_AUTHORITY_ASYNC").as_deref()==Some(std::ffi::OsStr::new("1"))
 }
+const MAX_ASYNC_GROUND_RECOMPUTES:u8=2;
 struct SoloGroundInFlight {
     stamp:GroundThawStamp,
     event:DueConfiguredHeat,
+    recomputes:u8,
+}
+fn async_ground_owner_current(stamp:GroundThawStamp,world:Option<WorldIdentity>,owner:ConfiguredHeatOwner,serial:u64)->bool {
+    world.map(|id|(id.epoch,id.profile))==Some(stamp.world)&&owner.actor==stamp.actor&&owner.mount_generation==stamp.mount_generation&&serial==stamp.serial
 }
 fn async_ground_stamp_current(stamp:GroundThawStamp,world:Option<WorldIdentity>,owner:ConfiguredHeatOwner,source:u64,serial:u64)->bool {
-    world.map(|id|(id.epoch,id.profile))==Some(stamp.world)&&owner.actor==stamp.actor&&owner.mount_generation==stamp.mount_generation
-        &&source==stamp.source&&serial==stamp.serial
+    async_ground_owner_current(stamp,world,owner,serial)&&source==stamp.source
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum AsyncGroundDecision {Commit,Recompute(u8),Cancel}
+fn async_ground_decide(same_contact:bool,exact_stamp:bool,same_cut:bool,recomputes:u8)->AsyncGroundDecision{
+    if !same_contact{return AsyncGroundDecision::Cancel;}
+    if exact_stamp&&same_cut{return AsyncGroundDecision::Commit;}
+    if recomputes<MAX_ASYNC_GROUND_RECOMPUTES{return AsyncGroundDecision::Recompute(recomputes+1);}
+    AsyncGroundDecision::Cancel
 }
 #[cfg(test)]
 mod async_ground_owner_tests {
     use super::*;
+    #[test]
+    fn same_token_conflicts_recompute_boundedly_but_never_commit_stale_or_changed_contact(){
+        use AsyncGroundDecision::*;
+        assert_eq!(async_ground_decide(true,true,true,0),Commit);
+        assert_eq!(async_ground_decide(true,false,true,0),Recompute(1));
+        assert_eq!(async_ground_decide(true,true,false,1),Recompute(2));
+        assert_eq!(async_ground_decide(true,false,false,2),Cancel);
+        assert_eq!(async_ground_decide(false,true,true,0),Cancel);
+        assert_eq!(async_ground_decide(true,true,true,2),Commit);
+    }
     #[test]
     fn detached_result_requires_exact_world_epoch_profile_mount_serial_and_source(){
         let world=WorldIdentity{epoch:3,profile:7};
@@ -3920,18 +3942,19 @@ impl GlobalSessionBridge {
         } else if dispatched.runtime.movement.simulated_dt_s>0.0 {
             // Remove before executing. A rejected/changed/hidden scene never
             // retries the same accepted fictional heat action or pays twice.
-            // Single ordered accepted token in flight. If another canonical
-            // route changes the exact predecessor, explicitly cancel the
-            // consumed delayed action instead of replaying or merging it.
+            // Single ordered accepted token in flight. Another canonical
+            // route may advance the source while the detached job computes.
+            // Keep the accepted event in order; revalidate its original ray
+            // and recompute from the new full predecessor when it completes.
             if configured.in_flight.as_ref().is_some_and(|p|
-                !async_ground_stamp_current(p.stamp,async_world,owner,story.last_source_sequence(),p.event.serial())
+                !async_ground_owner_current(p.stamp,async_world,owner,p.event.serial())
                     ||!p.event.matches_current(SoloConfiguredEffects::EPOCH,owner,economy.selected_index(),economy)){
-                configured.cancel_flight("owner, source or profile changed");
+                configured.cancel_flight("owner or profile changed");
             }
             let completion=configured.worker.poll();
-            let due:Vec<(DueConfiguredHeat,Option<GroundThawCompletion>)>=if async_world.is_some(){
+            let due:Vec<(DueConfiguredHeat,Option<(GroundThawCompletion,u8)>)>=if async_world.is_some(){
                 match (completion,configured.in_flight.take()){
-                    (Some(done),Some(pending)) if done.stamp==pending.stamp=>vec![(pending.event,Some(done))],
+                    (Some(done),Some(pending)) if done.stamp==pending.stamp=>vec![(pending.event,Some((done,pending.recomputes)))],
                     (Some(_),Some(pending))=>{
                         configured.queue.note_visual(pending.event.visual(),ConfiguredVisualStage::Cancelled,economy.authority_time_s());
                         async_ground_trace("CANCEL",pending.stamp,"foreign worker completion");Vec::new()
@@ -3962,13 +3985,45 @@ impl GlobalSessionBridge {
                     let prepared=prepare_due_configured_heat(world,scene,terrain,frost,economy,body(a),a.snow_depth_m,
                         event.pulse(),event.observed_path_m());
                     match completion {
-                        Some(done)=>match (done.result,prepared){
-                            (Ok(candidate),Ok(PreparedConfiguredHeat::Ground(fresh)))
-                                if done.stamp==stamp&&candidate.command().same_command(&fresh)=>{
-                                    let committed=commit_prepared_ground(candidate,stamp,fresh,frost,economy).map(PulseOutcome::Ground);
-                                    if committed.is_ok(){applied_async_stamp=Some(stamp);}else{async_ground_trace("FAIL",stamp,"current exact predecessor rejected");}
-                                    committed
-                                },
+                        Some((done,recomputes))=>match (done.result,prepared){
+                            (Ok(candidate),Ok(PreparedConfiguredHeat::Ground(fresh)))=>{
+                                match async_ground_decide(candidate.command().same_command(&fresh)
+                                    &&async_ground_owner_current(done.stamp,Some(id),owner,event.serial())&&done.stamp.source<=stamp.source,
+                                    async_ground_stamp_current(done.stamp,Some(id),owner,stamp.source,event.serial()),
+                                    candidate.matches_live_predecessor(frost),recomputes){
+                                    AsyncGroundDecision::Commit=>{
+                                        // A known impossible story sequence must fail before
+                                        // any detached candidate or paid receipt publishes.
+                                        if let Err(err)=story.next_source_sequence(){
+                                            let error=err.to_string();async_ground_trace("FAIL",stamp,&error);fault=Some(error.clone());
+                                            Err(object_heat_dispatch::ObjectHeatError::Ground(error))
+                                        }else{
+                                            let committed=commit_prepared_ground(candidate,stamp,fresh,frost,economy).map(PulseOutcome::Ground);
+                                            if committed.is_ok(){applied_async_stamp=Some(stamp);}else{async_ground_trace("FAIL",stamp,"current exact predecessor rejected");}
+                                            committed
+                                        }
+                                    },
+                                    AsyncGroundDecision::Recompute(next)=>{
+                                        // Discard the detached old candidate before pinning another
+                                        // cut. The original, non-clone accepted token stays first.
+                                        drop(candidate);
+                                        match configured.worker.submit(frost,stamp,fresh){
+                                            Ok(())=>{
+                                                configured.in_flight=Some(SoloGroundInFlight{stamp,event,recomputes:next});
+                                                async_ground_trace("RETRY",stamp,"canonical predecessor changed; original token retained");continue;
+                                            },
+                                            Err(error)=>{
+                                                async_ground_trace("FAIL",stamp,&error);
+                                                Err(object_heat_dispatch::ObjectHeatError::Ground(error))
+                                            }
+                                        }
+                                    },
+                                    AsyncGroundDecision::Cancel=>{
+                                        configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);
+                                        async_ground_trace("CANCEL",stamp,"original current contact differs or retry limit exhausted");continue;
+                                    }
+                                }
+                            },
                             (Err(error),_)=>{
                                 async_ground_trace("FAIL",stamp,&error);
                                 Err(object_heat_dispatch::ObjectHeatError::Ground(error))
@@ -3987,7 +4042,7 @@ impl GlobalSessionBridge {
                             Ok(PreparedConfiguredHeat::Ground(command))=>{
                                 match configured.worker.submit(frost,stamp,command){
                                     Ok(())=>{
-                                        configured.in_flight=Some(SoloGroundInFlight{stamp,event});
+                                        configured.in_flight=Some(SoloGroundInFlight{stamp,event,recomputes:0});
                                         async_ground_trace("SUBMIT",stamp,"ordered due ground");continue;
                                     },
                                     Err(error)=>{
