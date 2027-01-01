@@ -25,6 +25,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[path = "ice_shell/mod.rs"]
 mod ice_shell;
+// Test the actual shared canonical coverage function, not a local imitation.
+#[cfg(test)]
+#[path = "object_frost_marks.rs"]
+mod clear_core_reference;
 
 const MAX_SOURCES: usize = 2048;
 const MAX_VERTICES: usize = 40_000;
@@ -428,7 +432,7 @@ fn prepare(
         root_to_plane,
         plane_to_mesh,
         vertices,
-        site_bounds: MarkBox {lo:site_lo,hi:site_hi,detail:f32::INFINITY},
+        site_bounds: MarkBox {lo:site_lo,hi:site_hi,detail:f32::INFINITY,clear:None},
         tris,
         rest_face_normals: Vec::new(),
         support: None,
@@ -612,20 +616,49 @@ fn edge_key(a: Vec3, b: Vec3) -> Edge {
 // Cached per dirty object for this update, shared by its roof, wall, and trim
 // meshes. Bounds are the exact inclusive boxes used by the original predicate;
 // node pruning changes candidate traversal, never which triangles are refined.
+// The canonical coating has an exactly zero convex ellipsoidal core at
+// normalized distance <=0.65. Keep a conservative interior certificate at
+// 0.60, using the original mark center/extent rather than rounded AABB
+// endpoints. For valid |object coordinate| <=4096 and mark radii >=0.10,
+// seven midpoint levels can add at most 7*2^-12 m/component of f32
+// interpolation roundoff (normalized Euclidean error <0.030); the extra
+// 0.05 slack also covers the canonical f32 subtract/divide/length. Reject
+// anything outside that domain and retain the original local refinement.
+// Checking the SAME convex mark at every corner proves the whole triangle;
+// a union of unrelated corner marks can never certify an unmarked interior.
 #[derive(Clone, Copy)]
-struct MarkBox { lo: Vec3, hi: Vec3, detail:f32 }
+struct ClearCore { center: Vec3, extent: Vec3 }
+impl ClearCore {
+    fn new(center:Vec3, extent:Vec3)->Option<Self>{
+        (center.is_finite()&&center.abs().max_element()<=4096.
+            &&extent.is_finite()&&extent.min_element()>=0.10&&extent.max_element()<=128.)
+            .then_some(Self{center,extent})
+    }
+    fn covers(self, points:&[Vec3])->bool{
+        !points.is_empty()&&points.iter().all(|p|{
+            p.is_finite()&&p.abs().max_element()<=4096.
+                &&((p.as_dvec3()-self.center.as_dvec3())/self.extent.as_dvec3()).length_squared()<=0.60_f64.powi(2)
+        })
+    }
+}
+#[derive(Clone, Copy)]
+struct MarkBox { lo: Vec3, hi: Vec3, detail:f32, clear:Option<ClearCore> }
 impl MarkBox {
     fn from_mark(m: &ObjectMarkEntry) -> Self {
         let r = Vec3::new(m.radius_m, m.radius_m.min(0.42), m.radius_m);
-        Self { lo:m.point_m-r, hi:m.point_m+r, detail:(m.radius_m*0.25).min(DETAIL_M) }
+        Self { lo:m.point_m-r, hi:m.point_m+r, detail:(m.radius_m*0.25).min(DETAIL_M),
+            clear:ClearCore::new(m.point_m,r) }
     }
     fn touches(self, other: Self) -> bool {
         (self.lo.cmple(other.hi) & self.hi.cmpge(other.lo)).all()
     }
-    fn from_tri(v: [Vec3;3]) -> Self {
-        Self { lo:v[0].min(v[1]).min(v[2]), hi:v[0].max(v[1]).max(v[2]), detail:f32::INFINITY }
+    fn contains(self, other:Self)->bool {
+        (self.lo.cmple(other.lo)&self.hi.cmpge(other.hi)).all()
     }
-    fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi),detail:self.detail.min(b.detail)} }
+    fn from_tri(v: [Vec3;3]) -> Self {
+        Self { lo:v[0].min(v[1]).min(v[2]), hi:v[0].max(v[1]).max(v[2]), detail:f32::INFINITY,clear:None }
+    }
+    fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi),detail:self.detail.min(b.detail),clear:None} }
 }
 // Shared exact broad-phase predicate for the transparent ice-shell skin.
 fn overlaps(v: [Vec3; 3], m: &ObjectMarkEntry) -> bool {
@@ -663,6 +696,26 @@ impl MarkTree {
     }
     fn touches(&self,v:[Vec3;3])->bool {
         self.touches_bounds(MarkBox::from_tri(v))
+    }
+    fn clears_triangle(&self,v:[Vec3;3])->bool {
+        !self.nodes.is_empty()&&self.query_clear(0,MarkBox::from_tri(v),&v)
+    }
+    fn clears_bounds(&self,bounds:MarkBox)->bool {
+        let [a,b]=[bounds.lo,bounds.hi];
+        let corners=[
+            a,Vec3::new(a.x,a.y,b.z),Vec3::new(a.x,b.y,a.z),Vec3::new(a.x,b.y,b.z),
+            Vec3::new(b.x,a.y,a.z),Vec3::new(b.x,a.y,b.z),Vec3::new(b.x,b.y,a.z),b,
+        ];
+        !self.nodes.is_empty()&&self.query_clear(0,bounds,&corners)
+    }
+    fn query_clear(&self,id:usize,bounds:MarkBox,points:&[Vec3])->bool{
+        let n=&self.nodes[id];
+        // No mark inside this subtree can contain the primitive unless the
+        // subtree's original inclusive union contains it. No approximate
+        // boundary classifier, and no inferred union of multiple cores.
+        if !n.bounds.contains(bounds){return false;}
+        if let Some((a,b))=n.children{return self.query_clear(a,bounds,points)||self.query_clear(b,bounds,points);}
+        self.boxes[n.start..n.end].iter().any(|b|b.contains(bounds)&&b.clear.is_some_and(|core|core.covers(points)))
     }
     /// Smallest original refinement radius of all intersecting marks.
     /// The branch minimum can prune only when it cannot improve the answer.
@@ -721,13 +774,21 @@ fn refine(s: &mut Source, marks: &MarkTree) -> usize {
         let mut edges = HashSet::new();
         for tri in &s.tris {
             let v = tri.map(|i| s.vertices[i as usize]);
-            if !marks.touches(v.map(|v|v.site.object_point_m)) {
+            let sites=v.map(|v|v.site.object_point_m);
+            if !marks.touches(sites) {
                 continue;
             }
+            // Uniform target-zero roof interiors need no new tessellation.
+            // Their existing immutable authored/rest vertices still animate
+            // along the exact paired normal support; only mixed boundaries
+            // need new local samples. A neighbour's edge can still split this
+            // triangle in the conforming pass below, preserving all seams.
+            let long_edges:[bool;3]=std::array::from_fn(|k|sites[k].distance(sites[(k+1)%3])>DETAIL_M);
+            if !long_edges.iter().any(|&long|long){continue;}
+            if s.kind==Kind::Roof&&marks.clears_triangle(sites){continue;}
             for k in 0..3 {
-                let (a, b) = (v[k], v[(k + 1) % 3]);
-                if a.site.object_point_m.distance(b.site.object_point_m) > DETAIL_M {
-                    edges.insert(edge_key(a.p, b.p));
+                if long_edges[k] {
+                    edges.insert(edge_key(v[k].p,v[(k+1)%3].p));
                 }
             }
         }
@@ -834,8 +895,13 @@ fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
         lo=lo.min(p); hi=hi.max(p);
         pos.push(p.to_array());
     }
+    // A completely settled clear shell is invisible and its original
+    // vertex/map data still belong to the genuine paired support and drip
+    // witnesses. The old loop would omit every triangle, so no face normal
+    // or quaternion could contribute: skip that work, not the vertex data.
+    let all_clear=s.vertices.iter().all(|v|v.shown<=CLEAR);
     // Topology only grows via conforming splits. Original positions never move.
-    if s.rest_face_normals.len()!=s.tris.len() {
+    if !all_clear&&s.rest_face_normals.len()!=s.tris.len() {
         s.rest_face_normals.clear();
         let vertices=&s.vertices;
         s.rest_face_normals.extend(s.tris.iter().map(|tri|{
@@ -843,7 +909,8 @@ fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
             (b-a).cross(c-a).normalize_or_zero()
         }));
     }
-    let mut removed=0;
+    let mut removed=if all_clear{s.tris.len()}else{0};
+    if !all_clear {
     for (&tri,&old) in s.tris.iter().zip(&s.rest_face_normals) {
         let [a,b,c]=tri.map(|i|i as usize);
         if [a,b,c].iter().all(|&i|s.vertices[i].shown<=CLEAR){removed+=1;continue;}
@@ -859,6 +926,7 @@ fn mesh_for(s: &mut Source, mesh: &mut Mesh) -> (usize, Option<Aabb>) {
             normals[i]=(Vec3::from_array(normals[i])+q*s.vertices[i].n).to_array();
         }
         idx.extend(tri);
+    }
     }
     for (out,v) in normals.iter_mut().zip(&s.vertices) {
         let n=Vec3::from_array(*out).try_normalize().unwrap_or(v.n);
@@ -1355,15 +1423,23 @@ impl GlobalBuildingFrostDeform {
                             }
                         }
                     }
-                    if total + MAX_VERTICES <= MAX_TOTAL_VERTICES
-                        && frame_work + MAX_VERTICES <= MAX_FRAME_VERTICES
-                    {
-                        let added = refine(s, tree);
-                        out.refined_vertices += added;
-                        total += added;
-                    } else {
-                        out.deferred += 1;
-                        continue;
+                    // A convex clear core encompassing the entire actual
+                    // immutable roof site AABB proves every triangle. No
+                    // subdivision can improve that target; do not reserve
+                    // its worst-case split budget just to discover no edges.
+                    // Targets are still obtained from the confirmed reader
+                    // and paired support still uses the original exact mesh.
+                    if s.kind!=Kind::Roof||!tree.clears_bounds(s.site_bounds) {
+                        if total + MAX_VERTICES <= MAX_TOTAL_VERTICES
+                            && frame_work + MAX_VERTICES <= MAX_FRAME_VERTICES
+                        {
+                            let added = refine(s, tree);
+                            out.refined_vertices += added;
+                            total += added;
+                        } else {
+                            out.deferred += 1;
+                            continue;
+                        }
                     }
                 }
                 update_targets(s, marks);
@@ -1507,6 +1583,55 @@ mod mark_bounds_tests {
         }
         assert!(!MarkTree::new(&[]).touches([Vec3::ZERO;3]));
     }
+
+    #[test]
+    fn one_convex_clear_core_certifies_interior_but_not_union_of_corner_marks() {
+        let id=DecorId::Vegetation(crate::layout::VegetationId(1));
+        let tri=[Vec3::new(-0.44,0.,0.),Vec3::new(0.44,0.,0.),Vec3::new(0.,0.,0.39)];
+        let m=ObjectMarkEntry{id,point_m:Vec3::ZERO,radius_m:1.};
+        let mark=(m.point_m,m.radius_m);
+        let tree=MarkTree::new(&[m]);
+        assert!(tree.clears_triangle(tri));
+        assert!(tree.clears_bounds(MarkBox::from_tri(tri)));
+        for i in 0..=128{
+            for j in 0..=128-i{
+                let u=i as f32/128.;let v=j as f32/128.;
+                let p=tri[0]*(1.-u-v)+tri[1]*u+tri[2]*v;
+                assert_eq!(clear_core_reference::coverage(&[mark],p),0.);
+            }
+        }
+        let corners=tri.map(|point_m|ObjectMarkEntry{id,point_m,radius_m:0.1});
+        let corner_marks=corners.each_ref().map(|m|(m.point_m,m.radius_m));
+        let union=MarkTree::new(&corners);
+        assert!(tri.iter().all(|p|clear_core_reference::coverage(&corner_marks,*p)==0.));
+        assert!(clear_core_reference::coverage(&corner_marks,(tri[0]+tri[1]+tri[2])/3.)>0.);
+        assert!(!union.clears_triangle(tri));
+        assert!(!union.clears_bounds(MarkBox::from_tri(tri)));
+    }
+
+    #[test]
+    fn clear_core_margin_keeps_refining_mixed_boundary_and_handles_large_coordinates() {
+        let id=DecorId::Vegetation(crate::layout::VegetationId(1));
+        let center=Vec3::new(4095.,-4095.,4095.);
+        let m=ObjectMarkEntry{id,point_m:center,radius_m:0.1};
+        let mark=(m.point_m,m.radius_m);
+        let tree=MarkTree::new(&[m]);
+        let tri=[center+Vec3::new(-0.045,0.,0.),center+Vec3::new(0.044,0.,0.),
+            center+Vec3::new(0.,0.03,0.)];
+        assert!(tree.clears_triangle(tri));
+        let mut tris=vec![tri];
+        for _ in 0..7{
+            tris=tris.into_iter().flat_map(|[a,b,c]|{
+                let [ab,bc,ca]=[(a+b)*0.5,(b+c)*0.5,(c+a)*0.5];
+                [[a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]]
+            }).collect();
+        }
+        assert!(tris.iter().flatten().all(|p|clear_core_reference::coverage(&[mark],*p)==0.));
+        let mixed=[tri[0],tri[1],center+Vec3::new(0.095,0.,0.)];
+        assert!(tree.touches(mixed));
+        assert!(!tree.clears_triangle(mixed));
+        assert!(clear_core_reference::coverage(&[mark],mixed[2])>0.);
+    }
 }
 
 #[cfg(test)]
@@ -1525,6 +1650,75 @@ mod performance_tests {
     fn vertex(p:Vec3)->Vertex {
         Vertex { p, n:Vec3::Y, uv:p.xz(), tangent:Vec3::X.extend(-1.), site:fixture_site(p),
             support_y:0.,shown:1.,target:1. }
+    }
+
+    fn roof_fixture(points:&[Vec3],tris:Vec<[u32;3]>)->Source{
+        let id=fixture_site(Vec3::ZERO).id;
+        let entity=Entity::PLACEHOLDER;
+        let lo=points.iter().copied().fold(Vec3::splat(f32::INFINITY),Vec3::min);
+        let hi=points.iter().copied().fold(Vec3::splat(f32::NEG_INFINITY),Vec3::max);
+        Source{id,root:entity,scene:entity,geometry:ActiveObjectGeometry{id,
+            lod:crate::global_decor_stream::DecorLod::Lod0,surface:ObjectSurface::BuildingShell,
+            root:entity,slot:entity,scene:entity,mesh:entity},original:Handle::default(),
+            original_tag:None,original_visibility:None,original_aabb:None,fresh:false,owned:None,
+            kind:Kind::Roof,label:"Frost_Dach_fixture".into(),mesh_to_plane:Affine3A::IDENTITY,
+            root_to_plane:Affine3A::IDENTITY,plane_to_mesh:Affine3A::IDENTITY,
+            vertices:points.iter().copied().map(vertex).collect(),
+            site_bounds:MarkBox{lo,hi,detail:f32::INFINITY,clear:None},tris,rest_face_normals:Vec::new(),
+            support:None,authored_fallback_vertices:0,paired_vertices:0,applied_version:None,
+            animating:false,hidden_by_us:false,bounds_generation:0}
+    }
+
+    #[test]
+    fn wholly_clear_roof_stays_coarse_but_adjacent_mixed_edge_is_conforming(){
+        let points=[Vec3::new(-0.4,0.15,0.),Vec3::new(0.4,0.15,0.),
+            Vec3::new(0.,0.15,0.25),Vec3::new(0.,0.15,-0.9)];
+        let marks=[ObjectMarkEntry{id:fixture_site(Vec3::ZERO).id,point_m:Vec3::new(0.,0.15,0.),radius_m:1.}];
+        let tree=MarkTree::new(&marks);
+        let mut coarse=roof_fixture(&points[..3],vec![[0,1,2]]);
+        assert!(tree.clears_bounds(coarse.site_bounds));
+        assert_eq!(refine(&mut coarse,&tree),0);
+        assert_eq!(coarse.tris,vec![[0,1,2]]);
+        let mut boundary=roof_fixture(&points,vec![[0,1,2],[1,0,3]]);
+        assert!(!tree.clears_bounds(boundary.site_bounds));
+        assert!(refine(&mut boundary,&tree)>0);
+        // Every segment of the original shared geometric edge must still
+        // have two incident triangles, even though only one side needs detail.
+        let mut shared=BTreeMap::<Edge,usize>::new();
+        for t in &boundary.tris{
+            for k in 0..3{
+                let [a,b]=[boundary.vertices[t[k]as usize].p,boundary.vertices[t[(k+1)%3]as usize].p];
+                if a.z==0.&&b.z==0.{*shared.entry(edge_key(a,b)).or_default()+=1;}
+            }
+        }
+        assert!(shared.len()>1&&shared.values().all(|&n|n==2));
+        for v in &boundary.vertices{
+            assert_eq!(v.uv,v.p.xz());assert_eq!(v.n,Vec3::Y);assert_eq!(v.tangent,Vec3::X.extend(-1.));
+        }
+    }
+
+    #[test]
+    fn fully_clear_mesh_keeps_actual_projected_vertex_buffers_without_face_work(){
+        let points=[Vec3::new(-0.4,0.15,0.),Vec3::new(0.4,0.15,0.),Vec3::new(0.,0.15,0.25)];
+        let mut source=roof_fixture(&points,vec![[0,1,2]]);
+        for v in &mut source.vertices{v.shown=0.;v.target=0.;}
+        let mut mesh=Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::MAIN_WORLD);
+        let (removed,bounds)=mesh_for(&mut source,&mut mesh);
+        assert_eq!(removed,1);assert!(bounds.is_some());
+        assert!(source.rest_face_normals.is_empty());
+        assert!(mesh.indices().unwrap().iter().next().is_none());
+        let expected=points.map(|p|Vec3::new(p.x,0.,p.z).to_array());
+        assert_eq!(positions(&mesh).unwrap(),&expected);
+        assert!(matches!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL),Some(VertexAttributeValues::Float32x3(v)) if v==&vec![Vec3::Y.to_array();3]));
+        assert!(matches!(mesh.attribute(Mesh::ATTRIBUTE_TANGENT),Some(VertexAttributeValues::Float32x4(v)) if v==&vec![Vec3::X.extend(-1.).to_array();3]));
+        assert!(matches!(mesh.attribute(Mesh::ATTRIBUTE_UV_0),Some(VertexAttributeValues::Float32x2(v)) if v.as_slice()==&points.map(|p|p.xz().to_array())));
+        // A later visible rebuild must recreate the rest-face cache instead
+        // of retaining the clear fast path's omitted work.
+        for v in &mut source.vertices{v.shown=1.;v.target=1.;}
+        let(removed,_)=mesh_for(&mut source,&mut mesh);
+        assert_eq!(removed,0);assert_eq!(source.rest_face_normals.len(),1);
+        assert_eq!(mesh.indices().unwrap().iter().collect::<Vec<_>>(),vec![0,1,2]);
+        assert_eq!(positions(&mesh).unwrap(),&points.map(|p|p.to_array()));
     }
 
     #[test]
@@ -1575,7 +1769,7 @@ mod performance_tests {
     fn source_bounds_broadphase_keeps_inclusive_seams_but_rejects_distant_primitive() {
         let m=ObjectMarkEntry{id:fixture_site(Vec3::ZERO).id,point_m:Vec3::ZERO,radius_m:0.25};
         let tree=MarkTree::new(&[m]);
-        assert!(!tree.touches_bounds(MarkBox{lo:Vec3::splat(1.),hi:Vec3::splat(2.),detail:f32::INFINITY}));
-        assert!(tree.touches_bounds(MarkBox{lo:Vec3::new(0.25,0.,0.),hi:Vec3::new(0.5,0.1,0.1),detail:f32::INFINITY}));
+        assert!(!tree.touches_bounds(MarkBox{lo:Vec3::splat(1.),hi:Vec3::splat(2.),detail:f32::INFINITY,clear:None}));
+        assert!(tree.touches_bounds(MarkBox{lo:Vec3::new(0.25,0.,0.),hi:Vec3::new(0.5,0.1,0.1),detail:f32::INFINITY,clear:None}));
     }
 }
