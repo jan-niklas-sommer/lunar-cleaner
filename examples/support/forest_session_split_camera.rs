@@ -4,8 +4,8 @@
 use super::*;
 use bevy::{
     camera::{Hdr,Exposure,Viewport,RenderTarget,ClearColorConfig,visibility::RenderLayers},
-    core_pipeline::tonemapping::Tonemapping,light::Skybox,pbr::DistanceFog,post_process::bloom::Bloom,
-    render::view::{ColorGrading,Msaa},ui::UiTargetCamera,window::WindowRef,
+    core_pipeline::tonemapping::Tonemapping,light::Skybox,pbr::{DistanceFog,FogFalloff},post_process::bloom::Bloom,
+    ecs::world::EntityWorldMut,render::view::{ColorGrading,Msaa},ui::UiTargetCamera,window::WindowRef,
 };
 use global_player_avatar::{GlobalPlayerAvatar,HOST_BODY_ASSET,GUEST_BODY_ASSET};
 use cozy_hud::brand;
@@ -45,7 +45,7 @@ struct PrimarySnapshot{
     original_layers:Option<RenderLayers>,
 }
 struct PrimaryRead{
-    entity:Entity,window:Entity,size:UVec2,perspective:PerspectiveProjection,
+    entity:Entity,window:Entity,size:UVec2,scale_factor:f32,perspective:PerspectiveProjection,
     order:isize,viewport:Option<Viewport>,layers:Option<RenderLayers>,
     clear:ClearColorConfig,hdr:bool,msaa:Option<Msaa>,tone:Option<Tonemapping>,
     exposure:Option<Exposure>,grading:Option<ColorGrading>,fog:Option<DistanceFog>,sky:Option<Skybox>,bloom:Option<Bloom>,
@@ -56,13 +56,13 @@ fn targets_window(target:&RenderTarget,window:Entity)->bool{
 }
 impl PrimaryRead{
     fn actual(world:&mut World)->Result<Self,String>{
-        let (window,size)={
+        let (window,size,scale_factor)={
             let mut query=world.query_filtered::<(Entity,&Window),With<PrimaryWindow>>();
             let (entity,window)=query.single(world).map_err(|_|"local split requires exactly one PrimaryWindow")?;
             if !window.width().is_finite()||!window.height().is_finite()||window.width()<640.||window.height()<480.{
                 return Err("local split needs at least 640x480 logical screen pixels".into());
             }
-            (entity,UVec2::new(window.physical_width(),window.physical_height()))
+            (entity,UVec2::new(window.physical_width(),window.physical_height()),window.scale_factor())
         };
         let (entity,perspective,order,viewport,layers,clear)={
             let mut query=world.query_filtered::<(Entity,&Camera,&Projection,&RenderTarget,Option<&RenderLayers>,Has<Camera3d>),With<GlobalCamera>>();
@@ -79,7 +79,7 @@ impl PrimaryRead{
             &&world.get::<SplitPartnerCamera>(other).is_none()){
             return Err("local split already has an unrelated active window camera".into());
         }
-        Ok(Self{entity,window,size,perspective,order,viewport,layers,clear,
+        Ok(Self{entity,window,size,scale_factor,perspective,order,viewport,layers,clear,
             hdr:world.get::<Hdr>(entity).is_some(),msaa:world.get::<Msaa>(entity).copied(),
             tone:world.get::<Tonemapping>(entity).copied(),exposure:world.get::<Exposure>(entity).cloned(),
             grading:world.get::<ColorGrading>(entity).cloned(),fog:world.get::<DistanceFog>(entity).cloned(),
@@ -98,6 +98,98 @@ fn same_viewport(a:Option<&Viewport>,b:Option<&Viewport>)->bool{
         (Some(a),Some(b))=>a.physical_position==b.physical_position&&a.physical_size==b.physical_size&&a.depth==b.depth,
         _=>false,
     }
+}
+/// The camera owns its own logical viewport aspect ratio. For odd-height
+/// splits the two ratios are genuinely different. Use the same dimensions
+/// and division as Bevy's camera_system/PerspectiveProjection::update, so
+/// copying the upper camera never undoes the lower camera's correct ratio.
+fn partner_perspective(mut lens:PerspectiveProjection,viewport:&Viewport,scale_factor:f32)->PerspectiveProjection{
+    if scale_factor.is_finite()&&scale_factor>0.{
+        let logical=viewport.physical_size.as_vec2()/scale_factor;
+        let ratio=logical.x/logical.y;
+        if logical.is_finite()&&logical.min_element()>0.&&ratio.is_finite()&&ratio>0.{
+            lens.aspect_ratio=ratio;
+        }
+    }
+    lens
+}
+fn same_float(a:f32,b:f32)->bool{a.to_bits()==b.to_bits()}
+fn same_projection(a:&Projection,b:&Projection)->bool{
+    match(a,b){
+        (Projection::Perspective(a),Projection::Perspective(b))=>
+            same_float(a.fov,b.fov)&&same_float(a.aspect_ratio,b.aspect_ratio)
+                &&same_float(a.near,b.near)&&same_float(a.far,b.far)
+                &&a.near_clip_plane.to_array().map(f32::to_bits)==b.near_clip_plane.to_array().map(f32::to_bits),
+        _=>false,
+    }
+}
+fn same_clear(a:&ClearColorConfig,b:&ClearColorConfig)->bool{
+    match(a,b){
+        (ClearColorConfig::Default,ClearColorConfig::Default)|(ClearColorConfig::None,ClearColorConfig::None)=>true,
+        (ClearColorConfig::Custom(a),ClearColorConfig::Custom(b))=>a==b,
+        _=>false,
+    }
+}
+fn same_distance_fog(a:&DistanceFog,b:&DistanceFog)->bool{
+    a.color==b.color&&a.directional_light_color==b.directional_light_color
+        &&same_float(a.directional_light_exponent,b.directional_light_exponent)
+        &&match(&a.falloff,&b.falloff){
+            (FogFalloff::Linear{start:a,end:b},FogFalloff::Linear{start:c,end:d})=>same_float(*a,*c)&&same_float(*b,*d),
+            (FogFalloff::Exponential{density:a},FogFalloff::Exponential{density:b})
+                |(FogFalloff::ExponentialSquared{density:a},FogFalloff::ExponentialSquared{density:b})=>same_float(*a,*b),
+            (FogFalloff::Atmospheric{extinction:a,inscattering:b},FogFalloff::Atmospheric{extinction:c,inscattering:d})=>
+                a.to_array().map(f32::to_bits)==c.to_array().map(f32::to_bits)
+                    &&b.to_array().map(f32::to_bits)==d.to_array().map(f32::to_bits),
+            _=>false,
+        }
+}
+fn same_bloom(a:&Bloom,b:&Bloom)->bool{
+    same_float(a.intensity,b.intensity)&&same_float(a.low_frequency_boost,b.low_frequency_boost)
+        &&same_float(a.low_frequency_boost_curvature,b.low_frequency_boost_curvature)&&same_float(a.high_pass_frequency,b.high_pass_frequency)
+        &&same_float(a.prefilter.threshold,b.prefilter.threshold)&&same_float(a.prefilter.threshold_softness,b.prefilter.threshold_softness)
+        &&a.composite_mode==b.composite_mode&&a.max_mip_dimension==b.max_mip_dimension
+        &&a.scale.to_array().map(f32::to_bits)==b.scale.to_array().map(f32::to_bits)
+}
+fn same_skybox(a:&Skybox,b:&Skybox)->bool{
+    a.image==b.image&&same_float(a.brightness,b.brightness)
+        &&a.rotation.to_array().map(f32::to_bits)==b.rotation.to_array().map(f32::to_bits)
+}
+/// Read actual components, not last-written values. This avoids marking
+/// stable view state Changed while still repairing externally altered or
+/// missing components on the same validated P2 camera.
+fn mirror<T:Component>(entity:&mut EntityWorldMut<'_>,value:T,equal:impl FnOnce(&T,&T)->bool){
+    if entity.get::<T>().is_none_or(|current|!equal(current,&value)){entity.insert(value);}
+}
+fn mirror_optional<T:Component>(entity:&mut EntityWorldMut<'_>,value:Option<T>,equal:impl FnOnce(&T,&T)->bool){
+    if let Some(value)=value{mirror(entity,value,equal);}
+    else if entity.contains::<T>(){entity.remove::<T>();}
+}
+fn sync_partner_camera(entity:&mut EntityWorldMut<'_>,primary:PrimaryRead,order:isize,bottom:Viewport,
+    transform:Transform,partner_layers:RenderLayers,controls_ready:bool)->Result<(),String>{
+    let lens=partner_perspective(primary.perspective,&bottom,primary.scale_factor);
+    mirror(entity,transform,|a,b|a==b);
+    mirror(entity,GlobalTransform::from(transform),|a,b|a==b);
+    mirror(entity,Projection::Perspective(lens),same_projection);
+    mirror(entity,partner_layers,|a,b|a==b);
+    if let Some(mut camera)=entity.get_mut::<Camera>(){
+        if camera.order!=order{camera.order=order;}
+        if !same_viewport(camera.viewport.as_ref(),Some(&bottom)){camera.viewport=Some(bottom);}
+        if !camera.is_active{camera.is_active=true;}
+        if !same_clear(&camera.clear_color,&primary.clear){camera.clear_color=primary.clear;}
+    }else{return Err("local partner Camera component missing".into());}
+    if primary.hdr&&!entity.contains::<Hdr>(){entity.insert(Hdr);}
+    else if !primary.hdr&&entity.contains::<Hdr>(){entity.remove::<Hdr>();}
+    mirror_optional(entity,primary.msaa,|a,b|a==b);
+    mirror_optional(entity,primary.tone,|a,b|a==b);
+    // Preserve the established optional Exposure/ColorGrading fallback:
+    // the owner supplies a value when present; absence did not remove P2's.
+    if let Some(value)=primary.exposure{mirror(entity,value,|a,b|same_float(a.ev100,b.ev100));}
+    if let Some(value)=primary.grading{mirror(entity,value,|a,b|a==b);}
+    mirror_optional(entity,primary.fog,same_distance_fog);
+    mirror_optional(entity,primary.bloom.filter(|_|primary.hdr&&controls_ready),same_bloom);
+    // Same actual cubemap handle; no other sky generator or lighting authority.
+    mirror_optional(entity,primary.sky.filter(|_|controls_ready),same_skybox);
+    Ok(())
 }
 pub(super) fn primary_hud_size(window:&Window,primary:&Camera)->Vec2{
     let normal=Vec2::new(window.width(),window.height());let scale=window.scale_factor();
@@ -259,7 +351,14 @@ fn ignore_avatar_contacts(world:&mut World,root:Entity){
         if world.get::<Mesh3d>(entity).is_some(){nodes.push(entity);}
         if let Some(children)=world.get::<Children>(entity){pending.extend(children.iter());}
     }
-    for entity in nodes{if world.get_entity(entity).is_ok(){world.entity_mut(entity).insert(SceneContactTag::Ignore);}}
+    // A real GLB can publish late descendants or another owner can change a
+    // mesh tag. Keep the bounded live traversal but never reinsert Ignore
+    // on an unchanged mesh (avoids Changed<ContactTag> in contact readers).
+    for entity in nodes{
+        if world.get_entity(entity).is_ok()&&world.get::<SceneContactTag>(entity)!=Some(&SceneContactTag::Ignore){
+            world.entity_mut(entity).insert(SceneContactTag::Ignore);
+        }
+    }
 }
 #[derive(Clone,Copy)]
 struct PresentedPair{
@@ -448,7 +547,11 @@ impl SplitState{
             self.primary=Some(PrimarySnapshot{entity:primary.entity,original_viewport:primary.viewport.clone(),
                 applied_viewport:top.clone(),original_layers:primary.layers.clone()});
         }
-        world.get_mut::<Camera>(primary.entity).ok_or("actual primary camera vanished")?.viewport=Some(top);
+        let primary_entity=primary.entity;
+        {
+            let mut camera=world.get_mut::<Camera>(primary_entity).ok_or("actual primary camera vanished")?;
+            if !same_viewport(camera.viewport.as_ref(),Some(&top)){camera.viewport=Some(top);}
+        }
         let partner=if let Some(entity)=self.partner{
             if world.get::<SplitPartnerCamera>(entity).is_none()||world.get::<GlobalCamera>(entity).is_some(){
                 return Err("split partner camera no longer uniquely owned".into());
@@ -466,25 +569,10 @@ impl SplitState{
         };
         {
             let mut entity=world.entity_mut(partner);
-            entity.insert((transform,GlobalTransform::from(transform),Projection::Perspective(primary.perspective),partner_layers));
-            if let Some(mut camera)=entity.get_mut::<Camera>(){
-                camera.order=partner_order;camera.viewport=Some(bottom);camera.is_active=true;
-                camera.clear_color=primary.clear;
-            }else{return Err("local partner Camera component missing".into());}
-            if primary.hdr{entity.insert(Hdr);}else{entity.remove::<Hdr>();}
-            if let Some(value)=primary.msaa{entity.insert(value);}else{entity.remove::<Msaa>();}
-            if let Some(value)=primary.tone{entity.insert(value);}else{entity.remove::<Tonemapping>();}
-            if let Some(value)=primary.exposure{entity.insert(value);}
-            if let Some(value)=primary.grading{entity.insert(value);}
-            if let Some(value)=primary.fog{entity.insert(value);}else{entity.remove::<DistanceFog>();}
-            if let Some(value)=primary.bloom.filter(|_|primary.hdr&&view.controls_ready){
-                entity.insert(value);
-            }else{entity.remove::<Bloom>();}
-            // Same actual cubemap handle; no other sky generator or lighting authority.
-            if let Some(value)=primary.sky.filter(|_|view.controls_ready){entity.insert(value);}else{entity.remove::<Skybox>();}
+            sync_partner_camera(&mut entity,primary,partner_order,bottom,transform,partner_layers,view.controls_ready)?;
         }
         if view.controls_ready{self.sync_avatars(world,frame,&view)?;}else{self.hide_avatars(world);}
-        self.sync_layers(world,primary.entity)?;
+        self.sync_layers(world,primary_entity)?;
         self.hud.as_ref().ok_or("local split HUD missing")?.update(world,&view)?;
         if view.controls_ready{
             self.presented=Some(PresentedPair{identity:view.identity,binding:view.binding,source:view.source,frame,body:view.pose});
@@ -561,6 +649,196 @@ mod tests{
         let mut malformed=body;malformed.camera_origin=[f64::NAN;3];
         assert!(camera_transform(LocalFrame::from_radial(foot,DVec3::Y).unwrap(),malformed).is_err());
     }
+    fn changed<T:Component>(world:&World,entity:Entity)->bool{
+        world.entity(entity).get_ref::<T>().unwrap().is_changed()
+    }
+    fn camera_pair(world:&mut World)->(Entity,Entity,Entity){
+        let size=UVec2::new(1921,1081);
+        // Odd lower height and a non-integer scale exercise Bevy's actual
+        // per-view aspect calculation independently of the upper lens.
+        let window=world.spawn((PrimaryWindow,Window{
+            resolution:bevy::window::WindowResolution::new(size.x,size.y).with_scale_factor_override(1.25),..default()
+        })).id();
+        let (top,_)=split_viewports(size).unwrap();
+        let primary=world.spawn((GlobalCamera,Camera3d::default(),Camera{
+            viewport:Some(top),..default()
+        },RenderTarget::Window(WindowRef::Entity(window)),Projection::Perspective(PerspectiveProjection::default()),
+            Msaa::Sample4,Tonemapping::TonyMcMapface,Hdr,Exposure::SUNLIGHT,ColorGrading::default(),
+            DistanceFog::default(),Bloom::NATURAL,Skybox::default())).id();
+        let partner=world.spawn((SplitPartnerCamera,Camera3d::default(),
+            RenderTarget::Window(WindowRef::Entity(window)))).id();
+        (window,primary,partner)
+    }
+    fn mirror_fixture(world:&mut World,partner:Entity,ready:bool,tr:Transform){
+        let primary=PrimaryRead::actual(world).unwrap();
+        let (_,bottom)=split_viewports(primary.size).unwrap();
+        let layers=if ready{RenderLayers::from_layers(&[0,HOST_BODY_LAYER])}else{RenderLayers::none()};
+        let order=primary.order+1;
+        sync_partner_camera(&mut world.entity_mut(partner),primary,order,bottom,tr,layers,ready).unwrap();
+    }
+    #[test]
+    fn unchanged_partner_components_are_not_dirty_and_real_changes_are_mirrored(){
+        let mut world=World::new();
+        let (_,primary,partner)=camera_pair(&mut world);
+        let tr=Transform::from_xyz(3.,4.,5.);
+        mirror_fixture(&mut world,partner,true,tr);
+        let (_,bottom)=split_viewports(UVec2::new(1921,1081)).unwrap();
+        let logical=bottom.physical_size.as_vec2()/1.25;
+        assert!(matches!(world.get::<Projection>(partner),Some(Projection::Perspective(p)) if same_float(p.aspect_ratio,logical.x/logical.y)));
+        world.clear_trackers();
+        mirror_fixture(&mut world,partner,true,tr);
+        assert!(!changed::<Camera>(&world,partner));
+        assert!(!changed::<Projection>(&world,partner));
+        assert!(!changed::<Transform>(&world,partner));
+        assert!(!changed::<GlobalTransform>(&world,partner));
+        assert!(!changed::<RenderLayers>(&world,partner));
+        assert!(!changed::<Hdr>(&world,partner));
+        assert!(!changed::<Msaa>(&world,partner));
+        assert!(!changed::<Tonemapping>(&world,partner));
+        assert!(!changed::<Exposure>(&world,partner));
+        assert!(!changed::<ColorGrading>(&world,partner));
+        assert!(!changed::<DistanceFog>(&world,partner));
+        assert!(!changed::<Bloom>(&world,partner));
+        assert!(!changed::<Skybox>(&world,partner));
+
+        world.entity_mut(primary).insert((Msaa::Sample2,Exposure::OVERCAST,
+            DistanceFog{falloff:FogFalloff::ExponentialSquared{density:0.02},..Default::default()},
+            Skybox{brightness:2.,rotation:Quat::from_rotation_y(0.5),..Default::default()},
+            Bloom{prefilter:bevy::post_process::bloom::BloomPrefilter{threshold:1.,threshold_softness:0.5},..Bloom::NATURAL}));
+        world.get_mut::<ColorGrading>(primary).unwrap().global.post_saturation=0.8;
+        if let Projection::Perspective(lens)=&mut *world.get_mut::<Projection>(primary).unwrap(){
+            lens.fov=1.1; lens.near_clip_plane=Vec4::new(0.,0.,-1.,-0.2);
+        }else{panic!("actual primary perspective missing");}
+        world.get_mut::<Camera>(primary).unwrap().clear_color=ClearColorConfig::Custom(Color::WHITE);
+        world.clear_trackers();
+        let moved=Transform::from_xyz(6.,4.,5.);
+        mirror_fixture(&mut world,partner,true,moved);
+        assert!(changed::<Camera>(&world,partner));
+        assert!(changed::<Projection>(&world,partner));
+        assert!(changed::<Transform>(&world,partner));
+        assert!(changed::<GlobalTransform>(&world,partner));
+        assert!(changed::<Msaa>(&world,partner));
+        assert!(changed::<Exposure>(&world,partner));
+        assert!(changed::<ColorGrading>(&world,partner));
+        assert!(changed::<DistanceFog>(&world,partner));
+        assert!(changed::<Bloom>(&world,partner));
+        assert!(changed::<Skybox>(&world,partner));
+        assert_eq!(world.get::<Transform>(partner),Some(&moved));
+        assert_eq!(world.get::<Msaa>(partner),Some(&Msaa::Sample2));
+        assert!(same_bloom(world.get::<Bloom>(primary).unwrap(),world.get::<Bloom>(partner).unwrap()));
+        assert!(same_distance_fog(world.get::<DistanceFog>(primary).unwrap(),world.get::<DistanceFog>(partner).unwrap()));
+        assert!(same_skybox(world.get::<Skybox>(primary).unwrap(),world.get::<Skybox>(partner).unwrap()));
+
+        // Changes to type or presence on the owned P2 camera are repaired.
+        world.entity_mut(partner).insert(Projection::Orthographic(OrthographicProjection::default_3d()));
+        world.entity_mut(partner).remove::<DistanceFog>();
+        mirror_fixture(&mut world,partner,true,moved);
+        assert!(matches!(world.get::<Projection>(partner),Some(Projection::Perspective(_))));
+        assert!(world.get::<DistanceFog>(partner).is_some());
+        // Waiting mode hides the actual world and its effects. Resuming
+        // restores actual current values, including the latest cubemap.
+        mirror_fixture(&mut world,partner,false,moved);
+        assert_eq!(world.get::<RenderLayers>(partner),Some(&RenderLayers::none()));
+        assert!(!world.entity(partner).contains::<Bloom>());
+        assert!(!world.entity(partner).contains::<Skybox>());
+        mirror_fixture(&mut world,partner,true,moved);
+        assert!(world.entity(partner).contains::<Bloom>()&&world.entity(partner).contains::<Skybox>());
+        // Removing the actual primary settings mirrors absence where the
+        // pre-existing contract removes it; Exposure/Grading retain fallback.
+        world.entity_mut(primary).remove::<(Hdr,Msaa,Tonemapping,Exposure,ColorGrading,DistanceFog,Bloom,Skybox)>();
+        mirror_fixture(&mut world,partner,true,moved);
+        assert!(!world.entity(partner).contains::<Hdr>());
+        assert!(!world.entity(partner).contains::<Msaa>());
+        assert!(!world.entity(partner).contains::<Tonemapping>());
+        assert!(!world.entity(partner).contains::<DistanceFog>());
+        assert!(!world.entity(partner).contains::<Bloom>());
+        assert!(!world.entity(partner).contains::<Skybox>());
+        assert!(world.entity(partner).contains::<Exposure>()&&world.entity(partner).contains::<ColorGrading>());
+    }
+
+    #[test]
+    fn stationary_waiting_reconcile_keeps_camera_ticks_and_resize_leave_restore(){
+        let mut world=World::new();
+        let (window,primary,partner)=camera_pair(&mut world);
+        let (top,_)=split_viewports(UVec2::new(1921,1081)).unwrap();
+        let foot=DVec3::Y*2000.; let heading=-DVec3::Z;
+        let frame=LocalFrame::from_radial(foot,DVec3::Y).unwrap();
+        world.insert_resource(Pilot{dir:DVec3::Y,heading,pitch:0.,captured:false,frame,distance:0.});
+        let root=world.spawn_empty().id();
+        let label=world.spawn((ChildOf(root),Text::new(""))).id();
+        let metrics=world.spawn((ChildOf(root),Text::new(""))).id();
+        let status=world.spawn((ChildOf(root),Text::new(""))).id();
+        let reticle=world.spawn((ChildOf(root),Visibility::Hidden)).id();
+        let mut state=SplitState{
+            primary:Some(PrimarySnapshot{entity:primary,original_viewport:None,applied_viewport:top,original_layers:None}),
+            partner:Some(partner),hud:Some(SplitHud{root,label,metrics,status,reticle}),..Default::default()
+        };
+        let identity=replica::WorldIdentity{epoch:1,profile:2};
+        let binding=transport::SessionBinding::new(identity,3,4).unwrap();
+        let body=transport::BodyPose{foot_body:foot.to_array(),heading:heading.to_array(),camera_origin:(foot+DVec3::Y*1.68).to_array(),
+            camera_forward:heading.to_array(),camera_up:DVec3::Y.to_array(),camera_right:heading.cross(DVec3::Y).to_array(),grounded:true,crouched:false};
+        // Fixture uses the waiting HUD without any spawned GLB assets. It
+        // exercises the actual reconcile, not paired gameplay acceptance.
+        let view=||SplitPartnerView{identity,binding,source:1,pose:body,host_pose:None,tool_name:"Atem",
+            shared_balance:0.,shared_area_m2:0.,paused:false,controls_ready:false};
+        state.reconcile(&mut world,view()).unwrap();
+        world.clear_trackers();
+        state.reconcile(&mut world,view()).unwrap();
+        assert!(!changed::<Camera>(&world,primary));
+        assert!(!changed::<RenderLayers>(&world,primary));
+        assert!(!changed::<Camera>(&world,partner));
+        assert!(!changed::<Projection>(&world,partner));
+        assert!(!changed::<Transform>(&world,partner));
+        assert!(!changed::<GlobalTransform>(&world,partner));
+        assert!(!changed::<RenderLayers>(&world,partner));
+        assert!(state.presented.is_none());
+
+        // Window resizing must still patch both viewports immediately.
+        world.get_mut::<Window>(window).unwrap().resolution.set_physical_resolution(1600,900);
+        world.clear_trackers();
+        state.reconcile(&mut world,view()).unwrap();
+        let (top,bottom)=split_viewports(UVec2::new(1600,900)).unwrap();
+        assert!(same_viewport(world.get::<Camera>(primary).unwrap().viewport.as_ref(),Some(&top)));
+        assert!(same_viewport(world.get::<Camera>(partner).unwrap().viewport.as_ref(),Some(&bottom)));
+        assert!(changed::<Camera>(&world,primary)&&changed::<Camera>(&world,partner));
+        world.clear_trackers();
+        state.reconcile(&mut world,view()).unwrap();
+        assert!(!changed::<Camera>(&world,primary)&&!changed::<Camera>(&world,partner));
+
+        // Another owner changing current layers must not be overwritten on
+        // leave; its unrelated layer remains, and the original P1 viewport returns.
+        let foreign=RenderLayers::from_layers(&[0,29]);
+        world.entity_mut(primary).insert(foreign.clone());
+        state.clear(&mut world);
+        assert!(world.get::<Camera>(primary).unwrap().viewport.is_none());
+        assert_eq!(world.get::<RenderLayers>(primary),Some(&foreign));
+        assert!(world.get_entity(partner).is_err());
+    }
+
+    #[test]
+    fn avatar_contact_tags_stay_clean_but_late_or_reclassified_meshes_are_updated(){
+        let mut world=World::new();
+        let root=world.spawn_empty().id();
+        let mesh=world.spawn((ChildOf(root),Mesh3d(Handle::default()),SceneContactTag::SolidBlocker)).id();
+        ignore_avatar_contacts(&mut world,root);
+        assert_eq!(world.get::<SceneContactTag>(mesh),Some(&SceneContactTag::Ignore));
+        world.clear_trackers();
+        ignore_avatar_contacts(&mut world,root);
+        assert!(!changed::<SceneContactTag>(&world,mesh));
+        let late=world.spawn((ChildOf(mesh),Mesh3d(Handle::default()))).id();
+        world.clear_trackers();
+        ignore_avatar_contacts(&mut world,root);
+        assert!(!changed::<SceneContactTag>(&world,mesh));
+        assert_eq!(world.get::<SceneContactTag>(late),Some(&SceneContactTag::Ignore));
+        assert!(changed::<SceneContactTag>(&world,late));
+        world.entity_mut(mesh).insert(SceneContactTag::SolidBlocker);
+        world.clear_trackers();
+        ignore_avatar_contacts(&mut world,root);
+        assert!(changed::<SceneContactTag>(&world,mesh));
+        assert_eq!(world.get::<SceneContactTag>(mesh),Some(&SceneContactTag::Ignore));
+        assert!(!changed::<SceneContactTag>(&world,late));
+    }
+
     #[test]
     fn removing_owned_view_bits_preserves_menu_and_unrelated_layer(){
         assert_eq!(strip_split(RenderLayers::none()),RenderLayers::none());
