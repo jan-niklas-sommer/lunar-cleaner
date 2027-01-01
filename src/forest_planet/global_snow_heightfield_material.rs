@@ -214,9 +214,18 @@ pub fn snow_contour_wall_capacity(active: usize) -> Option<usize> {
     if active == 0 {
         return Some(0);
     }
-    [256, 1024, 4096, 16384, MAX_SNOW_CONTOUR_WALL_SEGMENTS]
-        .into_iter()
-        .find(|&n| n >= active)
+    [
+        256,
+        1024,
+        4096,
+        8192,
+        10240,
+        12288,
+        16384,
+        MAX_SNOW_CONTOUR_WALL_SEGMENTS,
+    ]
+    .into_iter()
+    .find(|&n| n >= active)
 }
 pub fn snow_contour_wall_mesh(capacity: usize) -> Option<Mesh> {
     if capacity == 0 || capacity > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
@@ -557,6 +566,15 @@ mod tests {
         assert_eq!(snow_contour_wall_capacity(0), Some(0));
         assert_eq!(snow_contour_wall_capacity(1), Some(256));
         assert_eq!(snow_contour_wall_capacity(257), Some(1024));
+        assert_eq!(snow_contour_wall_capacity(4097), Some(8192));
+        assert_eq!(snow_contour_wall_capacity(8192), Some(8192));
+        assert_eq!(snow_contour_wall_capacity(8193), Some(10240));
+        // Actual native 800m² paired contour (8306 / 8299 active records).
+        assert_eq!(snow_contour_wall_capacity(8306), Some(10240));
+        assert_eq!(snow_contour_wall_capacity(8299), Some(10240));
+        assert_eq!(snow_contour_wall_capacity(10240), Some(10240));
+        assert_eq!(snow_contour_wall_capacity(10241), Some(12288));
+        assert_eq!(snow_contour_wall_capacity(12289), Some(16384));
         assert_eq!(
             snow_contour_wall_capacity(16385),
             Some(MAX_SNOW_CONTOUR_WALL_SEGMENTS)
