@@ -260,3 +260,86 @@ assertion at 90 passes). Local proof hashes:
 `shared-version.txt` SHA256 `163ecb9ed37183b2e1f0054db32f644d13de5c5fccd132c3260388f291a18cbc`.
 Rustfmt/Git-diff PASS. Actual native dynamic Plasma user-location proof
 remains the required gate; no shipping/default change.
+
+### Actual cross-chunk Plasma seam – source-grade paired proof (d7fe5be8)
+
+Actual native 01.01.2027 dynamic Plasma test was already significantly
+improved visually (0 blank frames / 2,686 gameplay frames) but Recover
+remained blocked after the real 49.99824704379479 m² receipt: Neighbor only
+on 18186 original triangles 1811/1819 (60/62) and 18185 1903/1911 (18/20),
+no Mesh or Work deferrals. The actual compact Medium V2 seed42 CPU replay
+uses the exact recorded body contact `(794.2440541120263,
+946.5815486458703,-1583.691313709274)`, actual configured Plasma radius
+3.9894228 f32, budget50, exact actual `FrostSurface` receipt
+49.998247043794791 m² (matching native). Actual origin IDs and outer source
+mask `[false,false,true]` reproduced all four Neighbor deferrals. Their
+actual source-corner bytes: 18186/1811 `[255,0,0]`, 18186/1819 `[0,0,255]`,
+18185/1903 `[255,255,0]`, 18185/1911 `[0,255,255]`. **All four actual
+preserved CA edge endpoints are genuinely 255↔0.** There is no safe
+source-only taper onto the current corner chord while the opposite old
+full resident still exists. Do not waive the preserved-edge guard or claim
+an incomplete mixed contour current; an atomic two-sided native publication
+of current exact candidates is necessary here.
+
+New owned `GlobalFrostOuterSeam` witness from a complete
+`GlobalFrostShell::outer_seam_witness(&geometry, edge)` is pure proof,
+not publication authority. It uses actual original Earth edge vertices,
+actual indexed snow boundary segments only (not unindexed unused vertices),
+parameterized by the actual straight source support chord of each original
+segment. `matches_neighbor(&other)` verifies reciprocal actual chunk/edge,
+profile terms, actual shared source geometry/orientation and union of all
+actual indexed snow/clear intervals. The physical piecewise polyline must
+agree at both ends of each common interval within existing 1e-7 m tolerance;
+different subdivisions are permitted **only if they represent the same
+physical chord**, not as a tolerance relaxation. Unknown, incomplete,
+foreign, folded/overlapping or mismatched coverage is rejected. Native
+caller computes witness from the actual shell after real selected water
+lift/filter, before Bevy mesh conversion, and must bind both to the same
+current frozen frontier, asset/geometry/profile request and existing atomic
+publication gate. Neither this source nor a CPU pair can release the
+native gate by itself.
+
+The first actual paired replay opened the reciprocal UMin/UMax edge on both
+sides, completed local candidates but correctly failed physical seam match:
+untouched full segments used a true displaced interpolated-normal refined
+vertex against the adjacent original straight coarse chord. Correct only
+an actual fully frozen source-edge sample with actual raw byte255,
+actual displayed height1 **and both current real endpoint bytes255** onto
+the exact existing full coarse chord, even when a different interval on the
+common edge was opened for the paired transaction. This preserves only
+provably already-full samples (monotonic unchanged full endpoints); never
+turn any actual partial/clear byte or shoulder into full snow. Actual mixed
+edges and ordinary preserved coarse guard unchanged. No added artificial
+seam collar or changed canonical frost/progress/collision.
+
+**Actual direct CPU paired proof PASS** on original same local native
+receipt, full real monolithic cached `GlobalFrostShell` candidates,
+`adaptive-grid-8` process mode: open only the reciprocal shared UMin/UMax
+side in both actual chunks, all other outer edge guards unchanged; actual
+ResidentFrostLookup selection same 62 and 20 as native.
+
+- 18186: 62/62 exact, pass16, 9,637 actual vertices / 41,889 indices.
+- 18185: 20/20 exact, pass5, 5,214 actual vertices / 23,763 indices.
+- Real shared indexed outer seam **81 vs 63 differently subdivided segments**,
+  both reciprocal `matches_neighbor` PASS. Intentionally stale prior full
+  neighbor rejected; deliberately moved +1 cm actual candidate edge point
+  rejected. Same actual compact canonical snapshot unchanged. Actual local
+  pair CPU proof ~1.91 s; no native FPS/atomic publication claim.
+
+The already-existing adaptive-grid regressions were rerun against exactly
+this source: **3/3 PASS**, genuine small/large A/B counts unchanged
+633/2,766 and 899/4,038, max observed contour distance 8.15 mm, cube seam
+17 matching actual points/6 tapered, 0 hang/crack/mismatch, Dense 1,010
+selected 114,537 V/413,670 I unchanged, all 1,220 actual shared source
+page seams pass. The original strict replay still detects genuine mixed
+external edge failure until paired current source is authorized.
+
+Local direct cached Rust actual module proof (no Cargo/GPU):
+`plasma-neighbor-baseline.txt` SHA256 `01a6094b336d68c1ed33e7a35f9b16fd7233c340cf1b9ad1f6edfcc4e97f82fe`;
+`plasma-neighbor-pair.txt` SHA256 `07d28b66b89f57c5e626ef6f7db103f5d5503c835fceB1fd36b8ab06d63b2657`;
+`plasma-neighbor-regression.txt` SHA256 `ed5c344fcb2d388a15c4961e072232a2b41a649839481cf37f080dfa143b8eec`.
+Rustfmt/Git-diff PASS. **Remaining native gate:** central active dirty
+neighbor group (same current request/frontier, all reciprocal witnesses,
+fully ready actual assets, atomic paired install/old resident retirement),
+then real repeated Plasma Recover/movement/visual proof. No source-only
+waiver, no shipping/default change.

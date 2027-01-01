@@ -2303,18 +2303,37 @@ fn visual_vertex(
     // The existing preserved coarse chord still validates actual canonical
     // bytes, including completely removed boundary samples; never fake a
     // full byte merely because this is a coarser visual lattice.
-    let depth = if preserve.iter().any(|x| *x) && visual_source_edge(t, p) {
-        frost
-            .frost_at(
-                t.support_at(p)
-                    .ok_or(RefinementError::InvalidInput)?
-                    .direction,
-            )
-            .ok_or(RefinementError::InvalidInput)?
-    } else {
-        FULL_FROST
-    };
-    fine_surface_vertex(t, DepthRect { depth, ..rect }, p, h, slope, preserve)
+    let mut chord = preserve;
+    let mut depth = FULL_FROST;
+    if visual_source_edge(t, p) {
+        let base = t.support_at(p).ok_or(RefinementError::InvalidInput)?;
+        let actual = frost
+            .frost_at(base.direction)
+            .ok_or(RefinementError::InvalidInput)?;
+        depth = actual;
+        // A genuinely fully frozen sample on a source edge with both actual
+        // current endpoints full must lie on the exact original *full* coarse
+        // snow chord, even if the native caller opened that common edge for
+        // another interval. Otherwise a selected but untouched triangle uses
+        // interpolated-normal curvature while its opposite pristine triangle
+        // remains a straight coarse chord. The selected/pristine seam then
+        // cannot match despite no heat there. Do not retain any non-full byte
+        // or actual non-full shoulder as full, and never override a genuine
+        // external preserved mixed edge. Monotonic full current endpoints
+        // also prove the retained prior full chord was unchanged.
+        if actual == FULL_FROST && h == 1. {
+            let bary = t.barycentric(p).ok_or(RefinementError::InvalidInput)?;
+            for (edge, (a, b, opp)) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)].into_iter().enumerate() {
+                if bary[opp].abs() <= 1e-8
+                    && t.canonical_depth[a] == FULL_FROST
+                    && t.canonical_depth[b] == FULL_FROST
+                {
+                    chord[edge] = true;
+                }
+            }
+        }
+    }
+    fine_surface_vertex(t, DepthRect { depth, ..rect }, p, h, slope, chord)
 }
 fn visual_emit_fan_triangle(
     t: &RefinementTriangle,
@@ -3043,6 +3062,169 @@ pub struct GlobalFrostShell {
     terrain_settings: crate::terrain::ForestTerrainSettings,
     nominal: f64,
 }
+/// Owned actual outer-edge proof for a complete monolithic candidate. It
+/// contains only indexed snow boundary segments and their immutable source
+/// edge support. The native transaction must separately bind both candidates
+/// to the same current authority/frontier and publish both atomically.
+#[derive(Clone, Debug)]
+pub struct GlobalFrostOuterSeam {
+    spec: ChunkMeshSpec,
+    edge: ChunkEdge,
+    source: Vec<DVec3>,
+    segments: Vec<ExactFrostPageEdge>,
+    radius_m: f64,
+    terrain_seed: u64,
+    terrain_settings: crate::terrain::ForestTerrainSettings,
+    nominal: f64,
+}
+
+// Parameterize each physical source Earth segment by its *actual straight
+// rendered support chord*, not an angular interpolation of snow vertices.
+// This also verifies split vs unsplit identical coarse chords correctly.
+fn outer_source_coordinate(source: &[DVec3], direction: DVec3) -> Option<f64> {
+    if !direction.is_finite() || (direction.length_squared() - 1.).abs() > 1e-7 {
+        return None;
+    }
+    for (i, pair) in source.windows(2).enumerate() {
+        let a = pair[0];
+        let b = pair[1];
+        let d = (b - a).cross(direction);
+        let aa = a.cross(direction);
+        let denom = d.length_squared();
+        if !denom.is_finite() || denom <= 1e-16 {
+            continue;
+        }
+        let t = -aa.dot(d) / denom;
+        if !(-PAGE_SEAM_T_EPS..=1. + PAGE_SEAM_T_EPS).contains(&t) {
+            continue;
+        }
+        let point = a + (b - a) * t.clamp(0., 1.);
+        if point
+            .try_normalize()
+            .is_some_and(|q| q.distance(direction) <= 1e-10)
+        {
+            return Some(i as f64 + t.clamp(0., 1.));
+        }
+    }
+    None
+}
+fn outer_position_at(s: &ExactFrostPageEdge, t: f64) -> DVec3 {
+    s.body0
+        .lerp(s.body1, ((t - s.t0) / (s.t1 - s.t0)).clamp(0., 1.))
+}
+fn outer_same_polyline(a: &[ExactFrostPageEdge], b: &[ExactFrostPageEdge]) -> Result<(), String> {
+    // Compare the union partition. A physically identical subdivided chord
+    // is acceptable, but no actual snow/clear interval may disappear and
+    // no actual physical boundary position may move outside old tolerance.
+    let mut breaks = a
+        .iter()
+        .chain(b)
+        .flat_map(|s| [s.t0, s.t1])
+        .collect::<Vec<_>>();
+    breaks.sort_by(f64::total_cmp);
+    breaks.dedup_by(|a, b| (*a - *b).abs() <= PAGE_SEAM_T_EPS);
+    let (mut ai, mut bi) = (0, 0);
+    for q in breaks.windows(2) {
+        if q[1] - q[0] <= PAGE_SEAM_T_EPS {
+            continue;
+        }
+        let m = (q[0] + q[1]) * 0.5;
+        while a.get(ai).is_some_and(|s| s.t1 < m) {
+            ai += 1;
+        }
+        while b.get(bi).is_some_and(|s| s.t1 < m) {
+            bi += 1;
+        }
+        let av = a.get(ai).filter(|s| s.t0 <= m && s.t1 >= m);
+        let bv = b.get(bi).filter(|s| s.t0 <= m && s.t1 >= m);
+        match (av, bv) {
+            (None, None) => {}
+            (Some(a), Some(b))
+                if q.iter().all(|&t| {
+                    outer_position_at(a, t).distance(outer_position_at(b, t)) <= PAGE_SEAM_M_EPS
+                }) => {}
+            (Some(a), Some(b)) => {
+                return Err(format!(
+                    "actual outer snow physical chord differs interval [{:.9},{:.9}], endpoint gaps {:.12}/{:.12}m",
+                    q[0],
+                    q[1],
+                    outer_position_at(a, q[0]).distance(outer_position_at(b, q[0])),
+                    outer_position_at(a, q[1]).distance(outer_position_at(b, q[1]))
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "actual outer snow coverage differs interval [{:.9},{:.9}], sides {}/{}",
+                    q[0],
+                    q[1],
+                    av.is_some(),
+                    bv.is_some()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+impl GlobalFrostOuterSeam {
+    pub fn chunk(&self) -> ChunkId {
+        self.spec.id
+    }
+    pub fn edge(&self) -> ChunkEdge {
+        self.edge
+    }
+    pub fn matches_neighbor(&self, other: &Self) -> Result<(), String> {
+        if self.spec.grid_side != other.spec.grid_side
+            || self.radius_m.to_bits() != other.radius_m.to_bits()
+            || self.terrain_seed != other.terrain_seed
+            || self.terrain_settings != other.terrain_settings
+            || self.nominal.to_bits() != other.nominal.to_bits()
+        {
+            return Err("foreign outer snow seam profile".into());
+        }
+        let grid = ChunkGrid::new(self.spec.grid_side).map_err(str::to_owned)?;
+        if grid.neighbor(self.spec.id, self.edge) != Some(other.spec.id)
+            || grid.reciprocal_edge(self.spec.id, other.spec.id) != Some(other.edge)
+        {
+            return Err("not reciprocal outer snow edges".into());
+        }
+        if self.source.len() != other.source.len() || self.source.len() < 2 {
+            return Err("incompatible actual Earth seam subdivisions".into());
+        }
+        let same = self
+            .source
+            .iter()
+            .zip(&other.source)
+            .all(|(a, b)| a.distance(*b) <= PAGE_SEAM_M_EPS);
+        let reverse = self
+            .source
+            .iter()
+            .zip(other.source.iter().rev())
+            .all(|(a, b)| a.distance(*b) <= PAGE_SEAM_M_EPS);
+        if !same && !reverse {
+            return Err("foreign actual Earth seam support".into());
+        }
+        let mut reversed = Vec::new();
+        let segments = if same {
+            &other.segments
+        } else {
+            let end = (self.source.len() - 1) as f64;
+            reversed = other
+                .segments
+                .iter()
+                .rev()
+                .map(|s| ExactFrostPageEdge {
+                    t0: end - s.t1,
+                    t1: end - s.t0,
+                    body0: s.body1,
+                    body1: s.body0,
+                })
+                .collect();
+            &reversed
+        };
+        outer_same_polyline(&self.segments, segments)
+    }
+}
+
 type Refiner<'a> = dyn FnMut(
         &RefinementTriangle,
         &FrostSurface,
@@ -4228,6 +4410,122 @@ impl GlobalFrostShell {
             || (self.stats.requested_exact_refinements == self.stats.refined_triangles
                 && self.deferred_exact_triangles.is_empty())
     }
+    /// Compute from the actual current indexed shell (after any real native
+    /// water support lift, before Bevy conversion). Pure proof, never grants
+    /// permission to change another chunk or release a publication gate.
+    pub fn outer_seam_witness(
+        &self,
+        geometry: &ChunkGeometry,
+        edge: ChunkEdge,
+    ) -> Result<GlobalFrostOuterSeam, String> {
+        if !self.exact_candidate_complete()
+            || self.spec != geometry.spec
+            || self.chunk_origin_body != geometry.chunk_origin_body
+            || self.stats.earth_vertices != geometry.earth.vertices.len()
+            || self.stats.earth_triangles != geometry.earth.triangle_count()
+        {
+            return Err("incomplete/foreign outer snow candidate".into());
+        }
+        let source = geometry
+            .edge(edge)
+            .iter()
+            .map(|&i| {
+                geometry
+                    .earth
+                    .vertices
+                    .get(i as usize)
+                    .map(|v| v.body_position)
+                    .ok_or("invalid actual outer Earth index".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if source.len() < 2
+            || source.iter().any(|p| !p.is_finite())
+            || source.windows(2).any(|p| p[0].distance(p[1]) <= 1e-7)
+        {
+            return Err("invalid actual outer Earth support".into());
+        }
+        let a = source[0]
+            .try_normalize()
+            .ok_or("invalid Earth seam direction")?;
+        let b = source[source.len() - 1]
+            .try_normalize()
+            .ok_or("invalid Earth seam direction")?;
+        let plane = a
+            .cross(b)
+            .try_normalize()
+            .ok_or("invalid Earth seam plane")?;
+        let coords: Vec<_> = self
+            .shell
+            .vertices
+            .iter()
+            .map(|v| {
+                if v.direction.dot(plane).abs() <= 1e-10 {
+                    outer_source_coordinate(&source, v.direction)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if self.shell.indices.len() % 3 != 0 {
+            return Err("invalid indexed outer snow topology".into());
+        }
+        let mut segments = Vec::new();
+        for tri in self.shell.indices.chunks_exact(3) {
+            if tri.iter().any(|&i| i as usize >= coords.len()) {
+                return Err("invalid outer snow index".into());
+            }
+            for i in 0..3 {
+                let (mut a, mut b) = (tri[i] as usize, tri[(i + 1) % 3] as usize);
+                let (Some(mut t0), Some(mut t1)) = (coords[a], coords[b]) else {
+                    continue;
+                };
+                if t0 > t1 {
+                    std::mem::swap(&mut a, &mut b);
+                    std::mem::swap(&mut t0, &mut t1);
+                }
+                let (body0, body1) = (
+                    self.shell.vertices[a].body_position,
+                    self.shell.vertices[b].body_position,
+                );
+                if !body0.is_finite() || !body1.is_finite() {
+                    return Err("invalid actual outer snow position".into());
+                }
+                if t1 - t0 <= PAGE_SEAM_T_EPS {
+                    if body0.distance(body1) > PAGE_SEAM_M_EPS {
+                        return Err("folded actual outer snow edge".into());
+                    }
+                    continue;
+                }
+                if segments.len() >= MAX_REFINED_INDICES {
+                    return Err("outer seam witness bound".into());
+                }
+                segments.push(ExactFrostPageEdge {
+                    t0,
+                    t1,
+                    body0,
+                    body1,
+                });
+            }
+        }
+        segments.sort_by(|a, b| a.t0.total_cmp(&b.t0).then_with(|| a.t1.total_cmp(&b.t1)));
+        if segments
+            .windows(2)
+            .any(|q| q[0].t1 - q[1].t0 > PAGE_SEAM_T_EPS)
+        {
+            return Err("overlapping actual outer snow edge intervals".into());
+        }
+        Ok(GlobalFrostOuterSeam {
+            spec: self.spec,
+            edge,
+            source,
+            segments,
+            radius_m: self.radius_m,
+            terrain_seed: self.terrain_seed,
+            terrain_settings: self.terrain_settings,
+            nominal: self.nominal,
+        })
+    }
+
     pub fn to_bevy_mesh(&self, frame: LocalFrame) -> Result<Option<Mesh>, String> {
         if !self.exact_candidate_complete() {
             return Err("incomplete exact frost candidate: retain actual previous resident".into());
@@ -5978,6 +6276,212 @@ mod tests {
             delta.newly_thawed_m2, exact.clear_projected_cells2, exact.scanned_cells
         );
     }
+    #[test]
+    fn actual_native_plasma_cross_chunk_preserved_edge_diagnostic() {
+        let recipe = crate::terrain::SelectedPlanetRecipe {
+            size_id: 1,
+            version: 2,
+            face_resolution: FINE_FACE_RESOLUTION,
+            graph_face_side: 56,
+            village_count: 24,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+            biome_version: crate::terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let t = ForestTerrain::with_selected_recipe(
+            42,
+            RADIUS,
+            crate::terrain::ForestTerrainSettings::default(),
+            recipe,
+        )
+        .unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let center = DVec3::new(794.2440541120263, 946.5815486458703, -1583.691313709274);
+        assert_eq!(grid.cell_for(center), Some(ChunkId(18186)));
+        let mut frost = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let r = (50. / std::f64::consts::PI).sqrt() as f32;
+        let d = frost
+            .apply_budgeted_disc(center.normalize(), f64::from(r), 50.)
+            .unwrap();
+        println!(
+            "NATIVE_PLASMA_REPLAY actual_radius={r} paid={:.15}",
+            d.newly_thawed_m2
+        );
+        let mut known = 0;
+        for (id, originals) in [
+            (ChunkId(18186), [1811usize, 1819]),
+            (ChunkId(18185), [1903usize, 1911]),
+        ] {
+            let g = geometry(&t, grid, id, 32);
+            let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+            let mut edges = BTreeSet::new();
+            for edge in &g.earth_edges {
+                for p in edge.windows(2) {
+                    edges.insert((p[0].min(p[1]), p[0].max(p[1])));
+                }
+            }
+            for i in originals {
+                let ids = &g.earth.indices[i * 3..i * 3 + 3];
+                let preserve = std::array::from_fn(|j| {
+                    let a = ids[j];
+                    let b = ids[(j + 1) % 3];
+                    edges.contains(&(a.min(b), a.max(b)))
+                });
+                let tri =
+                    RefinementTriangle::new(id, i, face, triangle_source(&g, i), &frost, NOMINAL)
+                        .unwrap();
+                let result = refine_exact_with_tolerance(
+                    &tri,
+                    &frost,
+                    MAX_REFINEMENT_CELLS,
+                    preserve,
+                    COARSE_VISUAL_TOLERANCE,
+                );
+                println!(
+                    "NATIVE_PLASMA_REPLAY chunk={id:?} tri={i} preserve={preserve:?} corner={:?} result={:?}",
+                    tri.canonical_depth,
+                    result
+                        .as_ref()
+                        .map(|r| (r.mesh.vertices.len(), r.mesh.indices.len()))
+                        .map_err(|e| *e)
+                );
+                if matches!(result, Err(RefinementError::NeedRefinedNeighbor)) {
+                    known += 1;
+                }
+            }
+        }
+        assert_eq!(
+            known, 4,
+            "must reproduce actual deferred original triangle IDs"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires explicit adaptive-grid-8 process mode: actual paired native plasma receipt"]
+    fn actual_native_plasma_cross_chunk_atomic_candidate_witness() {
+        assert!(process_quad_tolerance().coarse_visual_blocks);
+        let recipe = crate::terrain::SelectedPlanetRecipe {
+            size_id: 1,
+            version: 2,
+            face_resolution: FINE_FACE_RESOLUTION,
+            graph_face_side: 56,
+            village_count: 24,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+            biome_version: crate::terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let t = ForestTerrain::with_selected_recipe(
+            42,
+            RADIUS,
+            crate::terrain::ForestTerrainSettings::default(),
+            recipe,
+        )
+        .unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let center = DVec3::new(794.2440541120263, 946.5815486458703, -1583.691313709274);
+        let a = ChunkId(18186);
+        let b = ChunkId(18185);
+        let ae = ChunkEdge::ALL
+            .into_iter()
+            .find(|&e| grid.neighbor(a, e) == Some(b))
+            .unwrap();
+        let be = grid.reciprocal_edge(a, b).unwrap();
+        let mut frost = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let pristine = frost.clone();
+        let r = (50. / std::f64::consts::PI).sqrt() as f32;
+        let d = frost
+            .apply_budgeted_disc(center.normalize(), f64::from(r), 50.)
+            .unwrap();
+        assert!((d.newly_thawed_m2 - 49.99824704379479).abs() < 1e-12);
+        let limits = crate::thaw::CompactFrostLimits {
+            clear_runs: 100_000,
+            mixed_tiles: 100_000,
+            mixed_bytes: 64 * 1024 * 1024,
+        };
+        let snapshot = frost.compact_snapshot(limits).unwrap();
+        let build = |id: ChunkId, open: ChunkEdge| {
+            let g = geometry(&t, grid, id, 32);
+            let order = (0..g.earth.triangle_count()).collect::<Vec<_>>();
+            let mut edges = BTreeSet::new();
+            for edge in ChunkEdge::ALL {
+                if edge == open {
+                    continue;
+                }
+                for p in g.edge(edge).windows(2) {
+                    edges.insert((p[0].min(p[1]), p[0].max(p[1])));
+                }
+            }
+            let mut cache = ExactRefinementCache::default();
+            for pass in 1..=64 {
+                let mut query = ResidentFrostLookup::new(&frost);
+                let shell = GlobalFrostShell::build_with_cached_refinement(
+                    &g,
+                    &t,
+                    &frost,
+                    NOMINAL,
+                    &mut cache,
+                    &order,
+                    |tri| {
+                        if !query.intersects_refinement(tri)? {
+                            return Ok(None);
+                        }
+                        let ids =
+                            &g.earth.indices[tri.triangle_index * 3..tri.triangle_index * 3 + 3];
+                        Ok(Some(std::array::from_fn(|i| {
+                            edges.contains(&(
+                                ids[i].min(ids[(i + 1) % 3]),
+                                ids[i].max(ids[(i + 1) % 3]),
+                            ))
+                        })))
+                    },
+                )
+                .unwrap();
+                if shell.exact_candidate_complete() {
+                    println!(
+                        "NATIVE_PLASMA_PAIR chunk={id:?} pass={pass} exact={} V={} I={}",
+                        shell.stats.refined_triangles,
+                        shell.shell.vertices.len(),
+                        shell.shell.indices.len()
+                    );
+                    return (g, shell);
+                }
+                assert_eq!(
+                    shell.stats.deferred_neighbour_refinements, 0,
+                    "non-shared source edge must stay genuinely protected"
+                );
+            }
+            panic!("actual paired candidate did not finish");
+        };
+        let (ga, sa) = build(a, ae);
+        let (gb, sb) = build(b, be);
+        assert_eq!(sa.stats.refined_triangles, 62);
+        assert_eq!(sb.stats.refined_triangles, 20);
+        let wa = sa.outer_seam_witness(&ga, ae).unwrap();
+        let wb = sb.outer_seam_witness(&gb, be).unwrap();
+        wa.matches_neighbor(&wb).unwrap();
+        wb.matches_neighbor(&wa).unwrap();
+        println!(
+            "NATIVE_PLASMA_PAIR actual_shared_segments={}/{} reciprocal_edges={ae:?}/{be:?} paid={:.15}",
+            wa.segments.len(),
+            wb.segments.len(),
+            d.newly_thawed_m2
+        );
+        let old = GlobalFrostShell::build(&gb, &t, &pristine, NOMINAL)
+            .unwrap()
+            .outer_seam_witness(&gb, be)
+            .unwrap();
+        assert!(
+            wa.matches_neighbor(&old).is_err(),
+            "must never publish against stale actually retained full chord"
+        );
+        let mut changed = wb.clone();
+        if let Some(s) = changed.segments.first_mut() {
+            s.body0 += DVec3::Y * 0.01;
+        }
+        assert!(wa.matches_neighbor(&changed).is_err());
+        assert_eq!(frost.compact_snapshot(limits).unwrap(), snapshot);
+    }
+
     #[test]
     fn coarse_visual_grid_cross_cube_seam() {
         let t = terrain();
