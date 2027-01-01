@@ -4,7 +4,7 @@ use super::*;
 use bevy::{asset::AssetId,camera::primitives::{Aabb,MeshAabb},math::Affine3A,
     mesh::{PrimitiveTopology,VertexAttributeValues}};
 use global_heat_lighting::{required_open_radius,EffectLightSource,EffectLightContact,HeatObservation,HeatOwner};
-use global_tool_presentation::{MountedToolRead,ToolSubmission};
+use global_tool_presentation::{MountedToolRead,ToolSubmission,NativeObjectStrokeRead,NativeObjectStrokePermit};
 use preview_scene_contact::TreeSurface;
 use global_object_frost::{ActiveObjectGeometry,ObjectFrostContact,ObjectSurface,VegetationFrostAttachment};
 use global_decor_render::{DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorFrostSlot,DecorIdentity};
@@ -123,6 +123,18 @@ impl EffectLightRequest{
         };
         original.then_some(VerifiedEffectLightRequest(self))
     }
+}
+/// The neutral plume uses a freshly proved receiver point, not the retained
+/// animation target. Its conservative envelope stops strictly in front of
+/// the actual receiving plane and never lengthens the previous draw.
+fn neutral_prefix_length(start:Vec3,old_end:Vec3,point:Vec3,normal:Vec3,width:f32,max_len:f32)->Option<(Vec3,f32)>{
+    let dir=(point-start).try_normalize()?;
+    if dir.dot(normal)>=0.||!width.is_finite()||width<=0.{return None;}
+    let envelope=width*3.4;
+    let length=(point.distance(start)-envelope-BOUND_MARGIN_M-0.02)
+        .min(((start-point).dot(normal)-envelope-BOUND_MARGIN_M-0.02)/-dir.dot(normal))
+        .min(start.distance(old_end)-0.001).min(max_len);
+    (length.is_finite()&&length>0.015).then_some((dir,length))
 }
 #[derive(Default,Clone,Copy)]
 pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
@@ -326,6 +338,75 @@ impl HeatVolumeProbe {
         }));
         self.prove_paint_spheres(world,scope.frame,spheres)
     }
+    /// One actual direct animated stroke, two possible optical routes. The
+    /// old complete object plane proof is unchanged. If it cannot establish
+    /// the entire effect, prove a bounded receiver-neutral prefix on the
+    /// freshly witnessed receiver ray, with no normal/hot/impact permission.
+    /// Four short covering spheres plus one small fallback per outlet share
+    /// one bounded scene scan and terrain budget; no whole-world query per segment.
+    pub(super) fn prove_local_direct_stroke_paths(&mut self,world:&mut World,generation:u64,scope:LocalDirectPaintScope,
+        strokes:[Option<NativeObjectStrokeRead>;2],receiver:ObjectPaintReceiver,allow_full:bool)->[Option<NativeObjectStrokePermit>;2]{
+        if generation==0||!receiver.current(world,scope.frame){return [None;2];}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let pending=world.get_resource::<NativeSessionPlay>().is_some_and(|p|
+            scope.role==SessionRole::Solo&&native_visuals::current_pending_direct_scene(world,p,scope.frame));
+        // Recheck identity/source/mount once in addition to the complete
+        // current pending-scene proof. Its minimum 24 m decor certificate
+        // covers all neutral spheres below (each explicitly checked).
+        let neutral_scope=pending&&local_direct_scene_current_policy(world,scope,
+            Sphere{center:receiver.point,radius:BOUND_MARGIN_M,receiver:None,object:None},true);
+        let mut spheres=[None;12];
+        let mut neutral=[[None;2];2];
+        for (i,s) in strokes.into_iter().enumerate(){
+            let Some(s)=s else{continue;};let offset=i*6;
+            if !s.start.is_finite()||!s.end.is_finite()||!s.width.is_finite()||s.width<=0.{continue;}
+            let len=s.start.distance(s.end);
+            if !len.is_finite()||len<=0.015{continue;}
+            // No relaxation of impact/light plane or whole-envelope bounds.
+            if let Some(object)=allow_full.then(||receiver.for_stroke_plane(s.end,s.normal)).flatten(){
+                let radius=len*0.5+s.width*3.4;let center=(s.start+s.end)*0.5;
+                if radius<=5.75&&(center-object.point).dot(object.normal)>RECEIVER_TOL_M{
+                    let sphere=Sphere{center,radius:radius+BOUND_MARGIN_M,receiver:None,object:Some(object)};
+                    if local_direct_scene_current(world,scope,sphere){spheres[offset]=Some(sphere);}
+                }
+            }
+            // Never retain an old animation endpoint. The actual current
+            // receiver line from this outlet ends before its current plane.
+            // Keep each candidate's radius no wider than the original stroke.
+            if !neutral_scope{continue;}
+            for (choice,(width,max_len,parts)) in [(s.width.min(0.20),4.0,4usize),(s.width.min(0.08),0.60,1usize)].into_iter().enumerate(){
+                let envelope=width*3.4;
+                let Some((dir,length))=neutral_prefix_length(s.start,s.end,receiver.point,receiver.normal,width,max_len)else{continue;};
+                let end=s.start+dir*length;
+                let base=offset+if choice==0{1}else{5};
+                let segment=length/parts as f32;
+                let mut valid=true;
+                for part in 0..parts{
+                    let sphere=Sphere{center:s.start+dir*(segment*(part as f32+0.5)),radius:segment*0.5+envelope+BOUND_MARGIN_M,receiver:None,object:None};
+                    let dry=world.get_resource::<WorldView>().zip(world.get_resource::<NativeSessionPlay>()).is_some_and(|(v,p)|
+                        scope.frame.local_to_body(sphere.center.as_dvec3()).try_normalize().is_some_and(|d|
+                            v.terrain.sample(d).is_some_and(|g|g.water==terrain::WaterKind::Dry)
+                                &&p.bridge.surface().is_some_and(|f|f.frost_at(d).is_some())));
+                    if !dry||sphere.center.length()+sphere.radius>8.{valid=false;break;}
+                    spheres[base+part]=Some(sphere);
+                }
+                if valid{neutral[i][choice]=Some(NativeObjectStrokePermit::NeutralPrefix{end,width});}
+                else{for part in 0..parts{spheres[base+part]=None;}}
+            }
+        }
+        let mut open=solid_clearance(world,spheres);
+        let mut build=MAX_TERRAIN_TRIANGLES;let mut inspect=MAX_TERRAIN_TRIANGLES;
+        for (i,s) in spheres.into_iter().enumerate(){
+            if i%6!=0&&open[i-i%6]{continue;} // complete original proved, no extra terrain walk
+            if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance_policy(world,scope.frame,s,&mut build,&mut inspect,pending&&i%6!=0));}
+        }
+        std::array::from_fn(|i|{
+            let base=i*6;
+            if open[base]{Some(NativeObjectStrokePermit::Full)}
+            else if open[base+1..base+5].iter().all(|v|*v){neutral[i][0]}
+            else if open[base+5]{neutral[i][1]}else{None}
+        })
+    }
     /// Separate exact art contact-light volume for the same actually
     /// current direct receiver already admitted to the original paint.
     /// A smaller verified stroke sphere is not evidence for the lamp.
@@ -396,7 +477,10 @@ impl HeatVolumeProbe {
         open
     }
     fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
-        let Some(parts)=terrain_parts(world,frame,s) else{return false;};
+        self.terrain_clearance_policy(world,frame,s,build,inspect,false)
+    }
+    fn terrain_clearance_policy(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize,optical_pending:bool)->bool {
+        let Some(parts)=terrain_parts_policy(world,frame,s,optical_pending) else{return false;};
         let meshes=world.resource::<Assets<Mesh>>();
         for entity in parts.into_iter().flatten(){
             let Some(handle)=world.get::<Mesh3d>(entity) else{return false;};
@@ -667,6 +751,9 @@ fn local_configured_scene_current(world:&World,scope:LocalConfiguredPaintScope,s
     reach.is_finite()&&decor.local_ready_current(world,p.dir,scope.frame,reach)
 }
 fn local_direct_scene_current(world:&World,scope:LocalDirectPaintScope,s:Sphere)->bool{
+    local_direct_scene_current_policy(world,scope,s,false)
+}
+fn local_direct_scene_current_policy(world:&World,scope:LocalDirectPaintScope,s:Sphere,optical_pending:bool)->bool{
     let Some(p)=world.get_resource::<Pilot>()else{return false;};
     let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
     let Some(view)=world.get_resource::<WorldView>()else{return false;};
@@ -695,7 +782,7 @@ fn local_direct_scene_current(world:&World,scope:LocalDirectPaintScope,s:Sphere)
         ||play.bridge.source_sequence()!=Some(scope.source)||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(scope.marks)
         ||play.object_stamp!=Some(scope.marks)||play.object_scene_frame!=Some(scope.frame)||play.bridge.guest_session()!=play.object_guest_session
         ||p.frame!=scope.frame||stream.frame()!=scope.frame||!stream.observers_ready()||view.center!=Some(p.dir)
-        ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+        ||play.shop||play.fatal_visual||!play.history_ready||(!play.snow_ready&&!optical_pending)||play.bridge.fault().is_some()
         ||world.get_resource::<cozy_menu::FieldState>().is_some_and(|v|!v.is_hidden())
         ||world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
@@ -742,7 +829,7 @@ fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:
 /// Exact radial cell half-spaces. If a lamp overlaps a chunk seam, a missing
 /// water/earth/snow neighbor could occlude it: decline this conservative first
 /// route rather than sampling a few guessed terrain rays.
-fn terrain_parts(world:&World,frame:LocalFrame,s:Sphere)->Option<[Option<Entity>;2]>{
+fn terrain_parts_policy(world:&World,frame:LocalFrame,s:Sphere,optical_pending:bool)->Option<[Option<Entity>;2]>{
     let body=frame.local_to_body(s.center.as_dvec3());let dir=body.try_normalize()?;
     let stream=world.get_resource::<GlobalStreamRender>()?;let grid=stream.state().grid();
     let id=grid.cell_for(dir)?;let bounds=grid.bounds(id)?;
@@ -754,7 +841,7 @@ fn terrain_parts(world:&World,frame:LocalFrame,s:Sphere)->Option<[Option<Entity>
     if stream.frame()!=frame||!stream.visible_earth_at(world,dir){return None;}
     let (earth,water)=stream.active_entities(id)?;if water.is_some(){return None;}
     let request=stream.active_request(id)?;
-    let play=world.get_resource::<NativeSessionPlay>()?;if play.pending.contains(&id){return None;}
+    let play=world.get_resource::<NativeSessionPlay>()?;if play.pending.contains(&id)&&!optical_pending{return None;}
     let snow=world.get_resource::<GlobeSnow>()?.resident.get(&id)?;
     if snow.request!=request||snow.parent!=earth{return None;}
     let snow_entity=if let Some((entity,handle))=&snow.part {
@@ -860,22 +947,22 @@ fn object_mesh_behind(world:&World,e:Entity,mesh:&Mesh,tree:Option<&TreeSurface>
     }
     true
 }
-fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
+fn solid_clearance<const N:usize>(world:&mut World,spheres:[Option<Sphere>;N])->[bool;N]{
     let mut result=spheres.map(|s|s.is_some());if !result.iter().any(|x|*x){return result;}
     let mut query=world.query::<(Entity,&Mesh3d,Option<&GlobalTransform>,Option<&Aabb>,Option<&SceneContactTag>,Option<&TreeSurface>,Option<&InheritedVisibility>)>();
     let meshes=world.resource::<Assets<Mesh>>();let mut seen=0usize;let mut scanned=0usize;let mut fallback=MAX_FALLBACK_VERTICES;let mut object_budget=MAX_OBJECT_TRIANGLES;
     for (e,h,global,bounds,tag,tree,visibility) in query.iter(world){
-        scanned+=1;if scanned>MAX_SCANNED_MESHES{return [false;2];}
+        scanned+=1;if scanned>MAX_SCANNED_MESHES{return [false;N];}
         if tag==Some(&SceneContactTag::Ignore){continue;}
         if tag.is_none(){
             // Actual authored solid roots must never become holes while a
             // collider/LOD tag is being published. Other ephemeral view and
             // terrain meshes are not world solid roots.
-            match solid_root(world,e){Some(false)=>continue,Some(true)=>{},None=>return [false;2]}
+            match solid_root(world,e){Some(false)=>continue,Some(true)=>{},None=>return [false;N]}
         }
-        seen+=1;if seen>MAX_TAGGED_MESHES{return [false;2];}
+        seen+=1;if seen>MAX_TAGGED_MESHES{return [false;N];}
         if visibility.is_some_and(|v|!v.get())&&actual_ancestor_visibility(world,e)==Some(false){continue;}
-        let Some(mesh)=meshes.get(&h.0)else{return [false;2];};
+        let Some(mesh)=meshes.get(&h.0)else{return [false;N];};
         let authored_bound=tag==Some(&SceneContactTag::SolidBlocker)||tag.is_none()||tree.is_some()
             ||world.get::<global_object_frost::DeformedObjectMesh>(e).is_some();
         // Static authoring bounds, cap full-extrusion bounds and the building
@@ -883,13 +970,13 @@ fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
         // Everything else must derive its actual current mesh bound within a
         // bounded work budget; a failure is never interpreted as open space.
         let aabb=if authored_bound&&bounds.is_some(){bounds.copied()}else{
-            let Some(vertices)=checked_vertex_count(mesh)else{return [false;2];};
-            if vertices>fallback{return [false;2];}fallback-=vertices;mesh.get_aabb()
+            let Some(vertices)=checked_vertex_count(mesh)else{return [false;N];};
+            if vertices>fallback{return [false;N];}fallback-=vertices;mesh.get_aabb()
         };
-        let Some(bound)=aabb.and_then(Box3::from_aabb)else{return [false;2];};
-        let Some(actual)=actual_transform(world,e)else{return [false;2];};
-        let Some(global)=global.map(|g|g.affine()).filter(|g|g.is_finite())else{return [false;2];};
-        let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{return [false;2];};
+        let Some(bound)=aabb.and_then(Box3::from_aabb)else{return [false;N];};
+        let Some(actual)=actual_transform(world,e)else{return [false;N];};
+        let Some(global)=global.map(|g|g.affine()).filter(|g|g.is_finite())else{return [false;N];};
+        let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{return [false;N];};
         // Includes both current hierarchy and actual propagated render bound
         // during post-scene changes. No trust in old world-space AABBs/cache.
         for(i,s)in spheres.into_iter().enumerate(){
@@ -904,6 +991,17 @@ fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
 #[cfg(test)]
 mod neutral_volume_source_tests {
     use super::*;
+    #[test]
+    fn neutral_prefix_is_current_and_cannot_reach_or_cross_receiver(){
+        let start=Vec3::ZERO;let old=Vec3::X*12.;let fresh=Vec3::new(8.,1.,0.);let normal=-Vec3::X;
+        let width=0.2;
+        let(dir,len)=neutral_prefix_length(start,old,fresh,normal,width,4.).unwrap();
+        let end=start+dir*len;
+        assert!(end.y>0.&&len<=4.&&len<start.distance(old));
+        assert!((end-fresh).dot(normal)>width*3.4+BOUND_MARGIN_M);
+        assert!(neutral_prefix_length(start,old,fresh,-normal,width,4.).is_none());
+        assert!(neutral_prefix_length(start,old,Vec3::X*0.05,normal,width,4.).is_none());
+    }
     #[test]
     fn neutral_never_uses_receiver_plane_exemption() {
         let center=Vec3::new(0.,0.08,0.);

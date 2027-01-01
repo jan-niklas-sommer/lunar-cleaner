@@ -457,10 +457,27 @@ struct PendingHeatMotion{
     moved_m:f64,look_rad:f64,origin:Option<DVec3>,before:Option<PendingMotionWitness>,
     checked:u32,missing_clock:u32,
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum VisualReceiver{Ground,Object,Vegetation}
+#[derive(Default)]
+struct VisualContinuity{
+    target:Option<VisualReceiver>,expected:u64,ground:u64,object:u64,blocked:u64,miss:u64,unavailable:u64,drawn:u64,
+    missing:u64,bad_endpoint:u64,bad_mount:u64,mount_jump:u64,invalid_read:u64,positive_object_ticks:u64,positive_objects:u64,
+    last_object_target:Option<ObjectFrostContact>,last_mount:Option<(Vec3,Vec3,DVec3,bool)>,
+    tick_target:Option<(u32,global_session_bridge::SessionHeatTarget)>,started:bool,held_samples:u64,
+    first_failure:bool,first_screenshot:bool,last_ok:Option<bool>,
+}
+impl VisualContinuity{
+    fn object_mode(&self)->bool{matches!(self.target,Some(VisualReceiver::Object|VisualReceiver::Vegetation))}
+    fn passed(&self)->bool{
+        self.target.is_none()||(self.expected>=20&&self.drawn==self.expected&&self.missing==0&&self.bad_endpoint==0&&self.bad_mount==0&&self.mount_jump==0&&self.unavailable==0&&self.invalid_read==0
+            &&match self.target{Some(VisualReceiver::Ground)=>self.ground>=20,Some(VisualReceiver::Object|VisualReceiver::Vegetation)=>self.object>=20&&self.positive_object_ticks>0,None=>true})
+    }
+}
 #[derive(Default)]
 struct ToolBurst{
     remote:bool,configured:bool,crouch:bool,hold_min_s:f64,held_s:f64,offered:u32,
-    mode:BurstMode,timing:BurstTiming,trace_armed:bool,
+    mode:BurstMode,timing:BurstTiming,trace_armed:bool,visual:VisualContinuity,
     held_button:bool,offers_while_pending:u32,receipt_ticks:u32,moved_m:f64,look_rad:f64,
     pending_before:Option<PendingMotionWitness>,pending_moved_m:f64,pending_look_rad:f64,
     motion_before:Option<(DVec3,DVec3,bool)>,route:Vec<DVec3>,at:usize,
@@ -476,6 +493,7 @@ impl ToolBurst{
     fn enough(&self,receipts:usize)->bool{
         if self.mode==BurstMode::Control{return receipts==0&&self.timing.complete_wall()&&self.moved_m>0.015&&self.look_rad>0.001;}
         if self.mode==BurstMode::Stress&&!self.timing.complete_wall(){return false;}
+        if self.visual.object_mode(){return self.visual.positive_object_ticks>0&&self.moved_m>0.015&&self.look_rad>0.001;}
         receipts>=2&&self.receipt_ticks>=2&&self.held_s>=self.hold_min_s
             &&self.moved_m>0.015&&self.look_rad>0.001
             &&(!self.configured||self.completed>=2)
@@ -604,7 +622,12 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         return Err("legacy heat proof requires actual fresh purchasable configured plasmagewehr".into());
     }
     if remote&&t.reach_m<6.{return Err("remote proof requires an actually long-range catalog tool".into());}
-    let burst=requested.map(|_|ToolBurst{remote,configured,crouch:t.reach_m<2.,mode,
+    let visual_target=match std::env::var("FOREST_HEAT_VISUAL_PROOF").as_deref(){
+        Ok("ground")=>Some(VisualReceiver::Ground),Ok("object")=>Some(VisualReceiver::Object),Ok("tree")=>Some(VisualReceiver::Vegetation),Err(std::env::VarError::NotPresent)=>None,
+        _=>return Err("visual proof requires explicit ground, object or tree receiver".into()),
+    };
+    if visual_target.is_some()&&(mode!=BurstMode::Stress||id!="lava_gun"||configured||remote){return Err("visual proof requires isolated heat:lava_gun:stress".into());}
+    let burst=requested.map(|_|ToolBurst{remote,configured,crouch:t.reach_m<2.,mode,visual:VisualContinuity{target:visual_target,..default()},
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
@@ -792,8 +815,12 @@ fn heat_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Scen
 /// mutates them. No resource in ordinary gameplay => immediate return.
 pub(super) fn record_heat_tick(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,stream:&GlobalStreamRender){
     use global_coop_adapter::{ConfiguredVisualEvent,ConfiguredVisualStage};
+    let native=world.get_resource::<FrameCount>().map(|v|v.0);
     let Some(mut p)=world.get_resource_mut::<HeatProof>()else{return;};
     if p.finishing.is_some()||p.error.is_some(){return;}
+    if let Some(b)=p.burst.as_mut().filter(|b|b.visual.target.is_some()){
+        b.visual.tick_target=native.zip(tick.solo_scene.as_ref().and_then(|scene|scene.target));
+    }
     if p.burst.is_some(){
         if let Err(e)=burst_tick(&mut p,play,tick,stream){p.fail(e);}
         return;
@@ -854,6 +881,35 @@ fn burst_ground(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,forward:DVe
     if remote==(chunk==foot)||stream.active_request(chunk)!=Some(row.request)
         ||stream.active_entities(chunk).is_none_or(|(e,_)|e!=row.parent){return None;}
     Some((chunk,hit))
+}
+/// Actual first visible object frost receiver through the same native contact
+/// resolver and selected catalog. A sight-only survey never credits a mark.
+fn burst_object(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,forward:DVec3,tree_only:bool)->Option<ObjectFrostContact>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let e=play.bridge.economy()?;
+    if e.selected().id!=id||!e.is_owned(e.selected_index())||!e.selected().supported{return None;}
+    let (pulse,_)=e.server_pulse_profile(e.selected_index())?;
+    let view=world.get_resource::<WorldView>()?;let pilot=world.get_resource::<Pilot>()?;
+    let aim=BodyHeatAim{frame:pilot.frame,origin:play.bridge.runtime().camera().origin_body,forward:forward.try_normalize()?,eye_height_m:0.};
+    match global_object_heat::resolve_heat_target_with_radius(world,scene,&view.terrain,play.bridge.surface()?,e.selected(),aim,play.bridge.runtime().snow_depth_m(),pulse.radius_m).ok()?{
+        HeatTarget::Object(hit) if !tree_only||hit.site.surface==global_object_frost::ObjectSurface::VegetationSnow=>Some(hit),_=>None,
+    }
+}
+fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed:Option<DVec3>,tree_only:bool)->Option<DVec3>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let pilot=world.get_resource::<Pilot>()?;
+    let eye=play.bridge.runtime().camera();let d=pilot.dir.try_normalize()?;
+    let forward=pilot.heading.try_normalize()?;let right=forward.cross(d).try_normalize()?;
+    // Preserve the actual receiver as long as it is still the first visible
+    // contact. Survey a deterministic finite fan around the real player,
+    // never teleport, spawn geometry or use a synthetic target.
+    if let Some(hit)=seed.and_then(|p|burst_object(world,scene,id,p-eye.origin_body,tree_only)){return Some(hit.live_body_point);}
+    if let Some(hit)=burst_object(world,scene,id,eye.forward,tree_only){return Some(hit.live_body_point);}
+    for pitch in [0.0f64,0.22,-0.22,0.45,-0.45,0.65]{
+        for angle in [0.0f64,0.35,-0.35,0.75,-0.75,1.3,-1.3,1.9,-1.9,2.55,-2.55,std::f64::consts::PI]{
+            let f=(forward*angle.cos()+right*angle.sin())*pitch.cos()+d*pitch.sin();
+            if let Some(hit)=burst_object(world,scene,id,f,tree_only){return Some(hit.live_body_point);}
+        }
+    }
+    None
 }
 fn burst_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,remote:bool)->Option<DVec3>{
     let play=world.get_resource::<NativeSessionPlay>()?;
@@ -920,7 +976,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         let selected=play.bridge.economy().ok_or("missing actual tool owner")?;
         if selected.selected().id!=p.tool||!selected.is_owned(selected.selected_index()){return Err("selected burst catalog tool changed".into());}
         let b=p.burst.as_ref().ok_or("missing burst witness")?;
-        let remote=b.remote;let crouch=b.crouch;
+        let remote=b.remote;let crouch=b.crouch;let object_mode=b.visual.object_mode();let tree_only=b.visual.target==Some(VisualReceiver::Vegetation);
         let mut offer=MovementInput{crouch,..default()};
         if paused{
             // The input remains physically held in this diagnostic, but a
@@ -947,10 +1003,17 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             if let Ok(scene)=contacts.get(world){
                 // If the previous target is already cleared, acquire a new
                 // authentic first contact; otherwise maintain held aim.
-                candidate=p.target.and_then(|target|{
+                candidate=if object_mode{
+                    if phase==HeatPhase::Burst&&p.frames%15!=0{
+                        // Preserve the last actual target as an aim hint until
+                        // a bounded re-survey; only the real current contact
+                        // and draw below earn any visual or mark evidence.
+                        p.target.and_then(|target|burst_object(world,&scene,&p.tool,target-camera.origin_body,tree_only).map(|h|h.live_body_point)).or(p.target)
+                    }else{burst_object_survey(world,&scene,&p.tool,p.target,tree_only)}
+                }else{p.target.and_then(|target|{
                     let aim=(target-camera.origin_body).try_normalize()?;
                     burst_ground(world,&scene,&p.tool,aim,foot,remote).map(|(_,hit)|hit.point)
-                }).or_else(||burst_survey(world,&scene,&p.tool,foot,remote));
+                }).or_else(||burst_survey(world,&scene,&p.tool,foot,remote))};
                 if let Some(target)=candidate{
                     let aim=(target-camera.origin_body).try_normalize().ok_or("invalid actual target direction")?;
                     let flat=(aim-dir*aim.dot(dir)).try_normalize().ok_or("actual target direction is vertical")?;
@@ -959,7 +1022,8 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     offer.yaw_rad=yaw.clamp(-2.*dt,2.*dt);
                     offer.pitch_rad=down.clamp(-1.5*dt,1.5*dt);
                     aligned=aim.angle_between(camera.forward)<0.025&&yaw.abs()<0.03&&down.abs()<0.03
-                        &&burst_ground(world,&scene,&p.tool,camera.forward,foot,remote).is_some();
+                        &&if object_mode{burst_object(world,&scene,&p.tool,camera.forward,tree_only).is_some()}
+                            else{burst_ground(world,&scene,&p.tool,camera.forward,foot,remote).is_some()};
                 }
             }
         }
@@ -1072,6 +1136,22 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
     let mut accepted=0usize;
     let foot=p.chunk.ok_or("no actual foot chunk pinned")?;
     let now=heat_baseline(play,foot).ok_or("missing actual post-burst canonical state")?;
+    if b.visual.target.is_some(){
+        let mut object_changes=0;
+        if let Some(scene)=tick.solo_scene.as_ref(){
+            if let Some(global_session_bridge::SessionHeatTarget::Object(hit))=scene.target{
+                b.visual.last_object_target=Some(hit);
+                for result in &scene.object_outcomes{
+                    if result.changed&&(b.visual.target!=Some(VisualReceiver::Vegetation)||hit.site.surface==global_object_frost::ObjectSurface::VegetationSnow)&&matches!(result.outcome,ObjectContactOutcome::Object(g) if g.geometry==hit.geometry&&g.site.id==hit.site.id&&g.site.surface==hit.site.surface&&g.live_body_point.distance(hit.live_body_point)<0.05){object_changes+=1;}
+                }
+            }
+        }
+        if object_changes>0{
+            if p.phase!=HeatPhase::Burst||!b.held_button{return Err("actual object change after trigger release".into());}
+            b.visual.positive_object_ticks+=1;b.visual.positive_objects+=object_changes;
+            println!("HEAT_VISUAL_PROOF object_receipt actual_changes={object_changes} source={} area={} contact={:?}",now.source,now.area,b.visual.last_object_target);
+        }
+    }
     for (row,receipt) in receipts.iter().zip(&runtime.heat.receipts){
         if row.tool_index!=Some(index)||receipt.tool_index!=index||row.player!=0{
             return Err("foreign authoritative tool receipt".into());
@@ -1098,13 +1178,18 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
     if accepted>0{
         if now.area<=b.last_area.unwrap_or(f64::INFINITY){return Err("accepted positive receipts did not grow actual canonical area".into());}
         b.receipt_ticks+=1;b.last_area=Some(now.area);b.last_source=Some(now.source);
+    }else if b.visual.object_mode(){
+        // Object marks have their own authoritative result and may not alter
+        // ground area or ground receipt sequence. Track actual current values
+        // for the existing release/drain stability check, never credit ground.
+        b.last_area=Some(now.area);b.last_source=Some(now.source);
     }
     Ok(())
 }
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
     if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){return None;}
     if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
-        if !matches!(kind,"burst-blank"|"hud-blank"|"final"){return None;}
+        if !matches!(kind,"burst-blank"|"hud-blank"|"visual-blank"|"final"){return None;}
         b.timing.screenshot=true;
     }
     let native=world.get_resource::<FrameCount>()?.0;
@@ -1121,6 +1206,99 @@ fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt
         });
     }Some(r)
 }
+/// Actual local paint after the existing draw/late-object gate and native
+/// camera visibility; accepted receipt, raw held and drawable geometry are
+/// independent observations. A blocked or missed ray is not a missing hit.
+fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,actual:HeatBaseline){
+    let Some(b)=p.burst.as_mut().filter(|b|b.visual.target.is_some())else{return;};
+    let v=&mut b.visual;
+    if p.phase!=HeatPhase::Burst||!b.held_button||!eligible{v.last_mount=None;return;}
+    let raw=world.get_resource::<ButtonInput<MouseButton>>().is_some_and(|m|m.pressed(MouseButton::Left));
+    if !raw{v.last_mount=None;return;}
+    let read=native_visuals::direct_visual_read(world);
+    if !v.started{
+        // The actual first mouse press edge is not a held sample. Start
+        // only after the ordinary queue offered held input or published a
+        // real held visual. No later missing held frame is exempted.
+        v.started=b.offered>0||read.as_ref().is_some_and(|r|r.held);
+        if !v.started{return;}
+    }
+    v.held_samples+=1;
+    let tick=v.tick_target.filter(|(frame,_)|*frame==native).map(|(_,target)|target);
+    let contact=read.as_ref().map(|r|r.contact);
+    let expected=match contact{
+        Some(ToolContact::Ground{contact,..})=>Some((contact.point,false)),
+        Some(ToolContact::Object{point,..})=>Some((point,true)),
+        Some(ToolContact::Blocked{..})=>{v.blocked+=1;None},
+        Some(ToolContact::Miss)=>{v.miss+=1;None},
+        _=>{v.unavailable+=1;None},
+    };
+    let read_current=read.as_ref().is_some_and(|r|r.native_frame==native&&r.source==actual.source&&Some(r.selected)==p.selected&&r.held);
+    if !read_current{v.invalid_read+=1;}
+    let mut fail=matches!(contact,None|Some(ToolContact::Unavailable))||!read_current;
+    let mut endpoint_ok=false;let mut mount_ok=false;let mut jump=false;let mut draw=false;
+    let mut local_count=0;let mut end_error=None;let mut mount_scale=None;
+    if let Some((point,object))=expected{
+        v.expected+=1;if object{v.object+=1;}else{v.ground+=1;}
+        let strokes=global_tool_presentation::native_visible_local_strokes(world);
+        let mounted=world.get_resource::<global_tool_presentation::MountedToolRead>().copied();
+        let root=global_tool_presentation::actual_mounted_root(world,&p.tool);
+        let eye=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<Pilot>()).map(|(play,pilot)|{
+            let camera=play.bridge.runtime().camera();
+            Transform::from_translation(pilot.frame.body_to_local(camera.origin_body).as_vec3())
+                .looking_to(pilot.frame.vector_to_local(camera.forward).as_vec3(),pilot.frame.vector_to_local(camera.up).as_vec3())
+        });
+        if let (Some(mounted),Some(root),Some(eye),Some(r))=(mounted,root,eye,read.as_ref()){
+            if let Some(t)=world.get::<Transform>(root){
+                let offset=eye.rotation.inverse()*(t.translation-eye.translation);let scale=t.scale;
+                mount_scale=Some(scale);
+                mount_ok=mounted.id==Some(p.tool.as_str())&&mounted.frame==Some(r.frame)&&mounted.outlet_local.is_some_and(|outlet|outlet.is_finite())
+                    &&offset.is_finite()&&scale.is_finite()&&scale.min_element()>0.;
+                if mount_ok{
+                    // A nearby real receiver may intentionally shrink the
+                    // rig for clipping safety. Only a stable body-space
+                    // receiver makes a discontinuous scale/eye-space jump a
+                    // fault, never ordinary camera motion or target change.
+                    if let Some((old_offset,old_scale,old_point,old_object))=v.last_mount{
+                        if old_object==object&&old_point.distance(point)<0.10{
+                            jump=offset.distance(old_offset)>0.08||scale.distance(old_scale)>0.12;
+                        }
+                    }
+                    v.last_mount=Some((offset,scale,point,object));
+                }
+            }
+        }
+        let visible_slots=world.try_query_filtered::<(&Camera,Option<&RenderLayers>,&VisibleEntities),With<GlobalCamera>>()
+            .and_then(|mut q|q.single(world).ok().filter(|(c,l,_)|c.is_active&&l.is_none_or(|v|v.intersects(&RenderLayers::layer(0))))
+                .map(|(_,_,v)|std::array::from_fn::<bool,2,_>(|i|strokes[i].as_ref().is_some_and(|s|v.entities.values().any(|ids|ids.contains(&s.entity)))))).unwrap_or([false;2]);
+        if let Some(read)=read.as_ref(){
+            let local_point=read.frame.body_to_local(point).as_vec3();
+            for (i,stroke) in strokes.into_iter().enumerate(){let Some(stroke)=stroke else{continue;};
+                // Only real successfully uploaded local paint slots are in
+                // this read. Remote/projectile extras cannot count as beam.
+                let visible=visible_slots[i];
+                let actual_mesh=world.get::<Mesh3d>(stroke.entity).is_some_and(|m|m.0.id()==stroke.mesh)
+                    &&world.get_resource::<Assets<Mesh>>().and_then(|a|a.get(stroke.mesh)).is_some_and(|m|m.count_vertices()>2&&m.indices().is_some_and(|i|i.len()>2));
+                if !visible||!actual_mesh||world.get::<Visibility>(stroke.entity)!=Some(&Visibility::Inherited)
+                    ||!world.get::<InheritedVisibility>(stroke.entity).is_some_and(|v|v.get()){continue;}
+                local_count+=1;draw=true;
+                let error=stroke.end.distance(local_point);end_error=Some(error);
+                let outlet=mounted.and_then(|m|m.outlet_local);
+                endpoint_ok|=error<=0.05&&stroke.object_receiver==object&&stroke.width.is_finite()&&stroke.width>0.
+                    &&stroke.start.is_finite()&&stroke.end.is_finite()&&outlet.is_some_and(|out|stroke.outlet.distance(out)<0.01&&stroke.start.distance(out)<0.03);
+            }
+        }
+        if draw{v.drawn+=1;}else{v.missing+=1;}
+        if !endpoint_ok{v.bad_endpoint+=1;}if !mount_ok{v.bad_mount+=1;}if jump{v.mount_jump+=1;}
+        fail|=!draw||!endpoint_ok||!mount_ok||jump;
+    }else{v.last_mount=None;}
+    if v.target.is_some()&&(!v.last_ok.is_some_and(|ok|ok==!fail)||fail&&!v.first_failure){
+        println!("HEAT_VISUAL_PROOF transition native_frame={native} source={} held=true observed_held={} tick_target={tick:?} current_contact={contact:?} expected={expected:?} drawn={draw} local_slots={local_count} endpoint_ok={endpoint_ok} endpoint_error={end_error:?} mount_ok={mount_ok} mount_scale={mount_scale:?} jump={jump} okay={}",actual.source,read.as_ref().is_some_and(|r|r.held),!fail);
+        v.last_ok=Some(!fail);
+    }
+    let first=fail&&!v.first_failure;if first{v.first_failure=true;}
+    if first&&p.captures.requested<HEAT_MAX_SHOTS-1{let shot=heat_shot(world,p,"visual-blank").is_some();if let Some(b)=p.burst.as_mut(){b.visual.first_screenshot=shot;}}
+}
 fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     if p.finishing.is_some(){return;}
     if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){
@@ -1129,6 +1307,10 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
         println!("ALL_TOOL_TRACE early_failure reason={reason:?}");return;
     }
     let mut ok=ok;let mut timing_error=None;
+    if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
+        let visual_ok=v.passed();ok&=visual_ok;
+        println!("HEAT_VISUAL_PROOF RESULT pass={visual_ok} receiver={:?} expected={} ground={} object={} blocked={} miss={} unavailable={} drawn={} missing={} bad_endpoint={} bad_mount={} mount_jump={} invalid_read={} positive_object_ticks={} positive_objects={} first_screenshot={}",v.target,v.expected,v.ground,v.object,v.blocked,v.miss,v.unavailable,v.drawn,v.missing,v.bad_endpoint,v.bad_mount,v.mount_jump,v.invalid_read,v.positive_object_ticks,v.positive_objects,v.first_screenshot);
+    }
     if p.hud.enabled{
         let h=&p.hud;let hud_pass=h.passed(p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Control));ok&=hud_pass;
         println!("HEAT_HUD_PROOF RESULT pass={hud_pass} expected={} clean={} pending_expected={} pending_clean={} blank={} all_missing={} snapshot_missing={} layout_missing={} pending_blank={} world_visible_blank={} physical_wait_blank={} longest_blank={} first_screenshot={} inspection=ecs_drawable_not_pixel_assertion",h.expected,h.clean,h.pending,h.pending_clean,h.blank,h.all_missing,h.snapshot_missing,h.layout_missing,h.pending_blank,h.world_visible_blank,h.physical_wait_blank,h.longest_blank,h.first_screenshot);
@@ -1235,6 +1417,16 @@ fn heat_observe(world:&mut World){
             println!("HEAT_PROOF pending_motion_sample checked={} actual_step_m={step} cumulative_m={distance} look_rad={look_delta} camera={camera} layer={layer} pending={pending} source={} area={} unchanged_world_clock=true",p.motion.checked,actual.source,actual.area);
         }
         p.frames+=1;
+        if p.burst.as_ref().is_some_and(|b|b.visual.target.is_some()){
+            let native=world.resource::<FrameCount>().0;
+            let focused=world.try_query_filtered::<&Window,With<PrimaryWindow>>().is_some_and(|mut q|q.single(world).is_ok_and(|w|w.focused));
+            let ordinary=hidden&&!cover&&active_slot&&!loading_epoch&&focused
+                &&world.get_resource::<Pilot>().is_some_and(|p|p.captured)
+                &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|!p.shop&&!p.fatal_visual&&p.bridge.fault().is_none())
+                &&world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|!m.blocks_input()&&!m.guest_story_demand())
+                &&world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open());
+            visual_continuity(world,&mut p,ordinary,native,actual);
+        }
         if p.hud.enabled{
             let window=world.try_query_filtered::<(Entity,&Window),With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().filter(|(_,w)|w.focused).map(|(e,_)|e));
             if let Some(window)=window.filter(|_|hud_scene_expected){
@@ -1382,7 +1574,7 @@ fn heat_observe(world:&mut World){
                 let b=p.burst.as_ref().unwrap();
                 // Each witnessed center row must actually publish a newer
                 // drawable mesh (or exact all-clear resident without mesh).
-                let quiet=healthy&&(replacements||b.mode==BurstMode::Control)&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
+                let quiet=healthy&&(replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
                 let current=(actual.source,actual.area.to_bits());
                 let same=p.burst.as_ref().is_some_and(|b|b.last_release==Some(current));
                 p.healthy=if quiet&&same{p.healthy+1}else{0};

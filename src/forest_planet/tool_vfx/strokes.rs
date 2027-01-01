@@ -7,9 +7,12 @@ use super::{
     mount::Outlets,
     volume::{Jet, Sculpt},
 };
-use bevy::{camera::primitives::Aabb, light::NotShadowCaster, prelude::*};
+use bevy::{asset::AssetId,camera::primitives::Aabb,diagnostic::FrameCount, light::NotShadowCaster, prelude::*};
 
 const CAP: usize = 12;
+
+#[derive(Resource)]
+struct PaintSlotEntities([Entity;CAP]);
 
 #[derive(Component)]
 pub(crate) struct Slot {
@@ -33,7 +36,7 @@ pub(super) fn setup(
     let tone = Vec4::new(0.61, 1.32, 0.54, 0.10);
     let soft = materials.add(Paint { tone, liquid: 0 });
     let liquid = materials.add(Paint { tone, liquid: 1 });
-    for i in 0..CAP {
+    let entities=std::array::from_fn(|i|{
         commands.spawn((
             Slot {
                 index: i,
@@ -47,8 +50,10 @@ pub(super) fn setup(
             Aabb::default(),
             Visibility::Hidden,
             NotShadowCaster,
-        ));
-    }
+            LocalDrawRead::default(),
+        )).id()
+    });
+    commands.insert_resource(PaintSlotEntities(entities));
     info!("TOOL_VFX_READY quality={quality:?} slots={CAP} geometry=3d");
 }
 
@@ -203,6 +208,45 @@ fn local(f: &Frame, tip: Vec3, i: usize, q: Quality) -> Option<Jet> {
 pub(crate) struct NativeObjectStrokeRead{
     pub tip:Vec3,pub start:Vec3,pub end:Vec3,pub width:f32,pub normal:Vec3,
 }
+/// Full receiver paint retains the actual original plane. A neutral prefix
+/// is a bounded current optical path only: no impact accent or heat receipt.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) enum NativeObjectStrokePermit{Full,NeutralPrefix{end:Vec3,width:f32}}
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct NativeVisibleLocalStroke{
+    pub entity:Entity,pub mesh:AssetId<Mesh>,pub native_frame:u32,pub id:&'static str,
+    pub outlet:Vec3,pub start:Vec3,pub end:Vec3,pub width:f32,
+    pub object_receiver:bool,pub impact_receiver:bool,
+}
+#[derive(Component,Default)]
+struct LocalDrawRead(Option<(usize,NativeVisibleLocalStroke)>);
+pub(crate) fn native_visible_local_strokes(world:&World)->[Option<NativeVisibleLocalStroke>;2]{
+    let mut out=[None;2];
+    let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return out;};
+    let Some(slots)=world.get_resource::<PaintSlotEntities>()else{return out;};
+    let Some(frame)=world.get_resource::<FrameCount>()else{return out;};
+    for entity in slots.0{
+        let Ok(e)=world.get_entity(entity)else{continue;};
+        let Some((i,read))=e.get::<LocalDrawRead>().and_then(|r|r.0)else{continue;};
+        if e.id()!=read.entity||read.native_frame!=frame.0||e.get::<Visibility>().is_none_or(|v|*v==Visibility::Hidden)
+            ||e.get::<InheritedVisibility>().is_none_or(|v|!v.get())
+            ||e.get::<Mesh3d>().is_none_or(|m|m.0.id()!=read.mesh)||meshes.get(read.mesh).is_none(){continue;}
+        if i<out.len(){out[i]=Some(read);}
+    }
+    out
+}
+fn permitted_local(mut j:Jet,permit:NativeObjectStrokePermit)->Option<Jet>{
+    if let NativeObjectStrokePermit::NeutralPrefix{end,width}=permit{
+        let len=j.start.distance(end);
+        if !end.is_finite()||!len.is_finite()||len<=0.015||len>=j.start.distance(j.end)
+            ||!width.is_finite()||width<=0.||width>j.radius*2.{return None;}
+        j.end=end;
+        j.dir=(j.end-j.start).try_normalize()?;
+        j.side=j.dir.cross(Vec3::Y).normalize_or(j.dir.any_orthonormal_vector());j.up=j.side.cross(j.dir);
+        j.radius=width*0.5;j.normal=None;j.hot=false;j.flash=0.;
+    }
+    Some(j)
+}
 pub(super) fn native_object_stroke(f:&Frame,tip:Vec3,i:usize,q:Quality)->Option<NativeObjectStrokeRead>{
     let j=local(f,tip,i,q)?;
     Some(NativeObjectStrokeRead{tip,start:j.start,end:j.end,width:2.*j.radius,normal:j.normal?})
@@ -223,14 +267,14 @@ pub(super) fn draw(
     object_gate:Res<ObjectPaintGate>,
     mut extra: ResMut<Extra>,
     mut slots: Query<(
-        &Slot,
+        Entity,&Slot,&mut LocalDrawRead,
         &mut Visibility,
         &Mesh3d,
         &mut Aabb,
         &mut MeshMaterial3d<Paint>,
     )>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut shape: Local<Sculpt>,
+    mut shape: Local<Sculpt>,native_frame:Option<Res<FrameCount>>,
 ) {
     let mut batch = [None; CAP];
     let direct = tips
@@ -238,8 +282,10 @@ pub(super) fn draw(
         .iter()
         .enumerate()
         .filter_map(|(i, tip)|{
-            if f.object_receiver&&!object_gate.0.get(i).copied().unwrap_or(false){return None;}
-            local(&f,(*tip)?,i,*quality)
+            let tip=(*tip)?;let mut j=local(&f,tip,i,*quality)?;
+            let impact=f.object_receiver&&object_gate.0[i]==Some(NativeObjectStrokePermit::Full);
+            if f.object_receiver{j=permitted_local(j,object_gate.0[i]?)?;}
+            Some((j,Some((i,tip,f.object_receiver,impact))))
         });
     let poses = std::mem::take(&mut extra.samples)
         .into_iter()
@@ -259,13 +305,14 @@ pub(super) fn draw(
                 j.hot = flash > 0.;
                 j.flash = flash;
             }
-            Some(j)
+            Some((j,None))
         });
     for (slot, job) in batch.iter_mut().zip(direct.chain(poses)) {
         *slot = Some(job);
     }
-    for (slot, mut visibility, handle, mut bounds, mut material) in &mut slots {
-        let visible = batch[slot.index].and_then(|j| {
+    for (entity,slot,mut read,mut visibility,handle,mut bounds,mut material) in &mut slots {
+        read.0=None;
+        let visible = batch[slot.index].and_then(|(j,local)| {
             let paint = if IDS[j.row] == "lava_gun" {
                 &slot.liquid
             } else {
@@ -281,8 +328,27 @@ pub(super) fn draw(
                 .expect("live effect slot owns its reserved mesh handle");
             shape.upload(&mut mesh);
             *bounds = aabb;
+            if let Some(((i,outlet,object_receiver,impact_receiver),frame))=local.zip(native_frame.as_deref()){
+                read.0=Some((i,NativeVisibleLocalStroke{entity,mesh:handle.0.id(),native_frame:frame.0,id:IDS[j.row],outlet,start:j.start,end:j.end,width:j.radius*2.,object_receiver,impact_receiver}));
+            }
             Some(Visibility::Inherited)
         });
         visibility.set_if_neq(visible.unwrap_or(Visibility::Hidden));
+    }
+}
+
+#[cfg(test)]
+mod neutral_stroke_tests{
+    use super::*;
+    #[test]
+    fn neutral_prefix_never_keeps_the_old_impact_or_lengthens_draw(){
+        let j=Jet{row:9,start:Vec3::ZERO,end:Vec3::X*5.,dir:Vec3::X,side:Vec3::Z,up:Vec3::Y,
+            radius:0.3,age:1.,alpha:1.,quality:3,reduced:false,normal:Some(-Vec3::X),hot:true,flash:1.};
+        let end=Vec3::new(2.,0.2,0.);
+        let n=permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.2}).unwrap();
+        assert_eq!(n.end,end);assert_eq!(n.radius,0.1);assert_eq!(n.age,j.age);assert_eq!(n.alpha,j.alpha);
+        assert!(n.normal.is_none()&&!n.hot&&n.flash==0.);
+        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end:Vec3::X*6.,width:0.2}).is_none());
+        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.7}).is_none());
     }
 }

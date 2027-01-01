@@ -128,7 +128,7 @@ pub(super) struct LatePaint(pub(super) bool);
 /// Ephemeral actual per-outlet permission for the EXISTING local direct
 /// draw. Animate clears it before every frame, including a retained fade.
 #[derive(Resource,Default)]
-pub(super) struct ObjectPaintGate(pub(super) [bool;2]);
+pub(super) struct ObjectPaintGate(pub(super) [Option<strokes::NativeObjectStrokePermit>;2]);
 pub(super) fn native_object_draw_pending(world:&World)->bool{
     world.get_resource::<Frame>().is_some_and(|f|f.object_receiver&&f.end.is_some()&&f.equipped)
 }
@@ -266,7 +266,7 @@ pub struct Sample {
 }
 
 fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>,time:Res<Time>,mut gate:ResMut<ObjectPaintGate>){
-    gate.0=[false;2]; // no stale approval across a frame or release
+    gate.0=[None;2]; // no stale approval across a frame or release
     if let Some(sample)=view.0.take(){
         let object=std::mem::take(&mut view.3);
         frame.step_with_object_action(sample,time.delta_secs(),view.1.take(),view.2.take(),object);
@@ -298,7 +298,12 @@ impl Frame {
         let prior=self.object_receiver;
         let object=if s.aim==Aim::Idle{prior&&self.id==s.id&&s.equipped}else{object&&surface.is_some()};
         if prior!=object&&s.aim!=Aim::Idle{
-            self.end=None;self.surface=None;self.splash=None;self.active=false;self.opacity=0.;self.hot=false;self.flash=0.;
+            // The new current receiver owns the endpoint/impact only. Keep
+            // the action envelope/phase of the same continuous held sample;
+            // changing tree to ground must not restart its trigger animation.
+            let keep=self.id==s.id&&self.equipped&&s.equipped&&!matches!(s.id,"atem"|"feuerstock");
+            self.end=None;self.surface=None;self.splash=None;self.hot=false;self.flash=0.;
+            if !keep{self.active=false;self.opacity=0.;}
         }
         self.step_with_action(s,dt,surface,trigger);
         self.object_receiver=object&&self.equipped&&self.end.is_some()&&self.surface.is_some();
