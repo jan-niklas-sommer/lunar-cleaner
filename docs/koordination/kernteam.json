@@ -2692,20 +2692,6 @@
       "updated": "2027-01-01T16:00:49.765024+00:00"
     },
     {
-      "task": "PERF-AUDIO-FX-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_preview_audio.rs",
-        "src/forest_planet/global_session_audio.rs",
-        "src/forest_planet/preview_audio_mix.rs",
-        "src/forest_planet/global_heat_lighting.rs",
-        "docs/abnahme/performance-sprint/audio.md"
-      ],
-      "note": "16eea940 exact local held sound retention without new events; native acoustic proof pending",
-      "updated": "2027-01-01T10:30:09+00:00"
-    },
-    {
       "task": "PERF-SNOW-SCHEDULE-AUDIT",
       "slot": null,
       "state": "ready",
@@ -3023,17 +3009,6 @@
       "updated": "2026-12-31T19:28:10+00:00"
     },
     {
-      "task": "PERF-LOCAL-TOOL-CONTINUITY-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_audio.rs",
-        "docs/abnahme/performance-sprint/local-tool-continuity.md"
-      ],
-      "note": "Reserved native adapter coordinated in PERF-AUDIO-FX-CORE slot5; local-only actual held continuation, no new audio starts or false action evidence.",
-      "updated": "2027-01-01T10:22:24+00:00"
-    },
-    {
       "task": "WORLD-STATION-NATIVE-QA-CORE",
       "slot": null,
       "state": "ready",
@@ -3196,13 +3171,13 @@
     },
     {
       "task": "SNOW-GPU-DATA-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_snow_heightfield.rs"
       ],
-      "note": "Exact boundary sidewall record extraction prototype, fixed Earth support triangle edges and canonical owner; bounded dirty only, actual CPU benchmark pending.",
-      "updated": "2027-01-01T16:28:54+00:00"
+      "note": "15673d2c actual native contour records 16605, 84 captures, exact source; coalescence diagnostic separate, product live pending.",
+      "updated": "2027-01-01T17:04:59+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
@@ -3251,6 +3226,22 @@
       ],
       "note": "Reuses verified E353 canonical/region prior scopes; exact per-tile predecessor accessor and bit-identical TileAreaTerms cache for story publication. Actual 14-27ms main story measured; no semantics or owner changes. Isolated branch from current Main.",
       "updated": "2027-01-01T16:54:02+00:00"
+    },
+    {
+      "task": "E353-AUDIO-RETIRE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "src/forest_planet/preview_audio_mix.rs",
+        "src/forest_planet/global_heat_lighting.rs",
+        "docs/abnahme/performance-sprint/audio.md",
+        "examples/support/forest_session_audio.rs",
+        "docs/abnahme/performance-sprint/local-tool-continuity.md"
+      ],
+      "note": "Consolidated prior owned audio/FX scopes; actual reproduced audio sink deferred insert/despawn panic; only global_session_audio and forest_session_audio (global_preview_audio if proven same race) edits. Explicit Last retirement after Bevy PostUpdate, no blanket error suppression.",
+      "updated": "2027-01-01T17:05:04+00:00"
     }
   ],
   "acks": [
@@ -3494,5 +3485,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:54:32+00:00"
+  "reported_at": "2027-01-01T17:05:06+00:00"
 }
