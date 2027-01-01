@@ -2622,8 +2622,8 @@
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Actual Plasma 3.071/2.902s; prioritize external selected exact edge discovery with same budget, final order and seam proof.",
-      "updated": "2027-01-01T14:13:38+00:00"
+      "note": "456ba348 native exact publication 2.196/2.371s; reuse immutable per-member projections/plan across actual 53-56 retries, exact canonical bytes and budgets retained.",
+      "updated": "2027-01-01T14:54:50+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3084,15 +3084,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "f78a9dfa bounded group cancellation + max two members, source ready, native Plasma proof pending.",
-      "updated": "2027-01-01T13:38:33+00:00"
+      "note": "Reuse exact immutable per-member terrain preparation across retry loop; map actual impact/publish trace; no scene or geometry quality changes.",
+      "updated": "2027-01-01T14:54:47+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3434,9 +3434,13 @@
     "doti-aee42ec74b89",
     "doti-c47a6fcef732",
     "doti-83c345cfb827",
-    "doti-718321e9ebb9"
+    "doti-718321e9ebb9",
+    "doti-c0169bbd8ea0",
+    "doti-0d08ecf5bf76",
+    "doti-4f89441b4bd2",
+    "doti-a3ffabbfcc90"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:31:57+00:00"
+  "reported_at": "2027-01-01T14:55:58+00:00"
 }
