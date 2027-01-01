@@ -158,14 +158,59 @@ pub struct SessionAudioBridge {
     generation: Option<u64>,
     last_serial: u64,
     distance_m: f64,
+    local_loop: Option<(usize,String)>,
+    pending_age_s: f32,
+}
+// Diagnostics are opt-in and only emitted on transitions, not every frame.
+fn continuity_trace()->bool {
+    static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *TRACE.get_or_init(||std::env::var_os("FOREST_AUDIO_CONTINUITY_TRACE").is_some())
+}
+const MAX_PENDING_LOOP_S:f32=1.;
+fn pending_loop_age(age:f32,dt:f32,renewed:bool)->Option<f32>{
+    let next=if renewed{dt}else{age+dt};
+    (age.is_finite()&&age>=0.&&dt.is_finite()&&dt>=0.&&next<=MAX_PENDING_LOOP_S).then_some(next)
 }
 impl SessionAudioBridge {
     pub fn clear(&mut self, commands: &mut Commands) {
+        if self.local_loop.is_some()&&continuity_trace(){info!("E353_AUDIO_LOOP_CLEAR pending_s={:.3}",self.pending_age_s);}
         self.voices.stop_all(commands);
         self.generation=None; self.last_serial=0; self.distance_m=0.;
+        self.local_loop=None;self.pending_age_s=0.;
     }
     /// Existing owned sink IDs/gains, no authority or independent source.
     pub(crate) fn live_targets(&self,cfg:GlobalAudioConfig)->[Option<(Entity,f32)>;5]{self.voices.live_targets(cfg)}
+    /// Read the actual existing continuous local sink only. The caller must
+    /// prove same-world raw held intent, lifecycle, modal/focus and selection
+    /// before granting the presentation-only exception; no public read can
+    /// manufacture a cue or receipt. Impulses and guest equipment never qualify.
+    pub fn pending_local_loop_entity(&self,generation:u64,index:usize,id:&str,cfg:GlobalAudioConfig)->Option<Entity>{
+        if self.generation!=Some(generation)||!self.local_loop.as_ref().is_some_and(|(i,name)|*i==index&&name==id){return None;}
+        self.voices.live_targets(cfg)[2].and_then(|(e,gain)|(gain.is_finite()&&gain>0.&&gain<=1.).then_some(e))
+    }
+    /// Renew the already proven sink for this bounded pending interval. The
+    /// caller checks the entity is still installed. No stale SessionAudioRead,
+    /// ToolUse::advance, receipt inference, hiss or decoder restart occurs.
+    pub fn retain_pending_local_loop(&mut self,dt_s:f32,read:Option<&SessionAudioRead>)->bool{
+        if self.local_loop.is_none(){return false;}
+        // A genuine current accepted dispatch may still arrive while its snow
+        // depiction is pending. Renew the bounded lease only on a strictly
+        // newer supported local read; repeated/stale reads never renew it.
+        let fresh=read.filter(|r|self.generation==Some(r.generation)&&r.serial>self.last_serial
+            &&r.controls_enabled&&r.supported&&!r.guest_action_v8&&r.guest_equipment_v9.is_none()
+            &&self.local_loop.as_ref().is_some_and(|(index,id)|*index==r.selected_index&&id==&r.tool_id));
+        let Some(next)=pending_loop_age(self.pending_age_s,dt_s,fresh.is_some()) else{return false;};
+        if self.pending_age_s==0.&&continuity_trace(){info!("E353_AUDIO_LOOP_RETAIN");}
+        self.pending_age_s=next;
+        // Consume its actual positive frontier silently, never drive a cue
+        // from it or replay a read after its serial passes. The raw intent
+        // checked by the caller is independent of budget-suppressed heat.
+        if let Some(r)=fresh{
+            self.last_serial=r.serial;
+            self.voices.observe_local_revisions(r.local_confirmed_change,r.local_confirmed_object.map(|o|o.marks.revision));
+        }
+        true
+    }
     pub fn present(
         &mut self, commands: &mut Commands, clips: &Assets<PcmClip>,
         cues: Option<&GlobalAudioCues>, surface: Option<&FrostSurface>,
@@ -183,22 +228,49 @@ impl SessionAudioBridge {
             self.clear(commands); return GlobalAudioDecision::default();
         }
         self.last_serial=r.serial;
+        if self.pending_age_s>0.&&continuity_trace(){info!("E353_AUDIO_LOOP_RESUME pending_s={:.3}",self.pending_age_s);}
+        self.pending_age_s=0.;
         self.distance_m=distance;
         let frame=GlobalAudioFrame{dt_s:r.dt_s,body_direction:r.direction,distance_m:self.distance_m,
             grounded:r.grounded,world_epoch:r.generation,heat:None};
         if let Some(equipment)=r.guest_equipment_v9{
+            self.local_loop=None;
             return self.voices.tick_confirmed_guest_equipment(commands,clips,cues,surface,frame,usize::from(equipment.index),equipment.generation,
                 &r.tool_id,r.pulse_s,r.controls_enabled&&r.supported,r.held,r.guest_confirmed_action,cfg);
         }
         if r.guest_action_v8{
+            self.local_loop=None;
             return self.voices.tick_confirmed_guest_action(commands,clips,cues,surface,frame,
                 r.controls_enabled&&r.supported&&r.tool_id=="atem",r.pulse_s,r.guest_confirmed_action,cfg);
         }
-        self.voices.tick_active_with_object_revision(commands,clips,cues,surface,frame,GlobalToolAudioInput{
+        let decision=self.voices.tick_active_with_object_revision(commands,clips,cues,surface,frame,GlobalToolAudioInput{
             controls_enabled:r.controls_enabled,held:r.held,selected_index:r.selected_index,
             tool_id:&r.tool_id,pulse_s:r.pulse_s,supported:r.supported,
             confirmed_change:r.local_confirmed_change,
-        },r.local_confirmed_object.map(|o|o.marks.revision),cfg)
+        },r.local_confirmed_object.map(|o|o.marks.revision),cfg);
+        if decision.heat.stop||!r.controls_enabled||!r.held||!r.supported
+            ||!self.local_loop.as_ref().is_some_and(|(index,id)|*index==r.selected_index&&id==&r.tool_id){self.local_loop=None;}
+        if decision.heat.play==Some(crate::preview_audio::HeatPlayback::ContinuousLoop){
+            self.local_loop=Some((r.selected_index,r.tool_id.clone()));
+        }
+        decision
+    }
+}
+
+#[cfg(test)]
+mod pending_audio_tests {
+    use super::*;
+    #[test]
+    fn bounded_continuity_never_admits_absent_loop_or_invalid_time(){
+        let mut bridge=SessionAudioBridge::default();
+        assert!(!bridge.retain_pending_local_loop(0.1,None));
+        assert!(bridge.pending_local_loop_entity(1,9,"lava_gun",GlobalAudioConfig::default()).is_none());
+        assert_eq!(pending_loop_age(0.,0.25,false),Some(0.25));
+        assert_eq!(pending_loop_age(0.75,0.25,false),Some(1.));
+        assert!(pending_loop_age(1.,0.01,false).is_none());
+        assert!(pending_loop_age(0.,f32::NAN,false).is_none());
+        assert!(pending_loop_age(0.,-0.1,false).is_none());
+        assert_eq!(pending_loop_age(1.,0.01,true),Some(0.01));
     }
 }
 

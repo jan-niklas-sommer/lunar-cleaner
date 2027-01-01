@@ -1494,7 +1494,7 @@ fn native_control_capture(world:&mut World){
             &&!world.get_resource::<native_split_input::NativeSplitInput>().is_some_and(|s|s.assigned())
             &&!native_loading::input_blocked(world);
         if !recovery_menu{world.resource_mut::<ButtonInput<KeyCode>>().clear();world.resource_mut::<ButtonInput<MouseButton>>().clear();}
-        if let Some(mut p)=world.get_resource_mut::<NativeSessionPlay>(){p.queued=None;p.door_offer=false;p.revoke_jetpack_input();p.mouse_look.disarm();p.shop=false;}
+        if let Some(mut p)=world.get_resource_mut::<NativeSessionPlay>(){p.queued=None;p.queued_pending_visual_authority=None;p.audio_pending_held=false;p.audio_pending_interval=false;p.door_offer=false;p.revoke_jetpack_input();p.mouse_look.disarm();p.shop=false;}
         if let Some(mut pilot)=world.get_resource_mut::<Pilot>(){pilot.captured=false;}
         let mut q=world.query_filtered::<&mut CursorOptions,With<PrimaryWindow>>();
         if let Ok(mut cursor)=q.single_mut(world){cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;}
@@ -1565,6 +1565,34 @@ struct NativeNormalFootStamp {
 struct NativeStationParkedStamp{
     world:replica::WorldIdentity,source:u64,pose:Option<(usize,DVec3,DVec3,f64)>,
 }
+/// One bounded visual catch-up episode. This is presentation backpressure,
+/// not a clock/receipt: once the budget is used, only new held heat is
+/// withheld; ordinary local movement/time and previously accepted effects
+/// still use the existing authority. Only actual exact snow resets the debt.
+#[derive(Default)]
+struct PendingVisualHeatDebt { start_source:Option<u64>, frames:u8, seconds:f64 }
+impl PendingVisualHeatDebt {
+    fn admit_frame(&mut self,source:u64,dt:f64)->bool {
+        let first=*self.start_source.get_or_insert(source);
+        self.frames=self.frames.saturating_add(1);
+        if !dt.is_finite()||dt<0. {self.seconds=f64::INFINITY;return false;}
+        self.seconds+=dt.min(0.20);
+        source.checked_sub(first).is_some_and(|delta|delta<2)
+            &&self.frames<=4&&self.seconds<=0.100000001
+    }
+}
+#[test]
+fn pending_visual_heat_debt_is_bounded_and_never_uses_rollback() {
+    let mut debt=PendingVisualHeatDebt::default();
+    assert!(debt.admit_frame(5,0.02));assert!(debt.admit_frame(6,0.02));
+    assert!(!debt.admit_frame(7,0.02));assert!(!debt.admit_frame(7,0.02));assert!(!debt.admit_frame(7,0.001));
+    let mut debt=PendingVisualHeatDebt::default();assert!(debt.admit_frame(10,0.05));
+    assert!(!debt.admit_frame(10,0.06));assert!(!debt.admit_frame(9,0.0));
+    let mut debt=PendingVisualHeatDebt::default();for _ in 0..4{assert!(debt.admit_frame(1,0.001));}
+    assert!(!debt.admit_frame(1,0.001));
+    let mut debt=PendingVisualHeatDebt::default();assert!(debt.admit_frame(2,0.001));assert!(!debt.admit_frame(1,0.001));
+    let mut debt=PendingVisualHeatDebt::default();assert!(!debt.admit_frame(0,f64::NAN));
+}
 // Own one scene-aware session plus presentation-only state. No writable
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
@@ -1583,10 +1611,17 @@ struct NativeSessionPlay {
     fresh_homebase_view:bool,
     normal_foot_ready:Option<NativeNormalFootStamp>,
     normal_station_parked:Option<NativeStationParkedStamp>,
-    // Strictly separate physical-only continuation; never read by normal
-    // action/shop/heat/save/vehicle readiness or canonical authority time.
+    // Separate actual physical prefix while snow rendering catches up. The
+    // narrow local authority dispatch may consume it only after fully
+    // revalidating the exact current pair; no save/fleet/remote readiness.
     snow_motion_prior:Option<native_loading::SnowMotionPrior>,
     snow_motion_stamp:Option<(NativeNormalFootStamp,NativeStationParkedStamp)>,
+    queued_pending_visual_authority:Option<(NativeNormalFootStamp,NativeStationParkedStamp)>,
+    pending_visual_heat_debt:PendingVisualHeatDebt,
+    // Actual local held intent for existing continuous audio only, never
+    // an action/receipt grant or synthetic input during blocked frames.
+    audio_pending_held:bool,
+    audio_pending_interval:bool,
     queued: Option<(ControlFrame, f64)> ,
     // One physical E edge from the same existing local control lease.
     door_offer:bool,
@@ -2003,7 +2038,7 @@ impl NativeSessionPlay {
         }else{(None,String::new())};
         crate::global_session_bridge::start_trace(21,"from_pair map built; returning NativeSessionPlay");
         Ok(Self {
-            map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, fresh_homebase_view, normal_foot_ready:None, normal_station_parked:None,snow_motion_prior:None,snow_motion_stamp:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
+            map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, fresh_homebase_view, normal_foot_ready:None, normal_station_parked:None,snow_motion_prior:None,snow_motion_stamp:None,queued_pending_visual_authority:None,pending_visual_heat_debt:PendingVisualHeatDebt::default(),audio_pending_held:false,audio_pending_interval:false, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -3874,6 +3909,8 @@ fn native_session_input(
     game_cpu_span!("game_session_input");
     // Never replay a physical E edge after a loading/modal/focus gap.
     play.door_offer=false;
+    play.queued_pending_visual_authority=None;play.audio_pending_held=false;play.audio_pending_interval=false;
+    if play.snow_ready {play.pending_visual_heat_debt=PendingVisualHeatDebt::default();}
     // Real selected quarantine never feeds even a zero-dt foot tick.
     if play.bridge.hd_network_quarantined(){
         // Actual Host cannot poll or open any authority frame; Guest
@@ -3888,8 +3925,9 @@ fn native_session_input(
         && play.object_scene_frame==Some(pilot.frame)&&read_current&&!play.fatal_visual&&play.bridge.fault().is_none()
         &&(play.bridge.hd_combined_network_terms().is_none()||combined_static.as_ref().is_some_and(|s|s.matches(&play,pilot.frame)))
         &&normal_body_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet_gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref());
-    let motion_only=!scene_ready&&pending_snow_motion_stamp_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet.as_deref());
-    if !scene_ready&&play.bridge.configured_heat_capability() {
+    let pending_candidate=!scene_ready&&read_current&&world.center.is_some()
+        &&pending_snow_motion_stamp_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet.as_deref());
+    if !scene_ready&&!pending_candidate&&play.bridge.configured_heat_capability() {
         let NativeSessionPlay{controls,bridge,..}=&mut *play;
         let _=controls.invalidate_configured_scene(bridge);
     }
@@ -3982,13 +4020,13 @@ fn native_session_input(
             if edge(A::MenuActivate,&[KeyCode::Enter]) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
         }
     }
-    let enabled = (scene_ready||motion_only) && pilot.captured && window.focused && !split_paused;
+    let enabled = (scene_ready||pending_candidate) && pilot.captured && window.focused && !split_paused;
     let look_capture_eligible = pilot.captured && window.focused && !split_paused
         && use_keyboard && !play.shop && !map_blocks
         && matches!(cursor.grab_mode, CursorGrabMode::Locked);
     let mut look_delta=if use_keyboard{motion.delta}else{Vec2::ZERO};
     if let Some(s)=settings.as_ref(){look_delta*=s.mouse_sensitivity();if s.invert_y(){look_delta.y=-look_delta.y;}}
-    let (yaw_rad,pitch_rad)=play.mouse_look.sample(look_delta,look_capture_eligible,scene_ready||motion_only);
+    let (yaw_rad,pitch_rad)=play.mouse_look.sample(look_delta,look_capture_eligible,scene_ready||pending_candidate);
     let input = RuntimeInput {
         movement: MovementInput {
             forward:f64::from(held(A::Forward,&[KeyCode::KeyW]) as i32-held(A::Backward,&[KeyCode::KeyS]) as i32),
@@ -3999,7 +4037,7 @@ fn native_session_input(
             yaw_rad,
             pitch_rad,
         },
-        heat_held: scene_ready&&enabled&&heat_held&&!heat_edge,
+        heat_held: (scene_ready||pending_candidate)&&enabled&&heat_held&&!heat_edge,
         controls_enabled: enabled, shop_open: play.shop, shop_allowed: enabled, shop,
     };
     // The map's central modal decision filters only local control. Keep the
@@ -4031,14 +4069,15 @@ fn native_session_input(
         }else{input}
     }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
-    let input=if split_paused{RuntimeInput{controls_enabled:false,..default()}}else if motion_only{
-        // Deliberately keep simulation_paused below; only the separate
-        // physical-only dispatcher may consume this filtered motion.
-        RuntimeInput{movement:MovementInput{forward:input.movement.forward,right:input.movement.right,
-            yaw_rad:input.movement.yaw_rad,pitch_rad:input.movement.pitch_rad,
-            crouch:play.bridge.runtime().movement().crouched(),..default()},
-            controls_enabled:input.controls_enabled&&!input.shop_open&&!map_blocks,..default()}
-    }else{input};
+    let had_pending_candidate=pending_candidate;
+    let pending_candidate=pending_candidate&&input.controls_enabled&&!input.shop_open
+        &&input.shop.is_none()&&!map_blocks&&!split_paused;
+    let input=if split_paused||had_pending_candidate&&!pending_candidate{RuntimeInput{controls_enabled:false,..default()}}
+        else if pending_candidate{RuntimeInput{movement:input.movement,controls_enabled:true,heat_held:input.heat_held,..default()}}
+        else{input};
+    if pending_candidate {play.queued_pending_visual_authority=play.snow_motion_stamp;}
+    play.audio_pending_held=(scene_ready||pending_candidate)&&play.bridge.role()==SessionRole::Solo
+        &&!local_split&&input.controls_enabled&&!input.shop_open&&!map_blocks&&!heat_edge&&input.heat_held;
     // A held physical key belongs only to the same accepted foot controls
     // lease. The accepted gamepad already passed central neutral/modal gates;
     // don't reinterpret an arbitrary connected pad or a menu edge. Require
@@ -4053,9 +4092,9 @@ fn native_session_input(
     // One local native door action, never Fleet F or a menu edge.
     play.door_offer=(edge(A::Interact,&[KeyCode::KeyE])&&look_capture_eligible||pad.is_some_and(|p|p.interact)&&pilot.captured)
         &&scene_ready&&!map_blocks&&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
-    // Even while loading, poll the sole session once; no gameplay authority
-    // advances without a real current scene and snow presentation.
-    play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));
+    // A provisional local pending lease is validated again at dispatch.
+    // Other roles, menus and unavailable independent collision still pause.
+    play.queued = Some((ControlFrame { local: input, simulation_paused: !(scene_ready||pending_candidate) }, time.delta_secs_f64()));
 }
 fn native_session_dispatch(
     world: &mut World,
@@ -4082,8 +4121,9 @@ fn native_session_dispatch(
     let hd_remote_read=hd_remote_movement.then(||native_hd_network_activation::remote_motion_read(world)).flatten();
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let door_offer=std::mem::take(&mut play.door_offer);
+        let queued_pending=play.queued_pending_visual_authority.take();
         if play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined()&&play.bridge.role()==SessionRole::Host{
-            play.queued=None;play.revoke_jetpack_input();
+            play.queued=None;play.audio_pending_held=false;play.revoke_jetpack_input();
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
             return;
         }
@@ -4091,7 +4131,7 @@ fn native_session_dispatch(
         let split_spawn_witness=native_split::partner_spawn_witness(world,&play);
         let split_peer_ready=split_peer_witness.is_some();
         let Some((mut input, dt)) = play.queued.take() else {
-            play.revoke_jetpack_input();
+            play.audio_pending_held=false;play.revoke_jetpack_input();
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
             return;
         };
@@ -4111,7 +4151,7 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     if let Err(e)=controls.set_station_solo_seated(bridge,seated){play.fatal_visual=true;play.status=format!("Station-Sitz: {e}");return;}
                 }
-                if seated{input.local=RuntimeInput{controls_enabled:false,..default()};}
+                if seated{input.local=RuntimeInput{controls_enabled:false,..default()};play.audio_pending_held=false;}
                 // Development host shares its ONE local decor/support query.
                 // Never route a remote ray outside the proven near scene. The
                 // final multiplayer streamer must certify both observers.
@@ -4125,70 +4165,40 @@ fn native_session_dispatch(
                 let selected_hd=play.normal_tree_tag.is_some();
                 let hd_view=selected_hd_view(&play,&pilot,&stream,world.get_resource::<GlobalDecorBridge>(),
                     world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>());
-                // Pending visual snow may not authorize an ordinary tick.
-                // The independent current actual physical proof alone can
-                // move this exact local selected body, without another clock.
-                if input.simulation_paused&&input.local.controls_enabled&&!input.local.shop_open
-                    &&!input.local.heat_held&&input.local.shop.is_none()&&!seated
+                // Recheck the exact input-stage witness under the same current
+                // world/frame, active Earth row, object/decor prefix and parked
+                // body. This lease permits only this selected Solo foot tick;
+                // it does not mark the published snow current or unlock menus.
+                let parked=if station&&(!seated||selected_combined){native_fleet::NativeFleetBodyRead::current_for_dispatch(world,&play,&pilot,&stream).ok().filter(|r|r.matches(&play.bridge))}else{None};
+                let pending_visual_authority=queued_pending.is_some()&&queued_pending==play.snow_motion_stamp
+                    &&queued_pending.is_some_and(|(foot,_)|play.bridge.extended_world_identity()==Some(foot.world))
+                    &&play.bridge.extended_active_frame().is_none()&&play.bridge.confirmed_world_time().is_some()
+                    &&!input.simulation_paused&&input.local.controls_enabled&&!input.local.shop_open&&input.local.shop.is_none()&&!seated
                     &&pending_snow_motion_stamp_current(&play,&pilot,&stream,world.get_resource::<GlobalDecorBridge>(),
                         world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),world.get_resource::<fleet::Fleet>())
-                    &&native_loading::pending_snow_motion_pair(world,&play,&pilot,&stream){
-                    let (stamp,_)=play.snow_motion_stamp.expect("actual current independent physical stamp");
-                    let moved=(||->Result<_,String>{
-                        let parked=native_fleet::NativeFleetBodyRead::current_for_dispatch(world,&play,&pilot,&stream)?;
-                        if !parked.matches(&play.bridge){return Err("pending-snow parked body source changed".into());}
-                        let view=world.resource::<WorldView>();
-                        let collision=world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>().ok_or("actual pending-snow tree prefix lost")?;
-                        let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
-                        let robots=world.get_resource::<native_robots::RobotPresentation>();
-                        let settings=*play.bridge.runtime().settings();
-                        play.bridge.step_selected_solo_snow_motion(stamp.world,stamp.source,&view.terrain,&view.support,input.local.movement,dt,
-                            |from,to,height|{
-                                let Some(margin)=native_owner_trees::curve_margin(from,to,height,&settings)else{return true;};
-                                collision.sweep_foot(stamp.world,stamp.view,from,to,height,0.30,margin).blocked()
-                                    ||parked.blocks_hd_foot_sweep(from,to,height,0.30,margin)
-                                    ||industry.is_some_and(|p|p.blocks_ground(to,0.30))||robots.is_some_and(|p|p.blocks_ground(to,0.30))
-                            })
-                    })();
-                    play.revoke_jetpack_input();
-                    if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
-                    play.normal_foot_ready=None;play.normal_station_parked=None;play.snow_motion_stamp=None;
-                    if let Ok(_moved)=moved{
-                        let body=global_coop_adapter::body_pose_from_movement(play.bridge.runtime().movement(),play.bridge.runtime().settings());
-                        let foot=DVec3::from_array(body.foot_body);
-                        if let Some(dir)=foot.try_normalize(){
-                            let view=world.resource::<WorldView>();
-                            let support=view.support.support_radius(&view.terrain,dir).map(|r|dir*r).unwrap_or(foot);
-                            if let Ok(frame)=LocalFrame::from_radial(support,dir){
-                                let pose=global_coop_adapter::body_pose_camera(&body);
-                                pilot.dir=dir;pilot.heading=DVec3::from_array(body.heading);pilot.pitch=pose.forward.dot(dir).clamp(-1.,1.).asin();pilot.frame=frame;
-                                stream.set_frame(frame);stream.set_observers(&[dir]).expect("actual pending-snow sole local observer");
-                                if let Some(prior)=play.snow_motion_prior.as_mut(){prior.advance(frame,foot);}
-                                let transform=Transform::from_translation(frame.body_to_local(pose.origin_body).as_vec3())
-                                    .looking_to(frame.vector_to_local(pose.forward).as_vec3(),frame.vector_to_local(pose.up).as_vec3());
-                                // Retain the previous activation bit here. The exact
-                                // pending physical sweep just committed a body, not
-                                // a new render permit; PostUpdate validates the
-                                // rebased real resident pair and owns final visibility.
-                                let mut cameras=world.query_filtered::<&mut Transform,With<GlobalCamera>>();
-                                if let Ok(mut camera)=cameras.single_mut(world){*camera=transform;}
-                                // PostUpdate alone renews the actual optical and
-                                // physical witnesses for this new body/frame.
-                                return;
-                            }
-                        }
-                    }
-                    // A missing physical source cannot fall through to the
-                    // normal authority tick or retain a stale body witness.
-                    play.snow_motion_prior=None;return;
+                    &&native_loading::pending_snow_motion_pair(world,&play,&pilot,&stream)&&parked.is_some();
+                play.audio_pending_interval=pending_visual_authority;
+                if queued_pending.is_some()&&!pending_visual_authority {
+                    input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};
+                    play.audio_pending_held=false;
+                }
+                if pending_visual_authority {
+                    // Full normal rate movement/time is independent of the
+                    // pending visual shell. After bounded coalescing, withhold
+                    // only new held heat so exact asynchronous rows can
+                    // converge; already accepted configured effects are not
+                    // cancelled or replayed. Never fabricate a ready row.
+                    let source=play.bridge.source_sequence().expect("validated pending source");
+                    let allow_heat=play.pending_visual_heat_debt.admit_frame(source,dt);
+                    if !allow_heat {input.local.heat_held=false;}
                 }
                 let stationary_clear=normal_body_current(&play,&pilot,&stream,world.get_resource::<GlobalDecorBridge>(),
                     world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),
                     world.get_resource::<native_fleet::NativeFleetFrame>(),world.get_resource::<fleet::Fleet>(),
                     world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>(),world.get_resource::<native_fleet::NativeFleetOriginals>());
-                let parked=if station&&(!seated||selected_combined){native_fleet::NativeFleetBodyRead::current_for_dispatch(world,&play,&pilot,&stream).ok().filter(|r|r.matches(&play.bridge))}else{None};
-                let stationary_clear=stationary_clear&&(!station||seated&&!selected_combined||parked.is_some());
+                let stationary_clear=(stationary_clear||pending_visual_authority)&&(!station||seated&&!selected_combined||parked.is_some());
                 if selected_hd&&!stationary_clear{
+                    play.audio_pending_held=false;play.audio_pending_interval=false;
                     // The preceding actual scene proof is mandatory for the
                     // starting body too, not only for a later moved candidate.
                     if world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)!=play.normal_tree_tag{
@@ -4236,10 +4246,13 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                 }
-                let ready_for_audio=!seated&&!play.bridge.hd_network_quarantined()&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
+                let ready_for_audio=!seated&&!play.bridge.hd_network_quarantined()&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input,pending_visual_authority);
                 let selected_jetpack=play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected();
-                if selected_jetpack&&!scene_before{
-                    input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
+                if selected_jetpack&&!scene_before {
+                    // A visual-only foot continuation never claims paid
+                    // Jetpack controls. Real lost physical proof still pauses.
+                    if !pending_visual_authority {input.simulation_paused=true;input.local.controls_enabled=false;}
+                    play.revoke_jetpack_input();
                 }
                 // P2 submits exactly one current typed local input into the
                 // existing Host authority tick below. No second update or world.
@@ -4257,7 +4270,7 @@ fn native_session_dispatch(
                 let prior_frame=pilot.frame;
                 let prior_foot=play.bridge.runtime().movement().foot_body();
                 let current_prior=if !seated{current_local_snow_motion_prior(&play,&pilot,world.get_resource::<GlobeSnow>())}else{None};
-                let admitted_prior=if scene_before&&!input.simulation_paused&&!input.local.shop_open{current_prior}else{None};
+                let admitted_prior=if (scene_before||pending_visual_authority)&&!input.simulation_paused&&!input.local.shop_open{current_prior}else{None};
                 // Render continuity also covers the immediate successful snow swap
                 // while the independent object/physical stamp catches up.
                 let pending_camera_prior=!scene_before&&current_prior.is_some();
@@ -4562,14 +4575,15 @@ fn native_session_dispatch(
                         // later validates the current scene and guest camera again.
                         if !play.bridge.hd_network_quarantined(){
                             if !seated {
-                                native_audio::record(world,&play,&tick,input,ready_for_audio);
+                                native_audio::record(world,&play,&tick,input,ready_for_audio,pending_visual_authority);
                                 native_visuals::record_tool(world,&play,&tick,input,pilot.frame,ready_for_audio);
                             }
-                            native_configured_fx::record(world,&play,&tick,scene_before&&!seated);
+                            native_configured_fx::record(world,&play,&tick,(scene_before||pending_visual_authority)&&!seated);
                             forest_road_walk_proof::record_heat_tick(world,&play,&tick,&stream);
                         }
                     }
                     Err(e) => {
+                        play.audio_pending_held=false;play.audio_pending_interval=false;
                         if play.bridge.local_split_selected(){play.controls.discard_local_partner_input();}
                         native_book::reject_shop_result(world,&mut play);
                         play.status=e;

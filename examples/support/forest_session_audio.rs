@@ -376,11 +376,14 @@ struct NativeAudioClock {
     active:bool,
     guest_binding:Option<(Option<u64>,Option<u64>)>,
     guest_foot:Option<GuestFootAudio>,
+    // Last actually presented local station source; never inferred from an
+    // input or a stale Guest read. Reset on real lifecycle transitions.
+    local_source:Option<(replica::WorldIdentity,u64)>,
     read:Option<SessionAudioRead>,
 }
 impl NativeAudioClock {
     fn new_lifetime(&mut self)->bool {
-        self.read=None;self.serial=0;self.guest_binding=None;self.guest_foot=None;
+        self.read=None;self.serial=0;self.guest_binding=None;self.guest_foot=None;self.local_source=None;
         let Some(next)=self.generation.checked_add(1) else {self.active=false;return false;};
         self.generation=next;self.active=true;true
     }
@@ -452,7 +455,7 @@ pub(super) fn begin_session(world:&mut World) {
 }
 pub(super) fn end_session(world:&mut World) {
     if let Some(mut clock)=world.get_resource_mut::<NativeAudioClock>() {
-        clock.read=None;clock.active=false;clock.serial=0;clock.guest_binding=None;clock.guest_foot=None;
+        clock.read=None;clock.active=false;clock.serial=0;clock.guest_binding=None;clock.guest_foot=None;clock.local_source=None;
     }
 }
 pub(super) fn begin_frame(world:&mut World) {
@@ -466,11 +469,24 @@ fn current_scene(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender
         && play.bridge.fault().is_none() && play.bridge.surface().is_some()
         && (play.bridge.role()!=SessionRole::Guest||play.guest_camera_frame==Some(pilot.frame)&&view.center==Some(pilot.dir))
 }
-pub(super) fn ready_before_dispatch(world:&mut World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,input:ControlFrame)->bool {
+fn local_station_source(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
+    selected_local_snow_motion_owner(play)?;
+    Some((play.bridge.station_solo_world()?,play.bridge.source_sequence()?))
+}
+fn continuous_source_is_current(old:Option<(replica::WorldIdentity,u64)>,current:(replica::WorldIdentity,u64))->bool{
+    old.is_some_and(|(world,source)|world==current.0&&source<=current.1)
+}
+pub(super) fn ready_before_dispatch(world:&mut World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,input:ControlFrame,
+    pending_visual_authority:bool)->bool {
+    // Pending authority is already proved by the sole real dispatcher; the
+    // audio adapter still checks the exact selected local world/prior and
+    // normal modal gates. This is a read, not another heat authorization.
+    let pending=pending_visual_authority&&pilot.captured&&local_station_source(play).is_some()
+        &&current_local_snow_motion_prior(play,pilot,world.get_resource::<GlobeSnow>()).is_some();
     if !world.contains_resource::<NativeAudioClock>() || input.simulation_paused || input.local.shop_open
         || world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden())
         || world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
-        || !current_scene(play,pilot,stream,world.resource::<WorldView>()) {return false;}
+        || !(pending||current_scene(play,pilot,stream,world.resource::<WorldView>())) {return false;}
     let mut window=world.query_filtered::<&Window,With<PrimaryWindow>>();
     window.single(world).ok().is_some_and(|w|w.focused)
 }
@@ -480,7 +496,7 @@ pub(super) fn ready_before_dispatch(world:&mut World,play:&NativeSessionPlay,pil
 fn suppress_swimmer_tool_audio(read:&mut SessionAudioRead,occupied:bool) {
     if occupied {read.controls_enabled=false;read.held=false;}
 }
-pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,ready:bool) {
+pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,ready:bool,pending_visual_authority:bool) {
     if !world.get_resource::<NativeAudioClock>().is_some_and(|clock|clock.active) {return;}
     // Dispatch owns a copy of the input and may have entered the water during
     // this frame. Use the same confirmed body/hands witness as the native tool
@@ -500,7 +516,8 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
     let v8_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_action_v8_status().1;
     let v9_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().1;
     // The same resident-shell exception as input and held-tool presentation is local-only.
-    let ready=ready&&play.history_ready&&(play.scene_snow_usable()||v8_guest||v9_guest)&&!play.fatal_visual;
+    let ready=ready&&play.history_ready&&(play.scene_snow_usable()||v8_guest||v9_guest
+        ||pending_visual_authority&&local_station_source(play).is_some())&&!play.fatal_visual;
     let mut read=SessionAudioRead::from_confirmed(clock.generation,serial,ready,&play.bridge,tick,input);
     if play.bridge.role()==SessionRole::Guest{
         let current=if ready&&read.is_some()&&input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused
@@ -568,9 +585,11 @@ fn present_audio(
         (Option<Res<native_fleet::NativeFleetFrame>>,Option<Res<GlobalDecorBridge>>,
          Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,
          Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-         Option<Res<native_fleet::NativeFleetOriginals>>),Option<Res<NativeAudioGroups>>),
+         Option<Res<native_fleet::NativeFleetOriginals>>),Option<Res<NativeAudioGroups>>,
+        (Option<Res<GlobeSnow>>,Option<Res<cozy_menu::loading::LoadingScreen>>)),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players,seat_context,groups)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players,seat_context,groups,continuity)=weather_context;
+    let (snow,loading)=continuity;
     let (fleet_gate,decor,trees,collision,model_bank,models)=seat_context;
     let gain=master_volume(volume.as_deref());
     let managed=groups.is_some();
@@ -623,7 +642,8 @@ fn present_audio(
     let valid_master=gain.is_finite()&&if managed{(0. ..=1.).contains(&gain)}else{gain>0.};
     // Observe the actual accepted read while muted so its receipt/Guest
     // serial is consumed silently, not replayed on audible gain restoration.
-    let read=read.as_ref().filter(|r|r.generation==clock.generation&&valid_master&&current.is_some());
+    let accepted_read=read.as_ref().filter(|r|r.generation==clock.generation&&valid_master);
+    let read=accepted_read.filter(|_|current.is_some());
     // Never accumulate hidden/muted/disconnected movement for later replay.
     if read.is_none(){clock.guest_foot=None;}
     let weather=ambient_current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
@@ -654,7 +674,37 @@ fn present_audio(
     }
     // Do not layer the existing generic wind plus the weather mix.
     if weather.is_some() {cfg.wind_gain=0.;}
-    audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
+    // A successful normal read keeps ownership of the one existing loop.
+    // A real local pending presentation interval can keep that sink (same
+    // phase/take) but cannot start another cue, tick ToolUse or infer a hiss.
+    let pending_source=play.as_deref().and_then(|p|{
+        if read.is_some_and(|r|r.controls_enabled&&r.held&&r.supported)
+            || !(p.audio_pending_interval||!p.snow_ready)||!p.audio_pending_held
+            ||!clock.active||!camera.is_active||!window.focused||!pilot.captured||p.shop||seated
+            ||fleet.as_ref().is_none_or(|f|f.garage_open())
+            ||book.as_ref().is_none_or(|b|!b.is_hidden())||map.as_ref().is_none_or(|m|m.blocks_input())
+            ||loading.as_ref().is_none_or(|l|l.blocks_input()||l.pending())
+            ||p.bridge.runtime().movement().swimming()||!valid_master||gain<=0.
+            ||current_local_snow_motion_prior(p,&pilot,snow.as_deref()).is_none(){return None;}
+        let source=local_station_source(p)?;
+        if !continuous_source_is_current(clock.local_source,source){return None;}
+        let economy=p.bridge.economy()?;
+        let tool=economy.selected();
+        if !tool.supported||!matches!(&tool.effect,preview_economy::ForestHeatEffect::Direct){return None;}
+        let cue=cues.as_deref()?.tool(&tool.id)?;
+        if clips.get(cue).is_none(){return None;}
+        let entity=audio.pending_local_loop_entity(clock.generation,economy.selected_index(),&tool.id,cfg)?;
+        // If the actual entity disappeared, never claim continuity or respawn
+        // it from this missing read. Only normal fresh presentation may start.
+        players.get(entity).ok()?;
+        Some(source)
+    });
+    if let Some(source)=pending_source.filter(|_|audio.retain_pending_local_loop(time.delta_secs(),accepted_read)){
+        clock.local_source=Some(source);
+    }else{
+        audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
+        clock.local_source=read.and_then(|_|current).and_then(local_station_source);
+    }
     if managed&&valid_master{
         for (entity,local) in audio.live_targets(cfg).into_iter().flatten(){
             // New sinks receive local group gain at spawn and Bevy applies
@@ -835,6 +885,17 @@ mod forest_call_clock_tests {
 #[cfg(test)]
 mod swim_audio_tests {
     use super::*;
+
+    #[test]
+    fn local_continuity_source_rejects_replaced_world_and_rollback(){
+        let world=replica::WorldIdentity{epoch:3,profile:7};
+        let changed=replica::WorldIdentity{epoch:4,profile:7};
+        assert!(!continuous_source_is_current(None,(world,2)));
+        assert!(continuous_source_is_current(Some((world,2)),(world,2)));
+        assert!(continuous_source_is_current(Some((world,2)),(world,3)));
+        assert!(!continuous_source_is_current(Some((world,2)),(world,1)));
+        assert!(!continuous_source_is_current(Some((world,2)),(changed,3)));
+    }
 
     #[test]
     fn occupied_hands_gate_preserves_native_audio_read_and_guest_frontiers() {

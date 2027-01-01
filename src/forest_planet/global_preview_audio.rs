@@ -376,6 +376,17 @@ impl GlobalPreviewAudio {
         decision
     }
 
+    /// Advance only actual locally attributed positive source frontiers. A
+    /// temporarily unavailable presentation may consume a new revision silently;
+    /// resuming never replays it or drives the physical activation clock.
+    pub(crate) fn observe_local_revisions(&mut self,ground:Option<u64>,object:Option<u64>)->bool {
+        let ground_changed=ground.is_some_and(|r|r>0&&self.confirmed_revision.is_none_or(|p|r>p));
+        if let Some(rev)=ground{self.confirmed_revision=Some(self.confirmed_revision.map_or(rev,|old|old.max(rev)));}
+        let object_changed=object.is_some_and(|r|r>0&&self.confirmed_object_revision.is_none_or(|p|r>p));
+        if let Some(rev)=object{self.confirmed_object_revision=Some(self.confirmed_object_revision.map_or(rev,|old|old.max(rev)));}
+        ground_changed||object_changed
+    }
+
     /// E280 local activation/confirmed contact split. This is the native globe
     /// entry's preferred interface. Existing `tick` remains a compatibility
     /// path, with its intentionally old contact-gated semantics.
@@ -416,20 +427,7 @@ impl GlobalPreviewAudio {
             && frame.dt_s >= 0.
             && input.pulse_s.is_finite()
             && input.pulse_s > 0.;
-        let ground_changed = input
-            .confirmed_change
-            .is_some_and(|r| r > 0 && self.confirmed_revision.is_none_or(|prev| r > prev));
-        if let Some(rev) = input.confirmed_change {
-            self.confirmed_revision = Some(self.confirmed_revision.map_or(rev, |old| old.max(rev)));
-        }
-        let object_changed=confirmed_object_revision.is_some_and(|r|r>0&&self.confirmed_object_revision.is_none_or(|p|r>p));
-        if let Some(rev)=confirmed_object_revision{
-            self.confirmed_object_revision=Some(self.confirmed_object_revision.map_or(rev,|old|old.max(rev)));
-        }
-        // Both actual namespaces are observed even while disabled so stale
-        // readings cannot revive a voice. Coalesce to the one existing melt
-        // channel: no second hiss or fake paid receipt for an object mark.
-        let changed=ground_changed||object_changed;
+        let changed=self.observe_local_revisions(input.confirmed_change,confirmed_object_revision);
         self.action.advance(
             input.selected_index,
             enabled && input.held,
@@ -659,6 +657,22 @@ impl GlobalPreviewAudio {
             }
         }
         decision
+    }
+}
+
+#[cfg(test)]
+mod pending_receipt_tests {
+    use super::*;
+    #[test]
+    fn silently_consumed_real_revisions_are_not_fresh_again(){
+        let mut audio=GlobalPreviewAudio::default();
+        assert!(!audio.observe_local_revisions(None,None));
+        assert!(audio.observe_local_revisions(Some(4),Some(2)));
+        assert!(!audio.observe_local_revisions(Some(4),Some(2)));
+        assert!(!audio.observe_local_revisions(Some(3),Some(1)));
+        assert!(audio.observe_local_revisions(None,Some(3)));
+        assert!(audio.observe_local_revisions(Some(5),None));
+        assert!(audio.live_targets(GlobalAudioConfig::default()).iter().all(Option::is_none));
     }
 }
 
