@@ -38,6 +38,9 @@ const PAGE_BASE_BYTES: usize = 4 + 24 + SAMPLES * SAMPLE_BYTES + 4;
 const PAGE_MAX_BYTES: usize = 1024 * 1024;
 const HEADER_FIXED_BYTES: u64 = 8 + 4 + 4 + 4;
 const DIRECTORY_BYTES: u64 = 28;
+// Keep index I/O in whole-row blocks; payload I/O stays independent.
+const DIRECTORY_BLOCK_ROWS: usize = 2048;
+const DIRECTORY_ROW_BYTES: usize = DIRECTORY_BYTES as usize;
 const TERRAIN_SECTION: u16 = 1;
 const VEGETATION_SECTION: u16 = 2;
 
@@ -435,16 +438,33 @@ fn valid_shore(world: &WorldpackIdentity, v: SurfaceVertex, a: SurfaceVertex, b:
 struct DirectoryRow { id: ChunkId, kind: u16, offset: u64, len: u32, checksum: u64 }
 impl DirectoryRow {
     fn key(&self) -> (u16,ChunkId) { (self.kind,self.id) }
-    fn write(self, w: &mut impl Write) -> Result<(), String> {
-        let mut bytes = Vec::with_capacity(DIRECTORY_BYTES as usize);
-        put_u32(&mut bytes, self.id.0);
-        put_u16(&mut bytes, self.kind);
-        put_u16(&mut bytes, 0); // reserved
-        put_u64(&mut bytes, self.offset);
-        put_u32(&mut bytes, self.len);
-        put_u64(&mut bytes, self.checksum);
-        w.write_all(&bytes).map_err(io_error)
+    fn encode(self, bytes: &mut Vec<u8>) {
+        put_u32(bytes, self.id.0);
+        put_u16(bytes, self.kind);
+        put_u16(bytes, 0); // reserved
+        put_u64(bytes, self.offset);
+        put_u32(bytes, self.len);
+        put_u64(bytes, self.checksum);
     }
+}
+fn write_directory_padding(w: &mut impl Write, count: usize) -> Result<(),String> {
+    let zero = vec![0; count.min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES];
+    let mut remaining = count;
+    while remaining > 0 {
+        let n = remaining.min(DIRECTORY_BLOCK_ROWS);
+        w.write_all(&zero[..n * DIRECTORY_ROW_BYTES]).map_err(io_error)?;
+        remaining -= n;
+    }
+    Ok(())
+}
+fn write_directory_rows(w: &mut impl Write, rows: &[DirectoryRow]) -> Result<(),String> {
+    let mut bytes = Vec::with_capacity(rows.len().min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES);
+    for block in rows.chunks(DIRECTORY_BLOCK_ROWS) {
+        bytes.clear();
+        for row in block { row.encode(&mut bytes); }
+        w.write_all(&bytes).map_err(io_error)?;
+    }
+    Ok(())
 }
 fn pack_identity_bytes(world:&WorldpackIdentity,placement:Option<&PlacementIdentity>)->Vec<u8>{
     let mut bytes=world.bytes.clone();
@@ -509,8 +529,7 @@ fn write_sections(
     header.extend_from_slice(&identity);
     w.write_all(&header).map_err(io_error)?;
     let dir_start=header.len() as u64;
-    let zero=[0;DIRECTORY_BYTES as usize];
-    for _ in &keys{w.write_all(&zero).map_err(io_error)?;}
+    write_directory_padding(w,keys.len())?;
     let mut rows=Vec::with_capacity(keys.len());
     for (kind,id) in keys{
         // Only one bounded page built/written at a time; terrain generation
@@ -526,7 +545,7 @@ fn write_sections(
     }
     let end=w.stream_position().map_err(io_error)?;
     w.seek(SeekFrom::Start(dir_start)).map_err(io_error)?;
-    for row in rows{row.write(w)?;}
+    write_directory_rows(w,&rows)?;
     w.seek(SeekFrom::Start(end)).map_err(io_error)?;
     w.flush().map_err(io_error)
 }
@@ -579,31 +598,35 @@ impl<R:Read+Seek> WorldpackReader<R>{
         if next>file_len{return Err(bad("truncated directory"));}
         let mut rows:Vec<DirectoryRow>=Vec::with_capacity(count);
         let mut terrain_count=0usize;
-        for _ in 0..count {
-            let mut raw=[0; DIRECTORY_BYTES as usize];
-            r.read_exact(&mut raw).map_err(io_error)?;
-            let mut b=Bytes::new(&raw);
-            let id=ChunkId(b.u32()?);
-            let kind=b.u16()?;
-            if b.u16()?!=0||world.grid.cell_coords(id).is_none()
-                || rows.last().is_some_and(|p|p.key()>=(kind,id)){
-                return Err(bad("foreign, duplicate or unsorted directory entry"));
+        let mut raw = vec![0; count.min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES];
+        while rows.len() < count {
+            let n = (count - rows.len()).min(DIRECTORY_BLOCK_ROWS);
+            let block = &mut raw[..n * DIRECTORY_ROW_BYTES];
+            r.read_exact(block).map_err(io_error)?;
+            for row in block.chunks_exact(DIRECTORY_ROW_BYTES) {
+                let mut b=Bytes::new(row);
+                let id=ChunkId(b.u32()?);
+                let kind=b.u16()?;
+                if b.u16()?!=0||world.grid.cell_coords(id).is_none()
+                    || rows.last().is_some_and(|p|p.key()>=(kind,id)){
+                    return Err(bad("foreign, duplicate or unsorted directory entry"));
+                }
+                let offset=b.u64()?;
+                let len=b.u32()?;
+                let checksum=b.u64()?;
+                let len_ok=match kind{
+                    TERRAIN_SECTION=>{
+                        terrain_count+=1;
+                        (PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize))
+                    },
+                    VEGETATION_SECTION=>placement.as_ref().is_some_and(|p|p.len_allowed(len as usize)),
+                    _=>false,
+                };
+                if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
+                next=next.checked_add(u64::from(len)).ok_or_else(||bad("page interval overflow"))?;
+                if next>file_len{return Err(bad("truncated page interval"));}
+                rows.push(DirectoryRow{id,kind,offset,len,checksum});
             }
-            let offset=b.u64()?;
-            let len=b.u32()?;
-            let checksum=b.u64()?;
-            let len_ok=match kind{
-                TERRAIN_SECTION=>{
-                    terrain_count+=1;
-                    (PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize))
-                },
-                VEGETATION_SECTION=>placement.as_ref().is_some_and(|p|p.len_allowed(len as usize)),
-                _=>false,
-            };
-            if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
-            next=next.checked_add(u64::from(len)).ok_or_else(||bad("page interval overflow"))?;
-            if next>file_len{return Err(bad("truncated page interval"));}
-            rows.push(DirectoryRow{id,kind,offset,len,checksum});
         }
         if next!=file_len{return Err(bad("unindexed trailing bytes"));}
         if terrain_count==0 || (placement.is_some() && terrain_count==rows.len()){
@@ -668,4 +691,178 @@ pub fn verify_geometry(
         return Err(bad("bit-exact mesh parity failed"));
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod directory_io_tests {
+    use super::*;
+    use crate::planet_size::{PlanetSize, PlanetSizeProfiles};
+    use std::io::{self, Cursor};
+
+    // Counts actual calls to the generic I/O delegate, not estimated system
+    // calls. A limited transfer size also exercises read_exact/write_all.
+    struct CountingIo<T> {
+        inner: T,
+        reads: Vec<usize>,
+        writes: Vec<usize>,
+        max_transfer: usize,
+    }
+    impl<T> CountingIo<T> {
+        fn new(inner: T, max_transfer: usize) -> Self {
+            Self { inner, reads: Vec::new(), writes: Vec::new(), max_transfer }
+        }
+    }
+    impl<T: Read> Read for CountingIo<T> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads.push(buf.len());
+            let n = buf.len().min(self.max_transfer);
+            self.inner.read(&mut buf[..n])
+        }
+    }
+    impl<T: Write> Write for CountingIo<T> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.writes.push(buf.len());
+            self.inner.write(&buf[..buf.len().min(self.max_transfer)])
+        }
+        fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+    }
+    impl<T: Seek> Seek for CountingIo<T> {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> { self.inner.seek(pos) }
+    }
+
+    // Independently encode the original 28-byte representation with known
+    // values. No terrain payload is claimed or generated by these index tests.
+    fn rows(count: usize, first_offset: u64) -> Vec<DirectoryRow> {
+        (0..count).map(|i| DirectoryRow {
+            id: ChunkId(i as u32), kind: TERRAIN_SECTION,
+            offset: first_offset + i as u64 * PAGE_BASE_BYTES as u64,
+            len: PAGE_BASE_BYTES as u32, checksum: i as u64 + 0xabcdef0123456789,
+        }).collect()
+    }
+    fn reference_bytes(rows: &[DirectoryRow]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for row in rows {
+            raw.extend_from_slice(&row.id.0.to_le_bytes());
+            raw.extend_from_slice(&row.kind.to_le_bytes());
+            raw.extend_from_slice(&[0,0]);
+            raw.extend_from_slice(&row.offset.to_le_bytes());
+            raw.extend_from_slice(&row.len.to_le_bytes());
+            raw.extend_from_slice(&row.checksum.to_le_bytes());
+        }
+        raw
+    }
+    #[test]
+    fn directory_block_writes_preserve_format_and_bounded_tail() {
+        for count in [1, DIRECTORY_BLOCK_ROWS-1, DIRECTORY_BLOCK_ROWS,
+                      DIRECTORY_BLOCK_ROWS+1, DIRECTORY_BLOCK_ROWS*2+3] {
+            let dir = rows(count, 0x0123456789abcdef);
+            let expected = reference_bytes(&dir);
+            let calls = (0..count).step_by(DIRECTORY_BLOCK_ROWS)
+                .map(|first| (count-first).min(DIRECTORY_BLOCK_ROWS) * 28)
+                .collect::<Vec<_>>();
+            for max_transfer in [usize::MAX, 4093] {
+                let mut out = CountingIo::new(Cursor::new(Vec::new()), max_transfer);
+                write_directory_padding(&mut out,count).unwrap();
+                assert_eq!(out.inner.get_ref().as_slice(),vec![0;count*28].as_slice());
+                if max_transfer == usize::MAX { assert_eq!(out.writes,calls); }
+                out.write_all(b"payload remains untouched").unwrap();
+                out.seek(SeekFrom::Start(0)).unwrap();
+                out.writes.clear();
+                write_directory_rows(&mut out,&dir).unwrap();
+                assert_eq!(out.inner.position(), expected.len() as u64);
+                assert_eq!(&out.inner.get_ref()[..expected.len()],expected.as_slice());
+                assert_eq!(&out.inner.get_ref()[expected.len()..],b"payload remains untouched");
+                if max_transfer == usize::MAX { assert_eq!(out.writes,calls); }
+                else if count > DIRECTORY_BLOCK_ROWS { assert!(out.writes.len() > calls.len()); }
+            }
+        }
+    }
+
+    // Index-only logical-length fixture: large declared page intervals but
+    // no actual payload bytes. Reading any page cannot succeed. This is only
+    // for the directory-open contract; real page/geometry tests remain separate.
+    struct IndexOnly {
+        prefix: Cursor<Vec<u8>>,
+        logical_len: u64,
+    }
+    impl Read for IndexOnly {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { self.prefix.read(buf) }
+    }
+    impl Seek for IndexOnly {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            if pos == SeekFrom::End(0) {
+                self.prefix.set_position(self.logical_len);
+                Ok(self.logical_len)
+            } else { self.prefix.seek(pos) }
+        }
+    }
+    fn index_reader(prefix: Vec<u8>, logical_len: u64, max_transfer: usize)
+        -> CountingIo<IndexOnly> {
+        CountingIo::new(IndexOnly { prefix: Cursor::new(prefix), logical_len },max_transfer)
+    }
+    #[test]
+    fn directory_block_open_validates_across_boundaries_without_reading_payloads() {
+        let t = PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml"))
+            .unwrap().get(PlanetSize::Small).with_curated_layout().terrain(ATLAS_SEED).unwrap();
+        let world = WorldpackIdentity::from_terrain(&t).unwrap();
+        let identity = pack_identity_bytes(&world,None);
+        let count = DIRECTORY_BLOCK_ROWS+1;
+        assert!(count <= world.grid.chunk_count());
+        let mut prefix = MAGIC.to_vec();
+        put_u32(&mut prefix,WORLDPACK_VERSION);
+        put_u32(&mut prefix,identity.len() as u32);
+        put_u32(&mut prefix,count as u32);
+        prefix.extend_from_slice(&identity);
+        let dir_start = prefix.len();
+        let first = (dir_start+count*28) as u64;
+        let dir = rows(count,first);
+        prefix.extend_from_slice(&reference_bytes(&dir));
+        let logical_len = first + count as u64 * PAGE_BASE_BYTES as u64;
+        let expected_ids = dir.iter().map(|r| r.id).collect::<Vec<_>>();
+        let mut reader = WorldpackReader::open(index_reader(prefix.clone(),logical_len,usize::MAX),&t).unwrap();
+        assert_eq!(reader.chunk_ids().collect::<Vec<_>>(),expected_ids);
+        assert_eq!(reader.r.reads,vec![20,identity.len(),DIRECTORY_BLOCK_ROWS*28,28]);
+        assert_eq!(reader.r.inner.prefix.position(),first);
+        assert!(reader.vegetation_chunk_ids().next().is_none());
+        assert!(reader.read_chunk(ChunkId(0)).is_err()); // no fabricated payload
+        let reader = WorldpackReader::open(index_reader(prefix.clone(),logical_len,4093),&t).unwrap();
+        assert_eq!(reader.chunk_ids().collect::<Vec<_>>(),expected_ids);
+        assert!(reader.r.reads.len()>4); // short reads still assemble whole blocks
+
+        let reject = |raw: Vec<u8>, length: u64, why: &str| {
+            let result = WorldpackReader::open(index_reader(raw,length,usize::MAX),&t);
+            assert!(matches!(result,Err(e) if e.contains(why)),"expected rejection: {why}");
+        };
+        let boundary = dir_start + DIRECTORY_BLOCK_ROWS*28;
+        for bad_id in [DIRECTORY_BLOCK_ROWS as u32-1, DIRECTORY_BLOCK_ROWS as u32-2, u32::MAX] {
+            let mut raw = prefix.clone();
+            raw[boundary..boundary+4].copy_from_slice(&bad_id.to_le_bytes());
+            reject(raw,logical_len,"foreign, duplicate or unsorted directory entry");
+        }
+        let mut raw = prefix.clone();
+        raw[boundary+6] = 1; // reserved at the first row of the next block
+        reject(raw,logical_len,"foreign, duplicate or unsorted directory entry");
+        let mut raw = prefix.clone();
+        raw[boundary+4..boundary+6].copy_from_slice(&3u16.to_le_bytes()); // unknown section
+        reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        for bad_offset in [dir[count-1].offset-1,dir[count-1].offset+1] {
+            let mut raw = prefix.clone();
+            raw[boundary+8..boundary+16].copy_from_slice(&bad_offset.to_le_bytes());
+            reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        }
+        for bad_len in [PAGE_BASE_BYTES as u32-1,PAGE_MAX_BYTES as u32+1] {
+            let mut raw = prefix.clone();
+            raw[boundary+16..boundary+20].copy_from_slice(&bad_len.to_le_bytes());
+            reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        }
+        // Directory truncated mid-row (including a lying/short I/O source),
+        // and complete directory with too few/too many logical payload bytes.
+        for short in [dir_start+DIRECTORY_BLOCK_ROWS*28-1,boundary+5] {
+            reject(prefix[..short].to_vec(),short as u64,"truncated directory");
+            reject(prefix[..short].to_vec(),logical_len,"worldpack I/O:");
+        }
+        reject(prefix.clone(),logical_len-1,"truncated page interval");
+        reject(prefix,logical_len+1,"unindexed trailing bytes");
+    }
 }
