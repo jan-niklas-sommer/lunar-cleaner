@@ -2191,6 +2191,14 @@
       "text": "Main ebf4cc58: real Medium V2 native 059e93fa 34.040m sync route 1295 frames ZERO world-layer/center/owner-foot losses vs prior1661/3527, effective .779→2.184m/s. Async residual 9 road-pending frames remains, live V2 HD Solo default strict sync. Main final user-approved ring actual startup gate PASS6509ms; first globe frame still blank and native ice aspect mismatch being corrected within child. Both walking native exit1 only missing one duplicate screenshot (real motion/layer evidence recorded), no full E250 acceptance. Paid transform source included but real paid native still open. Remaining performance trace & optical gate parity in core.",
       "commit": "ebf4cc58",
       "at": "2026-12-31T23:12:28+00:00"
+    },
+    {
+      "id": "kernteam-c3bb5ea0dc32",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User resumed work, shared all-tool optical candidate d611af3c pinned in separate feature branch, central native compile running. User Lava Gun log 41 Work-only retry recoveries, visual blank proven, no permanent mesh cap. Please avoid overlapping central gate/QA paths; root conducting actual all-tool native acceptance.",
+      "commit": "d611af3c",
+      "at": "2027-01-01T10:08:20+00:00"
     }
   ],
   "claims": [
@@ -2480,14 +2488,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Audit adaptive mesh workloads and persistent last drawable geometry for every heat source; exact bounded progress and seams.",
-      "updated": "2027-01-01T09:58:49+00:00"
+      "note": "f2dde7c3 source+exact boundary-row cache tests; no mesh limits changed, native/CPU gates pending.",
+      "updated": "2027-01-01T10:08:11+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2596,14 +2604,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "Analyze closed Chrome trace and real user replay logs; all-tool verification matrix, distinct evidence.",
-      "updated": "2027-01-01T09:58:52+00:00"
+      "note": "4cdfb78a actual walk Chrome 754 intervals p95 14.35ms, coating 41/40.7ms, road 38.7/37.9ms; 50/50 Python; user Lava log 41 recoveries no broad acceptance.",
+      "updated": "2027-01-01T10:08:14+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2948,15 +2956,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Shared native camera/world render continuity for every melt source; no authority bypass.",
-      "updated": "2027-01-01T09:58:40+00:00"
+      "note": "41bb74a2 source ready; actual optical lease separated from authority, committed motion only, actual published terrain frame; native combined build pending.",
+      "updated": "2027-01-01T10:08:01+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -2974,8 +2982,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -2984,28 +2992,28 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Continuous-fire and all-tool actual native regression harness; async queue coalescing audit; only reserved support files.",
-      "updated": "2027-01-01T09:58:43+00:00"
+      "note": "d611af3c actual 14-tool native sustained input/receipts/final visualization proof and remote case, source ready; native gates pending.",
+      "updated": "2027-01-01T10:08:05+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "Audit and correct physical-only gameplay bridge across sustained melt; authoritative heat and clock unchanged while gate closed.",
-      "updated": "2027-01-01T09:58:46+00:00"
+      "note": "Read-only exact bridge audit: no authority defect or source changes; keep strict collision/clock/economy; combined native gates pending.",
+      "updated": "2027-01-01T10:08:08+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "Audit owner-tree current physical/visual witness under sustained melt and movement; scoped no unsafe readiness.",
-      "updated": "2027-01-01T09:58:55+00:00"
+      "note": "Read-only audit complete, exact prefix preserved, local actual stream epoch and current pose validated; source unchanged.",
+      "updated": "2027-01-01T10:08:17+00:00"
     }
   ],
   "acks": [
@@ -3227,5 +3235,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T09:58:57+00:00"
+  "reported_at": "2027-01-01T10:08:22+00:00"
 }
