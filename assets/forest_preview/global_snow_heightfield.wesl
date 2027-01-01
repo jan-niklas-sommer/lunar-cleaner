@@ -91,13 +91,31 @@ fn displaced(p:vec3<f32>,uv:vec2<f32>,normal:vec3<f32>)->vec3<f32> {
     return p+normal*depth;
 }
 @if(SNOW_CONTOUR_WALL)
-struct ContourVertex { position:vec3<f32>, normal:vec3<f32>, id:f32, }
+struct ContourVertex { position:vec3<f32>, normal:vec3<f32>, id:f32, along:f32, }
 @if(SNOW_CONTOUR_WALL)
-fn wall_texels_live(record:ContourWallRecord)->bool {
+fn wall_texels_live(record:ContourWallRecord,along:f32)->bool {
     // Record contains exact positive/zero neighboring texels (may be gutters)
     // from the same immutable texture frontier. Old/stale records must never
     // create inactive or phantom shadow walls.
-    let pair=vec4<i32>(record.edge_texels);
+    var pair=vec4<i32>(record.edge_texels);
+    // Simple runs preserve all canonical cell adjacency. The local raster
+    // along-coordinate picks the positive/zero pair for THIS fragment, not
+    // merely the first pair of an entire merged wall. Legacy rows remain exact.
+    if record.support0.w==1.0 {
+        let length=i32(record.bary_a.z);
+        if length<=0 || length>8192 {return false;}
+        let step=vec2<i32>(record.bary_a.xy);
+        // Endpoint can be clipped inside a canonical cell at chunk borders.
+        // Use interpolated actual page UV and core dimensions, not t*length.
+        let x_axis=step.x!=0;
+        let dim=select(core_and_visible.y,core_and_visible.x,x_axis);
+        let first=select(pair.y,pair.x,x_axis);
+        let sign=select(step.y,step.x,x_axis);
+        let texel=i32(floor(clamp(along,0.0,1.0)*f32(dim)))+1;
+        let index=clamp((texel-first)*sign,0,length-1);
+        let offset=step*index;
+        pair+=vec4<i32>(offset,offset);
+    }
     let upper=vec2<i32>(core_and_visible.xy)+vec2<i32>(1);
     if any(pair.xy<vec2<i32>(0)) || any(pair.zw<vec2<i32>(0)) {return false;}
     if any(pair.xy>upper) || any(pair.zw>upper) {return false;}
@@ -107,7 +125,7 @@ fn wall_texels_live(record:ContourWallRecord)->bool {
 fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     let index=u32(slot.x);
     if index>=arrayLength(&contour_walls) {
-        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x);
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0);
     }
     let record=contour_walls[index];
     // Fixed-capacity lease padding is a zero record. Its equal texel pair
@@ -116,7 +134,21 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     // zero barycentric/support/outward vector. Keep the fragment's exact
     // positive/zero texture guard even for these non-rasterizing slots.
     if all(record.edge_texels.xy==record.edge_texels.zw) {
-        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x);
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0);
+    }
+    if record.support0.w==1.0 {
+        let corner=u32(slot.y);
+        let at_b=corner==1u || corner==3u;
+        let bottom=select(record.support0.xyz,record.support1.xyz,at_b);
+        let endpoint=select(record.uv_oct0,record.uv_oct1,at_b);
+        let support_normal=decode_normal(endpoint.zw);
+        // Straight vertical chord: no per-cell support triangle splitting.
+        // Height/lighting use the same authored Earth normals and frost mask,
+        // but internal kinks are deliberately only a visual approximation.
+        let point=select(bottom,displaced(bottom,endpoint.xy,support_normal),corner>=2u);
+        let scatter_normal=normalize(record.outward.xyz*0.35+support_normal*0.65);
+        let along=select(endpoint.y,endpoint.x,record.bary_a.x!=0.0);
+        return ContourVertex(point,scatter_normal,slot.x,along);
     }
     let p0=record.support0.xyz;let p1=record.support1.xyz;let p2=record.support2.xyz;
     // DO NOT evaluate a new height at the boundary point: the actual top is
@@ -151,7 +183,7 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     let support_normal=normalize(decode_normal(record.uv_oct0.zw)*weights.x
         +decode_normal(record.uv_oct1.zw)*weights.y+decode_normal(record.uv_oct2.zw)*weights.z);
     let scatter_normal=normalize(n*0.35+support_normal*0.65);
-    return ContourVertex(point,scatter_normal,slot.x);
+    return ContourVertex(point,scatter_normal,slot.x,0.0);
 }
 @vertex
 fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
@@ -181,7 +213,7 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     out.uv=raw.uv;
     out.uv_b=raw.uv_b;
     @if(SNOW_CONTOUR_WALL)
-    out.color=vec4<f32>(wall.id,0.0,1.0,1.0);
+    out.color=vec4<f32>(wall.id,wall.along,1.0,1.0);
     @if(!SNOW_CONTOUR_WALL)
     out.color=raw.color;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
@@ -201,7 +233,7 @@ fn require_visible_frost(projective:vec4<f32>) {
     @if(SNOW_CONTOUR_WALL) {
         let id=u32(round(projective.x));
         if id>=arrayLength(&contour_walls) {discard;}
-        if !wall_texels_live(contour_walls[id]) {discard;}
+        if !wall_texels_live(contour_walls[id],projective.y) {discard;}
     }
     @if(!SNOW_CONTOUR_WALL) {
         let uv=projective.xy/projective.z;
