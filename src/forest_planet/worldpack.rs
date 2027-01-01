@@ -27,9 +27,11 @@ pub const WORLDPACK_VERSION: u32 = 1;
 pub const WORLDPACK_PLACEMENT_VERSION: u32 = 2;
 /// V3 adds only an offline opt-in road-graph fixture section, not a shipping profile.
 pub const WORLDPACK_ROAD_FIXTURE_VERSION: u32 = 3;
+/// Original village and selected V2 composition fixture, not a shipping profile.
+pub const WORLDPACK_VILLAGE_FIXTURE_VERSION: u32 = 4;
 #[path = "worldpack_layout.rs"]
 pub mod road_graph;
-use road_graph::{RoadFixture, RoadLookup, RoadManifest, RoadPage};
+use road_graph::{RoadFixture, RoadLookup, RoadManifest, RoadPage, VillageFixture, VillageManifest, VillagePage};
 #[path = "worldpack_placement.rs"]
 pub mod placement;
 use placement::{PlacementIdentity, PlacementWorld, VegetationPage};
@@ -49,6 +51,7 @@ const DIRECTORY_ROW_BYTES: usize = DIRECTORY_BYTES as usize;
 const TERRAIN_SECTION: u16 = 1;
 const VEGETATION_SECTION: u16 = 2;
 const ROAD_SECTION: u16 = 3;
+const VILLAGE_SECTION:u16 = 4;
 
 // Stable content checksum for accidental corruption and conservative build
 // incompatibility. NOT a cryptographic signature/authentication boundary.
@@ -483,6 +486,9 @@ fn pack_identity_bytes(world:&WorldpackIdentity,placement:Option<&PlacementIdent
 fn extend_road_identity(identity:&mut Vec<u8>,road:Option<&RoadManifest>){
     if let Some(r)=road { put_u32(identity,r.key.len() as u32); identity.extend_from_slice(&r.key); }
 }
+fn extend_village_identity(identity:&mut Vec<u8>,v:Option<&VillageManifest>){
+    if let Some(v)=v{put_u32(identity,v.key.len() as u32);identity.extend_from_slice(&v.key);}
+}
 fn sorted_section(
     world:&WorldpackIdentity,kind:u16,ids:&[ChunkId],
 )->Result<Vec<(u16,ChunkId)>,String>{
@@ -502,7 +508,7 @@ pub fn bake_worldpack(
     w: &mut (impl Write + Seek), terrain: &ForestTerrain, ids: &[ChunkId],
 ) -> Result<(), String> {
     let world=WorldpackIdentity::from_terrain(terrain)?;
-    write_sections(w,terrain,&world,ids,None,&[],None,&[])
+    write_sections(w,terrain,&world,ids,None,&[],None,&[],None,&[])
 }
 
 /// Same directory, same terrain payload, explicit V2 placement identity.
@@ -512,7 +518,7 @@ pub fn bake_worldpack_with_vegetation(
     w:&mut (impl Write+Seek),binding:&PlacementWorld<'_>,
     terrain_ids:&[ChunkId],vegetation_ids:&[ChunkId],
 )->Result<(),String>{
-    write_sections(w,binding.terrain,&binding.world,terrain_ids,Some(binding),vegetation_ids,None,&[])
+    write_sections(w,binding.terrain,&binding.world,terrain_ids,Some(binding),vegetation_ids,None,&[],None,&[])
 }
 
 /// Exact road owner rows and endpoint references in the original container.
@@ -522,13 +528,23 @@ pub fn bake_road_fixture(
     vegetation_ids:&[ChunkId], road_ids:&[ChunkId],
 )->Result<(),String>{
     let b=&fixture.binding;
-    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(fixture),road_ids)
+    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(fixture),road_ids,None,&[])
 }
 
+/// V4 shares the exact V2/V3 sources and makes an additional village directory range mandatory.
+#[cfg(not(feature="shipping"))]
+pub fn bake_village_fixture(
+    w:&mut(impl Write+Seek),fixture:&VillageFixture<'_>,terrain_ids:&[ChunkId],
+    vegetation_ids:&[ChunkId],road_ids:&[ChunkId],village_ids:&[ChunkId],
+)->Result<(),String>{
+    let b=&fixture.roads.binding;
+    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(&fixture.roads),road_ids,Some(fixture),village_ids)
+}
 fn write_sections(
     w:&mut (impl Write+Seek),terrain:&ForestTerrain,world:&WorldpackIdentity,
     terrain_ids:&[ChunkId],binding:Option<&PlacementWorld<'_>>,vegetation_ids:&[ChunkId],
     roads:Option<&RoadFixture<'_>>,road_ids:&[ChunkId],
+    villages:Option<&VillageFixture<'_>>,village_ids:&[ChunkId],
 )->Result<(),String>{
     let mut keys=sorted_section(world,TERRAIN_SECTION,terrain_ids)?;
     if binding.is_some(){
@@ -540,12 +556,17 @@ fn write_sections(
         if binding.is_none(){return Err(bad("roads require placement binding"));}
         keys.extend(sorted_section(world,ROAD_SECTION,road_ids)?);
     } else if !road_ids.is_empty(){return Err(bad("missing road fixture binding"));}
+    if villages.is_some(){
+        if roads.is_none(){return Err(bad("villages require road fixture binding"));}
+        keys.extend(sorted_section(world,VILLAGE_SECTION,village_ids)?);
+    }else if !village_ids.is_empty(){return Err(bad("missing village fixture binding"));}
     if w.seek(SeekFrom::End(0)).map_err(io_error)? != 0 {
         return Err(bad("required fresh empty output"));
     }
     let mut identity=pack_identity_bytes(world,binding.map(|b|b.identity.as_ref()));
     extend_road_identity(&mut identity,roads.map(|r|r.manifest.as_ref()));
-    let version=if roads.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if binding.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+    extend_village_identity(&mut identity,villages.map(|v|v.manifest.as_ref()));
+    let version=if villages.is_some(){WORLDPACK_VILLAGE_FIXTURE_VERSION}else if roads.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if binding.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
     let mut header=Vec::new();
     header.extend_from_slice(MAGIC);
     put_u32(&mut header,version);
@@ -563,6 +584,7 @@ fn write_sections(
             TERRAIN_SECTION=>TerrainPage::bake(world,terrain,id)?.encode()?,
             VEGETATION_SECTION=>binding.ok_or_else(||bad("missing placement binding"))?.generate(id)?.encode()?,
             ROAD_SECTION=>roads.ok_or_else(||bad("missing road fixture"))?.payload(id),
+            VILLAGE_SECTION=>villages.ok_or_else(||bad("missing village fixture"))?.payload(id),
             _=>return Err(bad("unknown section")),
         };
         let offset=w.stream_position().map_err(io_error)?;
@@ -587,31 +609,39 @@ pub struct WorldpackReader<R>{
     terrain_count:usize,
     vegetation_end:usize,
     road_manifest:Option<Arc<RoadManifest>>,
+    road_end:usize,
+    village_manifest:Option<Arc<VillageManifest>>,
 }
 impl<R:Read+Seek> WorldpackReader<R>{
     /// Original terrain-only reader. Explicit V2 packs cannot be opened here.
     pub fn open(r:R,expected:&ForestTerrain)->Result<Self,String>{
-        Self::open_sections(r,WorldpackIdentity::from_terrain(expected)?,None,None)
+        Self::open_sections(r,WorldpackIdentity::from_terrain(expected)?,None,None,None)
     }
 
     /// The caller must supply the actual finalized binding, or an explicitly
     /// distinct nonshipping fixture binding. Never trust a pack as the world
     /// source; discard the reader on a true layout/owner replacement.
     pub fn open_with_vegetation(r:R,expected:&PlacementWorld<'_>)->Result<Self,String>{
-        Self::open_sections(r,expected.world.clone(),Some(expected.identity.clone()),None)
+        Self::open_sections(r,expected.world.clone(),Some(expected.identity.clone()),None,None)
     }
     /// Same independently prepared nonshipping source. V2 and V3 are not interchangeable.
     #[cfg(not(feature="shipping"))]
     pub fn open_road_fixture(r:R,f:&RoadFixture<'_>)->Result<Self,String>{
-        Self::open_sections(r,f.binding.world.clone(),Some(f.binding.identity.clone()),Some(f.manifest.clone()))
+        Self::open_sections(r,f.binding.world.clone(),Some(f.binding.identity.clone()),Some(f.manifest.clone()),None)
+    }
+    #[cfg(not(feature="shipping"))]
+    pub fn open_village_fixture(r:R,f:&VillageFixture<'_>)->Result<Self,String>{
+        let b=&f.roads.binding;
+        Self::open_sections(r,b.world.clone(),Some(b.identity.clone()),Some(f.roads.manifest.clone()),Some(f.manifest.clone()))
     }
     fn open_sections(
         mut r:R,world:WorldpackIdentity,placement:Option<Arc<PlacementIdentity>>,
-        road_manifest:Option<Arc<RoadManifest>>,
+        road_manifest:Option<Arc<RoadManifest>>,village_manifest:Option<Arc<VillageManifest>>,
     )->Result<Self,String>{
         let mut identity=pack_identity_bytes(&world,placement.as_deref());
         extend_road_identity(&mut identity,road_manifest.as_deref());
-        let version=if road_manifest.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if placement.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+        extend_village_identity(&mut identity,village_manifest.as_deref());
+        let version=if village_manifest.is_some(){WORLDPACK_VILLAGE_FIXTURE_VERSION}else if road_manifest.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if placement.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
         let file_len=r.seek(SeekFrom::End(0)).map_err(io_error)?;
         r.seek(SeekFrom::Start(0)).map_err(io_error)?;
         let mut fixed=[0;HEADER_FIXED_BYTES as usize];
@@ -624,7 +654,7 @@ impl<R:Read+Seek> WorldpackReader<R>{
             return Err(bad("foreign identity length"));
         }
         let count=usize::try_from(b.u32()?).map_err(|_|bad("directory count overflow"))?;
-        let limit=world.grid.chunk_count()*if road_manifest.is_some(){3}else if placement.is_some(){2}else{1};
+        let limit=world.grid.chunk_count()*if village_manifest.is_some(){4}else if road_manifest.is_some(){3}else if placement.is_some(){2}else{1};
         if count==0||count>limit{return Err(bad("directory count bound"));}
         let mut actual_identity=vec![0;identity.len()];
         r.read_exact(&mut actual_identity).map_err(io_error)?;
@@ -634,6 +664,7 @@ impl<R:Read+Seek> WorldpackReader<R>{
         let mut rows:Vec<DirectoryRow>=Vec::with_capacity(count);
         let mut terrain_count=0usize;
         let mut vegetation_count=0usize;
+        let mut road_count=0usize;
         let mut raw = vec![0; count.min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES];
         while rows.len() < count {
             let n = (count - rows.len()).min(DIRECTORY_BLOCK_ROWS);
@@ -659,8 +690,12 @@ impl<R:Read+Seek> WorldpackReader<R>{
                         vegetation_count+=1;
                         placement.as_ref().is_some_and(|p|p.len_allowed(len as usize))
                     },
-                    ROAD_SECTION=>road_manifest.as_ref().is_some_and(|m|
-                        road_graph::len_allowed(len as usize) && m.expected(id)==checksum),
+                    ROAD_SECTION=>{
+                        road_count+=1;
+                        road_manifest.as_ref().is_some_and(|m|road_graph::len_allowed(len as usize)&&m.expected(id)==checksum)
+                    },
+                    VILLAGE_SECTION=>village_manifest.as_ref().is_some_and(|m|
+                        road_graph::village_len_allowed(len as usize)&&m.expected(id)==checksum),
                     _=>false,
                 };
                 if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
@@ -671,11 +706,13 @@ impl<R:Read+Seek> WorldpackReader<R>{
         }
         if next!=file_len{return Err(bad("unindexed trailing bytes"));}
         let vegetation_end=terrain_count+vegetation_count;
+        let road_end=vegetation_end+road_count;
         if terrain_count==0 || (placement.is_some() && vegetation_count==0)
-            || (road_manifest.is_some() && vegetation_end==rows.len()){
+            || (road_manifest.is_some() && road_count==0)
+            || (village_manifest.is_some() && road_end==rows.len()){
             return Err(bad("required section missing"));
         }
-        Ok(Self{r,world,placement,rows,terrain_count,vegetation_end,road_manifest})
+        Ok(Self{r,world,placement,rows,terrain_count,vegetation_end,road_manifest,road_end,village_manifest})
     }
     /// Terrain IDs only, preserving the original V1 API.
     pub fn chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
@@ -685,7 +722,15 @@ impl<R:Read+Seek> WorldpackReader<R>{
         self.rows[self.terrain_count..self.vegetation_end].iter().map(|r|r.id)
     }
     pub fn road_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
-        self.rows[self.vegetation_end..].iter().map(|r|r.id)
+        self.rows[self.vegetation_end..self.road_end].iter().map(|r|r.id)
+    }
+    pub fn village_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
+        self.rows[self.road_end..].iter().map(|r|r.id)
+    }
+    pub fn read_village(&mut self,id:ChunkId)->Result<Option<VillagePage>,String>{
+        if self.village_manifest.is_none(){return Err(bad("pack has no village fixture section"));}
+        let Some(raw)=self.read_payload(VILLAGE_SECTION,id)? else{return Ok(None);};
+        VillagePage::decode(self.world.grid,id,&raw).map(Some)
     }
     pub fn read_roads(&mut self,id:ChunkId)->Result<Option<RoadPage>,String>{
         if self.road_manifest.is_none(){return Err(bad("pack has no road graph fixture section"));}

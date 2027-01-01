@@ -365,10 +365,79 @@ fn road_pilot(t:&ForestTerrain)->Result<(),String>{
     Ok(())
 }
 
+/// Real anchors across the whole original graph; selected canonical V2 settlement
+/// rows replayed bit-exactly without a second expensive layout or placement cook.
+#[cfg(not(feature="shipping"))]
+fn village_pilot(t:&ForestTerrain,cap:&str)->Result<(),String>{
+    use worldpack::{bake_village_fixture,road_graph::{RoadFixture,VillageFixture,RoadLookup}};
+    let layout=fixture_layout(t)?;
+    let g=grid(t)?;
+    let mut selected=layout.villages().iter().filter(|a|!a.is_homebase).map(|a|a.id).collect::<Vec<_>>();
+    selected.sort_unstable();
+    if cap!="all"{
+        let n=cap.parse::<usize>().map_err(|_|err("village cap must be integer or all"))?;
+        if n>selected.len(){return Err(err("village cap exceeds genuine ordinary village count"));}
+        selected.truncate(n);
+    }
+    let f=VillageFixture::from_layout(t,&layout,&selected)?;
+    let selected=selected.into_iter().collect::<BTreeSet<_>>();
+    let actual_ids=f.village_ids().collect::<BTreeSet<_>>();
+    let mut vacancy=(0..g.chunk_count() as u32).map(ChunkId).filter(|id|!actual_ids.contains(id));
+    let empty=vacancy.next().ok_or_else(||err("no empty village owner cell"))?;
+    let missing=vacancy.next().ok_or_else(||err("no second empty village cell"))?;
+    let mut ids=actual_ids.iter().copied().collect::<Vec<_>>();ids.push(empty);
+    let roads=f.road_ids().collect::<Vec<_>>();
+    let mut raw=Cursor::new(Vec::new());
+    bake_village_fixture(&mut raw,&f,&[empty],&[missing],&roads,&ids)?;
+    let len=raw.get_ref().len();
+    let w3=RoadFixture::from_layout(t,&layout)?;
+    if WorldpackReader::open_road_fixture(Cursor::new(raw.get_ref()),&w3).is_ok(){
+        return Err(err("V4 to V3 downgrade"));
+    }
+    let mut r=WorldpackReader::open_village_fixture(raw,&f)?;
+    if r.village_chunk_ids().len()!=ids.len()||r.road_chunk_ids().collect::<Vec<_>>()!=roads
+        ||r.vegetation_chunk_ids().collect::<Vec<_>>()!=[missing]||r.chunk_ids().collect::<Vec<_>>()!=[empty]
+        ||r.read_village(ChunkId(u32::MAX)).is_ok()||r.read_village(missing)?.is_some(){
+        return Err(err("village sections or foreign/missing semantics"));
+    }
+    let empty_page=r.read_village(empty)?.ok_or_else(||err("missing known empty owner"))?;
+    if empty_page.anchor.is_some()||empty_page.composition.is_some(){return Err(err("wrong empty village semantics"));}
+    f.verify(&empty_page)?;
+    let (mut anchors,mut composed,mut station,mut buildings,mut plazas,mut decor,mut paths)=(0,0,0,0,0,0,0);
+    let mut building_ids=BTreeSet::new();
+    let mut decor_ids=BTreeSet::new();
+    for &source in layout.villages(){
+        let p=r.read_village(ChunkId(source.id.0))?.ok_or_else(||err("lost village source cell"))?;
+        f.verify(&p)?; // byte equality includes every f64 bit (including signed zero) and all actual pose/path fields
+        if p.anchor!=Some(source){return Err(err("original village anchor parity"));}
+        anchors+=1; station+=usize::from(source.is_homebase);
+        if p.composition.is_some()!=selected.contains(&source.id){return Err(err("wrong selected/unprepared status"));}
+        if let Some(v)=p.composition{
+            composed+=1;
+            for x in v.buildings.buildings{
+                buildings+=1;paths+=x.entry_directions.len();
+                let original=layout.road_by_id(x.road).ok_or_else(||err("foreign building road"))?;
+                if !building_ids.insert(x.id)||r.lookup_road(x.road)?!=RoadLookup::Present(*original){return Err(err("building identity/road parity"));}
+            }
+            if let Some(p)=v.plaza{
+                plazas+=1;paths+=p.road_approach.len();
+                let original=layout.road_by_id(p.road).ok_or_else(||err("foreign plaza road"))?;
+                if r.lookup_road(p.road)?!=RoadLookup::Present(*original){return Err(err("plaza road parity"));}
+            }
+            for d in v.decor_anchors{
+                decor+=1;if !decor_ids.insert((source.id,d.slot)){return Err(err("duplicate stable village decor identity"));}
+            }
+        }
+    }
+    if anchors!=actual_ids.len()||composed!=selected.len()||station!=1{return Err(err("village source coverage mismatch"));}
+    println!("offline NONSHIPPING village anchors={anchors} composed={composed} ordinary_unprepared={} homebase_anchor_only={station} buildings={buildings} plazas={plazas} decor={decor} path_points={paths} bytes={len}; no finalized station or product activation",anchors-composed-station);
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let a = std::env::args().skip(1).collect::<Vec<_>>();
     if a.len() < 3 {
-        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
+        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | village-pilot <assets> <size> [count|all] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
     }
     let table = PlanetSizeProfiles::load(Path::new(&a[1]))?;
     let t = selected(&table,size_key(&a[2])?)?;
@@ -395,6 +464,8 @@ fn run() -> Result<(), String> {
             } else { bounded_ids(g,&t,&a[4..])? };
             verify_ids(&mut reader,&t,&ids)
         },
+        #[cfg(not(feature="shipping"))]
+        "village-pilot" if (3..=4).contains(&a.len())=>village_pilot(&t,a.get(3).map_or("1",String::as_str)),
         #[cfg(not(feature="shipping"))]
         "road-pilot" if a.len()==3=>road_pilot(&t),
         #[cfg(not(feature="shipping"))]

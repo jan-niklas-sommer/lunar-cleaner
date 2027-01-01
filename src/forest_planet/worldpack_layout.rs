@@ -180,3 +180,333 @@ mod tests{
         assert!(owner(g,RoadId(u64::MAX)).is_err());
     }
 }
+
+
+// W3b. One independently versioned village cell section, same container.
+// The owner cell is the original village/node ID. This is not a spatial
+// building visibility or footprint-overlap query.
+use crate::layout::{VillageAnchor, VillageId};
+use crate::preview_world_placements::{
+    Footprint, PlacementId, VillageArchetype, VillageBuildings, VillageDecorAnchor,
+    VillageDecorKind, VillageLayoutV2, VillagePlaza, WorldBuilding, VILLAGE_LAYOUT_V2_VERSION,
+};
+use bevy::math::DVec2;
+
+const VILLAGE_PAGE_VERSION:u16=1;
+const VILLAGE_HEADER:usize=7;
+const VILLAGE_LIMIT:usize=16*1024;
+const MAX_ROUTE_POINTS:usize=64;
+/// Original V2 family slots from the generated authored CabinData catalogue.
+/// No paths from the pack are accepted. Changing the catalogue/slot recipe
+/// changes the source identity and requires an explicit compatible recook.
+fn model_for_slot(slot:u8)->Option<&'static str>{
+    Some(match slot{
+        32=>"villages/haeuser/huette_foerster",
+        33=>"villages/haeuser/huette_kraeuter",
+        34=>"villages/haeuser/huette_fischer",
+        35=>"villages/haeuser/huette_weber",
+        36=>"villages/haeuser/huette_ausguck",
+        37=>"villages/haeuser/huette_baecker",
+        48=>"villages/nebengebaeude/scheune",
+        49=>"villages/nebengebaeude/schuppen",
+        _=>return None,
+    })
+}
+pub(super) fn village_len_allowed(n:usize)->bool{
+    (VILLAGE_HEADER..=VILLAGE_LIMIT).contains(&n)
+}
+/// None anchor = a *present*, known empty owner cell. A present anchor with
+/// no composition is NOT equivalent to a populated or empty final village.
+/// In particular the actual homebase site is ANCHOR ONLY (station unproved).
+#[derive(Clone, Debug)]
+pub struct VillagePage{
+    pub chunk:ChunkId,
+    pub anchor:Option<VillageAnchor>,
+    pub composition:Option<VillageLayoutV2>,
+}
+fn read_bool(b:&mut Bytes<'_>)->Result<bool,String>{
+    match b.take::<1>()?[0]{0=>Ok(false),1=>Ok(true),_=>Err(bad("invalid village boolean"))}
+}
+fn uint8(b:&mut Bytes<'_>)->Result<u8,String>{Ok(b.take::<1>()?[0])}
+fn pose_ok(dir:DVec3, ground:DVec3, heading:DVec3)->bool{
+    valid_unit(dir)&&ground.is_finite()&&ground.length()>0.0
+        &&ground.normalize().distance(dir)<=1e-8
+        &&valid_unit(heading)&&heading.dot(dir).abs()<=1e-8
+}
+fn route_ok(v:&[DVec3])->bool{
+    (2..=MAX_ROUTE_POINTS).contains(&v.len())&&v.iter().copied().all(valid_unit)
+}
+fn write_route(out:&mut Vec<u8>,v:&[DVec3]){
+    put_u16(out,v.len() as u16);
+    for &p in v{put_dir(out,p);}
+}
+fn read_route(b:&mut Bytes<'_>)->Result<Vec<DVec3>,String>{
+    let n=usize::from(b.u16()?);
+    if !(2..=MAX_ROUTE_POINTS).contains(&n){return Err(bad("village route bound"));}
+    let v=(0..n).map(|_|b.dir()).collect::<Result<Vec<_>,_>>()?;
+    if !route_ok(&v){return Err(bad("invalid village route direction"));}
+    Ok(v)
+}
+fn decor_kind(slot:u8)->Option<VillageDecorKind>{
+    use VillageDecorKind::*;
+    Some(match slot{0=>Well,1|2=>Bench,3=>Sign,4=>Planter,5=>Lantern,6=>Woodpile,7=>Mailbox,8=>Fence,_=>return None})
+}
+fn decor_byte(k:VillageDecorKind)->u8{
+    use VillageDecorKind::*;
+    match k{Well=>0,Bench=>1,Sign=>2,Planter=>3,Lantern=>4,Woodpile=>5,Mailbox=>6,Fence=>7}
+}
+impl VillagePage{
+    fn empty(chunk:ChunkId)->Self{Self{chunk,anchor:None,composition:None}}
+    fn check(&self,g:ChunkGrid)->Result<(),String>{
+        if g.cell_coords(self.chunk).is_none(){return Err(bad("foreign village cell"));}
+        let Some(a)=self.anchor else{
+            if self.composition.is_some(){return Err(bad("composition without village anchor"));}
+            return Ok(());
+        };
+        if a.id.0!=self.chunk.0||a.node.0!=self.chunk.0||g.cell_for(a.direction)!=Some(self.chunk)
+            ||!pose_ok(a.direction,a.ground_position,a.access_heading)
+            ||!a.clearing_radius_m.is_finite()||a.clearing_radius_m<=0.
+            ||!(0.0..=90.0).contains(&a.sampled_max_slope_deg)
+            ||!a.sampled_relief_m.is_finite()||a.sampled_relief_m<0. {
+            return Err(bad("invalid village owner/anchor"));
+        }
+        let Some(v)=&self.composition else{return Ok(());};
+        let b=&v.buildings;
+        let home_count=b.buildings.iter().filter(|x|(32..=37).contains(&x.id.slot)).count();
+        let other_count=b.buildings.len()-home_count;
+        if a.is_homebase||v.version!=VILLAGE_LAYOUT_V2_VERSION||b.seed!=ATLAS_SEED||b.village!=a.id
+            ||home_count!=b.homes||home_count>4||other_count!=usize::from(b.outbuilding)
+            ||b.buildings.windows(2).any(|p|p[0].id>=p[1].id){
+            return Err(bad("foreign, duplicate or unfinalized station composition"));
+        }
+        for r in &b.buildings{
+            let f=r.footprint;
+            if r.id.seed!=b.seed||r.id.village!=b.village||model_for_slot(r.id.slot)!=Some(r.model)
+                ||!pose_ok(r.direction,r.ground_position,r.front_heading)
+                ||!f.min.is_finite()||!f.max.is_finite()||f.min.x>=f.max.x||f.min.y>=f.max.y
+                ||owner(g,r.road).is_err()||!r.foundation_relief_m.is_finite()||r.foundation_relief_m<0.
+                ||!route_ok(&r.entry_directions){return Err(bad("invalid village building record"));}
+        }
+        if v.decor_anchors.len()>9||v.decor_anchors.windows(2).any(|s|s[0].slot>=s[1].slot){
+            return Err(bad("invalid or duplicate decor slots"));
+        }
+        if let Some(p)=&v.plaza{
+            if !valid_unit(p.center_direction)||!p.ground_position.is_finite()||p.ground_position.length()<=0.
+                ||p.ground_position.normalize().distance(p.center_direction)>1e-8
+                ||!p.radius_m.is_finite()||!p.max_well_radius_m.is_finite()||p.max_well_radius_m<=0.
+                ||p.max_well_radius_m>=p.radius_m||owner(g,p.road).is_err()||!route_ok(&p.road_approach)
+                ||v.decor_anchors.first().is_none_or(|d|d.slot!=0||!bits_eq(d.direction,p.center_direction)
+                    ||!bits_eq(d.ground_position,p.ground_position)
+                    ||d.max_radius_m.to_bits()!=p.max_well_radius_m.to_bits()){
+                return Err(bad("invalid plaza/well support"));
+            }
+        }else if !v.decor_anchors.is_empty(){return Err(bad("decor without plaza"));}
+        for r in &v.decor_anchors{
+            if decor_kind(r.slot)!=Some(r.kind)||!pose_ok(r.direction,r.ground_position,r.heading)
+                ||!r.max_radius_m.is_finite()||r.max_radius_m<=0.{return Err(bad("invalid village decor role"));}
+        }
+        Ok(())
+    }
+    fn bytes(&self)->Vec<u8>{
+        let mut b=Vec::new();
+        put_u32(&mut b,self.chunk.0);put_u16(&mut b,VILLAGE_PAGE_VERSION);
+        b.push(u8::from(self.anchor.is_some())+u8::from(self.composition.is_some()));
+        if let Some(a)=self.anchor{
+            // Stable ID and node are losslessly derived from the validated cell owner.
+            put_dir(&mut b,a.direction);put_dir(&mut b,a.ground_position);
+            put_dir(&mut b,a.access_heading);b.push(u8::from(a.is_homebase));
+            for x in [a.clearing_radius_m,a.sampled_max_slope_deg,a.sampled_relief_m]{put_f64(&mut b,x);}
+        }
+        if let Some(v)=&self.composition{
+            // Canonical route/version/roles, never a path string or inferred orientation.
+            put_u32(&mut b,v.version);
+            b.push(match v.archetype{VillageArchetype::Courtyard=>0,VillageArchetype::LaneHamlet=>1,VillageArchetype::ForkMarket=>2});
+            b.push(v.buildings.homes as u8);b.push(u8::from(v.buildings.outbuilding));b.push(v.buildings.buildings.len() as u8);
+            for r in &v.buildings.buildings{
+                b.push(r.id.slot);put_dir(&mut b,r.direction);put_dir(&mut b,r.ground_position);put_dir(&mut b,r.front_heading);
+                for x in [r.footprint.min.x,r.footprint.min.y,r.footprint.max.x,r.footprint.max.y]{put_f64(&mut b,x);}
+                put_u64(&mut b,r.road.0);put_f64(&mut b,r.foundation_relief_m);write_route(&mut b,&r.entry_directions);
+            }
+            b.push(u8::from(v.plaza.is_some()));
+            if let Some(p)=&v.plaza{
+                put_dir(&mut b,p.center_direction);put_dir(&mut b,p.ground_position);
+                put_f64(&mut b,p.radius_m);put_f64(&mut b,p.max_well_radius_m);
+                put_u64(&mut b,p.road.0);write_route(&mut b,&p.road_approach);
+            }
+            b.push(v.decor_anchors.len() as u8);
+            for d in &v.decor_anchors{
+                b.push(d.slot);b.push(decor_byte(d.kind));put_dir(&mut b,d.direction);put_dir(&mut b,d.ground_position);
+                put_dir(&mut b,d.heading);put_f64(&mut b,d.max_radius_m);
+            }
+        }
+        b
+    }
+    pub(super) fn decode(g:ChunkGrid,chunk:ChunkId,raw:&[u8])->Result<Self,String>{
+        if !village_len_allowed(raw.len()){return Err(bad("village page bound"));}
+        let mut b=Bytes::new(raw);
+        if ChunkId(b.u32()?)!=chunk||b.u16()?!=VILLAGE_PAGE_VERSION{return Err(bad("foreign village page or version"));}
+        let state=uint8(&mut b)?;
+        if state>2{return Err(bad("unknown village page state"));}
+        let id=VillageId(chunk.0);
+        let anchor=if state!=0{Some(VillageAnchor{id,node:NodeId(chunk.0),direction:b.dir()?,ground_position:b.dir()?,
+            access_heading:b.dir()?,is_homebase:read_bool(&mut b)?,clearing_radius_m:b.f64()?,
+            sampled_max_slope_deg:b.f64()?,sampled_relief_m:b.f64()?})}else{None};
+        let composition=if state==2{
+            let version=b.u32()?;
+            if version!=VILLAGE_LAYOUT_V2_VERSION{return Err(bad("unknown village layout version"));}
+            let archetype=match uint8(&mut b)?{0=>VillageArchetype::Courtyard,1=>VillageArchetype::LaneHamlet,
+                2=>VillageArchetype::ForkMarket,_=>return Err(bad("unknown village archetype"))};
+            let homes=usize::from(uint8(&mut b)?);let outbuilding=read_bool(&mut b)?;let n=usize::from(uint8(&mut b)?);
+            if n>5||homes>4||homes+usize::from(outbuilding)!=n{return Err(bad("village building bound"));}
+            let mut buildings=Vec::with_capacity(n);
+            for _ in 0..n{
+                let slot=uint8(&mut b)?;
+                let model=model_for_slot(slot).ok_or_else(||bad("unknown authored model slot"))?;
+                buildings.push(WorldBuilding{id:PlacementId{seed:ATLAS_SEED,village:id,slot},model,
+                    direction:b.dir()?,ground_position:b.dir()?,front_heading:b.dir()?,
+                    footprint:Footprint{min:DVec2::new(b.f64()?,b.f64()?),max:DVec2::new(b.f64()?,b.f64()?)},
+                    road:RoadId(b.u64()?),foundation_relief_m:b.f64()?,entry_directions:read_route(&mut b)?});
+            }
+            let plaza=if read_bool(&mut b)?{Some(VillagePlaza{center_direction:b.dir()?,ground_position:b.dir()?,
+                radius_m:b.f64()?,max_well_radius_m:b.f64()?,road:RoadId(b.u64()?),road_approach:read_route(&mut b)?})}else{None};
+            let n=usize::from(uint8(&mut b)?);
+            if n>9{return Err(bad("village decor bound"));}
+            let mut decor_anchors=Vec::with_capacity(n);
+            for _ in 0..n{
+                let slot=uint8(&mut b)?;
+                let kind=decor_kind(slot).ok_or_else(||bad("unknown decor slot"))?;
+                if decor_byte(kind)!=uint8(&mut b)?{return Err(bad("decor slot/kind mismatch"));}
+                decor_anchors.push(VillageDecorAnchor{slot,kind,direction:b.dir()?,ground_position:b.dir()?,
+                    heading:b.dir()?,max_radius_m:b.f64()?});
+            }
+            Some(VillageLayoutV2{version,archetype,buildings:VillageBuildings{seed:ATLAS_SEED,village:id,homes,outbuilding,buildings},plaza,decor_anchors})
+        }else{None};
+        if !b.rest.is_empty(){return Err(bad("unindexed trailing village bytes"));}
+        let page=Self{chunk,anchor,composition};page.check(g)?;Ok(page)
+    }
+}
+pub(super) struct VillageManifest{
+    pub(super) key:Vec<u8>,
+    pages:BTreeMap<ChunkId,u64>,
+}
+impl VillageManifest{
+    pub(super) fn expected(&self,id:ChunkId)->u64{
+        self.pages.get(&id).copied().unwrap_or_else(||checksum(&VillagePage::empty(id).bytes()))
+    }
+}
+pub struct VillageFixture<'a>{
+    pub(super) roads:RoadFixture<'a>,
+    pub(super) manifest:Arc<VillageManifest>,
+    pages:BTreeMap<ChunkId,VillagePage>,
+}
+impl<'a> VillageFixture<'a>{
+    /// Offline selected original layout once. All village anchors are represented;
+    /// cook only explicitly selected ordinary villages. A station is never fabricated.
+    #[cfg(not(feature="shipping"))]
+    pub fn from_layout(t:&'a ForestTerrain,layout:&'a ForestLayout,selected:&[VillageId])->Result<Self,String>{
+        let roads=RoadFixture::from_layout(t,layout)?;
+        let g=roads.binding.world.grid;
+        let mut pages=BTreeMap::<ChunkId,VillagePage>::new();
+        let wanted:std::collections::BTreeSet<_>=selected.iter().copied().collect();
+        if wanted.len()!=selected.len()||wanted.len()>layout.villages().len(){
+            return Err(bad("duplicate/excess village composition request"));
+        }
+        for &a in layout.villages(){
+            let chunk=ChunkId(a.id.0);
+            let page=VillagePage{chunk,anchor:Some(a),composition:None};
+            page.check(g)?;
+            if pages.insert(chunk,page).is_some(){return Err(bad("duplicate village source ID"));}
+        }
+        if layout.villages().iter().filter(|a|a.is_homebase).count()!=1
+            ||wanted.iter().any(|id|pages.get(&ChunkId(id.0)).and_then(|p|p.anchor).is_none_or(|a|a.is_homebase)){
+            return Err(bad("foreign village or station composition request"));
+        }
+        for id in wanted{
+            let p=pages.get_mut(&ChunkId(id.0)).ok_or_else(||bad("missing selected village"))?;
+            let composition=crate::preview_world_placements::place_village_v2(layout,t,id)?;
+            // Each canonical path is tied to an actual stable road of this world.
+            if composition.buildings.buildings.iter().any(|b|layout.road_by_id(b.road).is_none())
+                ||composition.plaza.as_ref().is_some_and(|p|layout.road_by_id(p.road).is_none()){
+                return Err(bad("village refers to foreign road"));
+            }
+            p.composition=Some(composition);p.check(g)?;
+        }
+        let mut sums=BTreeMap::new();let mut hash=0xcbf29ce484222325;
+        for (&id,p) in &pages{
+            let raw=p.bytes();
+            if !village_len_allowed(raw.len()){return Err(bad("village recipe exceeds page budget"));}
+            let sum=checksum(&raw);sums.insert(id,sum);
+            hash=mix_hash(hash,&id.0.to_le_bytes());hash=mix_hash(hash,&sum.to_le_bytes());
+        }
+        static SOURCE:OnceLock<u64>=OnceLock::new();
+        let mut key=Vec::from(&b"W3-VILLAGE-FIXTURE"[..]);put_u16(&mut key,VILLAGE_PAGE_VERSION);
+        put_u32(&mut key,VILLAGE_LAYOUT_V2_VERSION);
+        put_u64(&mut key,*SOURCE.get_or_init(||[
+            &include_bytes!("preview_world_placements.rs")[..],&include_bytes!("preview_building_data.rs")[..],
+            &include_bytes!("world_design/village_layout.rs")[..],&include_bytes!("worldpack_layout.rs")[..],
+        ].into_iter().fold(0xcbf29ce484222325, mix_normalized_source)));
+        put_u64(&mut key,pages.len() as u64);put_u64(&mut key,hash);
+        Ok(Self{roads,manifest:Arc::new(VillageManifest{key,pages:sums}),pages})
+    }
+    pub(super) fn payload(&self,id:ChunkId)->Vec<u8>{
+        self.pages.get(&id).map(VillagePage::bytes).unwrap_or_else(||VillagePage::empty(id).bytes())
+    }
+    pub fn village_ids(&self)->impl Iterator<Item=ChunkId>+'_ {self.pages.keys().copied()}
+    pub fn road_ids(&self)->impl Iterator<Item=ChunkId>+'_ {self.roads.occupied()}
+    /// Exact roundtrip against all original in-memory typed source rows from
+    /// this single cook, avoiding a second costly procedural layout/composition.
+    pub fn verify(&self,page:&VillagePage)->Result<(),String>{
+        page.check(self.roads.binding.world.grid)?;
+        if page.bytes()!=self.payload(page.chunk){return Err(bad("bit-exact village source parity failed"));}
+        Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod village_codec_tests{
+    use super::*;
+    #[test]
+    fn exact_village_codec_bounds_roles_and_absence(){
+        // Pure structural test; not presented as an actual generated village.
+        let g=ChunkGrid::new(12).unwrap();let chunk=ChunkId(0);let q=g.center(chunk).unwrap();
+        let other=g.neighbors(chunk).unwrap()[0];let end=g.center(other).unwrap();
+        let heading=(end-q*end.dot(q)).normalize();
+        let road=RoadId(u64::from(other.0));let id=VillageId(0);
+        let anchor=VillageAnchor{id,node:NodeId(0),direction:q,ground_position:q*1000.,access_heading:heading,
+            is_homebase:false,clearing_radius_m:50.,sampled_max_slope_deg:1.,sampled_relief_m:-0.0};
+        let building=WorldBuilding{id:PlacementId{seed:ATLAS_SEED,village:id,slot:32},model:model_for_slot(32).unwrap(),
+            direction:q,ground_position:q*1000.,front_heading:heading,footprint:Footprint{min:DVec2::splat(-1.),max:DVec2::ONE},
+            road,entry_directions:vec![q,end],foundation_relief_m:-0.0};
+        let composition=VillageLayoutV2{version:VILLAGE_LAYOUT_V2_VERSION,archetype:VillageArchetype::Courtyard,
+            buildings:VillageBuildings{seed:ATLAS_SEED,village:id,buildings:vec![building],homes:1,outbuilding:false},
+            plaza:Some(VillagePlaza{center_direction:q,ground_position:q*1000.,radius_m:4.,max_well_radius_m:2.,
+                road,road_approach:vec![q,end]}),
+            decor_anchors:vec![VillageDecorAnchor{slot:0,kind:VillageDecorKind::Well,direction:q,
+                ground_position:q*1000.,heading,max_radius_m:2.}]};
+        let p=VillagePage{chunk,anchor:Some(anchor),composition:Some(composition)};
+        let bytes=p.bytes();let decoded=VillagePage::decode(g,chunk,&bytes).unwrap();
+        assert_eq!(decoded.bytes(),bytes);
+        assert_eq!(decoded.anchor.unwrap().sampled_relief_m.to_bits(),(-0.0f64).to_bits());
+        let empty=VillagePage::empty(chunk);assert!(VillagePage::decode(g,chunk,&empty.bytes()).unwrap().anchor.is_none());
+        let pending=VillagePage{chunk,anchor:Some(anchor),composition:None};
+        let got=VillagePage::decode(g,chunk,&pending.bytes()).unwrap();assert_eq!(got.anchor,Some(anchor));assert!(got.composition.is_none());
+        let mut bad=p.clone();bad.anchor.as_mut().unwrap().is_homebase=true;
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        let mut bad=p.clone();let b=&mut bad.composition.as_mut().unwrap().buildings;
+        b.buildings.push(b.buildings[0].clone());b.homes+=1;
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        let mut bad=p.clone();bad.composition.as_mut().unwrap().buildings.buildings[0].id.slot=255;
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        let mut bad=p.clone();let d=&mut bad.composition.as_mut().unwrap().decor_anchors;d.push(d[0]);
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        let mut bad=p.clone();bad.composition.as_mut().unwrap().plaza=None;
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        let mut bad=p.clone();bad.composition.as_mut().unwrap().buildings.buildings[0].entry_directions=vec![q;65];
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        assert!(VillagePage::decode(g,ChunkId(u32::MAX),&bytes).is_err());
+        let mut bad=bytes.clone();bad[4]^=1;assert!(VillagePage::decode(g,chunk,&bad).is_err());
+        let mut bad=bytes.clone();bad.push(0);assert!(VillagePage::decode(g,chunk,&bad).is_err());
+        assert!(VillagePage::decode(g,chunk,&bytes[..bytes.len()-1]).is_err());
+    }
+}
