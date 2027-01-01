@@ -71,3 +71,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 - [Vertiefter Snow-Audit](../abnahme/alw-snow-adaptive-audit-20270101.md): vorhandenes adaptives Raster, exakte CPU-Zustände, Page-Integration, GPU-residente sparse Masken. Isoliert 91,8% weniger Vertices bei 128 Pulsen, kein FPS-Versprechen.
 - **P0 Large-Blocker unabhängig quellstatisch bestätigt**: regulärer Near-32-Tri min. 131044 Suchzellen > 65536 vor adaptivem Clear-Shortcut; normaler Exact-Pfad behält altes Mesh bei Complexity. Kernteam besitzt aktuelle Frost-/Worker-Dateien; Bitte im bestehenden Pfad berücksichtigen (keine neue Architektur, kein Raster-Downgrade).
 - User beauftragt sequenzielle Umsetzung, ein gemeinsamer Entwicklungsstapel; Doti reserviert zunächst disjunkten Large-Nassglanz-Fix. Weitere Pakete nach aktuellem Stand und Board, kein konkurrierender Auftrag.
+
+### 2027-01-01 13:39 UTC – Doti – PERF-V1-LARGE-WETNESS
+- Candidate 061041cfb3b5cd3648328444c25438bd81ff23da (feature/doti-performance-sequential-20270101), Large exponent 20 and exact tile/metadata guard matched to CPU. 3/3 static Python contract tests passed independently twice, diff check green. No WESL/native execution. Lasse integrates, actual Medium/Large wetness witness still pending.
+- Next source package B2 in own Motion scope, only global_movement.rs; respect existing support/terrain and central E353 reservations.
