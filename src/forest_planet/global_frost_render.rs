@@ -943,13 +943,37 @@ const MAX_CACHE_TILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 8192;
 type TileWitness = (FrostTileKey, Option<FrostTileState>);
 
+// Native transient triangle cache only: a compact exact key/tag witness for
+// absent (all full), clear, or an immutable shared mixed tile version. The
+// independent paged output witness above/below retains its original format.
+// A mixed version is NEVER identified by a digest alone; its complete byte
+// array is stored once per actual key and version, and compared on every hit.
+type CachedTileWitness = (FrostTileKey, u32);
+const TILE_ABSENT: u32 = 0;
+const TILE_CLEAR: u32 = 1;
+#[derive(Debug)]
+struct SharedMixedTile {
+    bytes: Box<[u8]>,
+    users: usize,
+}
+impl SharedMixedTile {
+    // Account exact boxed byte length and a conservative allocation/header
+    // and record/key charge. Map node count is additionally bounded by this
+    // charge and each owning per-triangle reference.
+    fn charge(len: usize) -> usize {
+        len + std::mem::size_of::<Self>()
+            + std::mem::size_of::<(FrostTileKey, u32)>()
+            + 4 * std::mem::size_of::<usize>()
+    }
+}
+
 #[derive(Debug)]
 struct CachedExactRefinement {
     triangle: RefinementTriangle,
     preserve: [bool; 3],
-    tiles: Vec<TileWitness>,
+    tiles: Box<[CachedTileWitness]>,
     exact: ExactRefinement,
-    bytes: usize,
+    bytes: usize, // per-entry key/tag storage only; mixed pool charged once
 }
 
 impl CachedExactRefinement {
@@ -958,6 +982,7 @@ impl CachedExactRefinement {
         triangle: &RefinementTriangle,
         frost: &FrostSurface,
         preserve: [bool; 3],
+        shared: &BTreeMap<(FrostTileKey, u32), SharedMixedTile>,
     ) -> bool {
         self.preserve == preserve
             && self.triangle.chunk == triangle.chunk
@@ -970,7 +995,15 @@ impl CachedExactRefinement {
             && self
                 .tiles
                 .iter()
-                .all(|(key, expected)| frost.tile_state(*key) == Some(expected.as_ref()))
+                .all(|&(key, tag)| match (tag, frost.tile_state(key)) {
+                    (TILE_ABSENT, Some(None)) | (TILE_CLEAR, Some(Some(FrostTileState::Clear))) => {
+                        true
+                    }
+                    (tag, Some(Some(FrostTileState::Mixed(actual)))) if tag > TILE_CLEAR => shared
+                        .get(&(key, tag))
+                        .is_some_and(|row| row.bytes.as_ref() == actual.as_slice()),
+                    _ => false,
+                })
     }
 }
 
@@ -984,6 +1017,8 @@ pub struct ExactRefinementCache {
     vertices: usize,
     indices: usize,
     tile_bytes: usize,
+    mixed_tiles: BTreeMap<(FrostTileKey, u32), SharedMixedTile>,
+    next_mixed_id: u32,
 }
 
 impl ExactRefinementCache {
@@ -1005,7 +1040,96 @@ impl ExactRefinementCache {
             self.vertices -= old.exact.mesh.vertices.capacity();
             self.indices -= old.exact.mesh.indices.capacity();
             self.tile_bytes -= old.bytes;
+            // Old invalid versions remain alive as long as any other entry
+            // owns them. Release exactly once on the final reference.
+            for &(key, tag) in old.tiles.iter() {
+                if tag <= TILE_CLEAR {
+                    continue;
+                }
+                let pool_key = (key, tag);
+                let row = self
+                    .mixed_tiles
+                    .get_mut(&pool_key)
+                    .expect("owned exact tile version");
+                row.users -= 1;
+                if row.users == 0 {
+                    let old = self
+                        .mixed_tiles
+                        .remove(&pool_key)
+                        .expect("last exact tile version");
+                    self.tile_bytes -= SharedMixedTile::charge(old.bytes.len());
+                }
+            }
         }
+    }
+
+    fn mixed_id(&self, key: FrostTileKey, bytes: &[u8]) -> Option<u32> {
+        self.mixed_tiles
+            .range((key, TILE_CLEAR + 1)..=(key, u32::MAX))
+            .find_map(|(&(_, tag), row)| (row.bytes.as_ref() == bytes).then_some(tag))
+    }
+
+    fn additional_witness_bytes(
+        &self,
+        refs: &[(FrostTileKey, Option<&FrostTileState>)],
+    ) -> Option<usize> {
+        let mut bytes = refs
+            .len()
+            .checked_mul(std::mem::size_of::<CachedTileWitness>())?;
+        let mut new_versions = 0u32;
+        for &(key, state) in refs {
+            if let Some(FrostTileState::Mixed(v)) = state {
+                if self.mixed_id(key, v).is_none() {
+                    bytes = bytes.checked_add(SharedMixedTile::charge(v.len()))?;
+                    new_versions = new_versions.checked_add(1)?;
+                }
+            }
+        }
+        // If a monotonic version counter could ever exhaust, simply do not
+        // retain this result. The ordinary exact geometry remains usable.
+        self.next_mixed_id
+            .max(TILE_CLEAR + 1)
+            .checked_add(new_versions)?;
+        Some(bytes)
+    }
+
+    fn retain_witnesses(
+        &mut self,
+        refs: &[(FrostTileKey, Option<&FrostTileState>)],
+    ) -> Box<[CachedTileWitness]> {
+        let mut tiles = Vec::with_capacity(refs.len());
+        for &(key, state) in refs {
+            let tag = match state {
+                None => TILE_ABSENT,
+                Some(FrostTileState::Clear) => TILE_CLEAR,
+                Some(FrostTileState::Mixed(v)) => {
+                    if let Some(tag) = self.mixed_id(key, v) {
+                        self.mixed_tiles
+                            .get_mut(&(key, tag))
+                            .expect("exact mixed version")
+                            .users += 1;
+                        tag
+                    } else {
+                        let tag = self.next_mixed_id.max(TILE_CLEAR + 1);
+                        self.next_mixed_id = tag.checked_add(1).expect("admitted version count");
+                        let old = self.mixed_tiles.insert(
+                            (key, tag),
+                            SharedMixedTile {
+                                bytes: v.clone().into_boxed_slice(),
+                                users: 1,
+                            },
+                        );
+                        debug_assert!(old.is_none());
+                        self.tile_bytes += SharedMixedTile::charge(v.len());
+                        tag
+                    }
+                }
+            };
+            tiles.push((key, tag));
+        }
+        let tiles = tiles.into_boxed_slice();
+        self.tile_bytes += tiles.len() * std::mem::size_of::<CachedTileWitness>();
+        tiles
     }
 
     fn resolve(
@@ -1018,7 +1142,7 @@ impl ExactRefinementCache {
         later_priority: &[usize],
     ) -> Result<ExactRefinement, RefinementError> {
         if let Some(entry) = self.entries.get(&original_index) {
-            if entry.matches(triangle, frost, preserve) {
+            if entry.matches(triangle, frost, preserve, &self.mixed_tiles) {
                 let mut exact = entry.exact.clone();
                 exact.reused = true;
                 return Ok(exact);
@@ -1036,41 +1160,49 @@ impl ExactRefinementCache {
                 }
             }
         }
-        let mut tiles = Vec::with_capacity(keys.len());
-        let mut payload_bytes = 0usize;
-        for key in keys {
-            let state = frost
-                .tile_state(key)
-                .ok_or(RefinementError::InvalidInput)?
-                .cloned();
-            payload_bytes += match &state {
-                Some(FrostTileState::Mixed(v)) => v.capacity(),
-                _ => 0,
-            };
-            tiles.push((key, state));
-        }
-        let bytes = payload_bytes + std::mem::size_of::<TileWitness>() * tiles.capacity();
+        // Borrow the current authoritative bytes until the fit decision;
+        // do not allocate a duplicate raw tile payload for a rejected row.
+        let refs = keys
+            .into_iter()
+            .map(|key| {
+                frost
+                    .tile_state(key)
+                    .map(|state| (key, state))
+                    .ok_or(RefinementError::InvalidInput)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let cached = exact.clone();
         let vertices = cached.mesh.vertices.capacity();
         let indices = cached.mesh.indices.capacity();
         let fits = |this: &Self| {
             this.vertices + vertices <= MAX_REFINED_VERTICES
                 && this.indices + indices <= MAX_REFINED_INDICES
-                && this.tile_bytes + bytes <= MAX_CACHE_TILE_BYTES
                 && this.entries.len() < MAX_CACHE_ENTRIES
+                && this.additional_witness_bytes(&refs).is_some_and(|bytes| {
+                    bytes <= MAX_CACHE_TILE_BYTES.saturating_sub(this.tile_bytes)
+                })
         };
-        // A lower-priority new contour from the previous pass must not
-        // consume cache capacity required to reconstruct a published one.
-        for &lower in later_priority.iter().rev() {
-            if fits(self) {
-                break;
+        // Eviction may free a shared last tile version, changing the precise
+        // incremental charge. Recompute only after an actual row eviction.
+        let mut fit = fits(self);
+        if !fit {
+            for &lower in later_priority.iter().rev() {
+                if !self.entries.contains_key(&lower) {
+                    continue;
+                }
+                self.remove(lower);
+                fit = fits(self);
+                if fit {
+                    break;
+                }
             }
-            self.remove(lower);
         }
-        if fits(self) {
+        if fit {
+            let tiles = self.retain_witnesses(&refs);
+            let bytes = tiles.len() * std::mem::size_of::<CachedTileWitness>();
             self.vertices += vertices;
             self.indices += indices;
-            self.tile_bytes += bytes;
+            debug_assert!(self.tile_bytes <= MAX_CACHE_TILE_BYTES);
             self.entries.insert(
                 original_index,
                 CachedExactRefinement {
@@ -5589,6 +5721,157 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "explicit adaptive-grid-8 process mode: real dense monolithic retry proof"]
+    fn coarse_grid_dense_monolithic_retry_actual_cache() {
+        assert!(
+            process_quad_tolerance().coarse_visual_blocks,
+            "requires FOREST_SNOW_INTERIOR=adaptive-grid-8"
+        );
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let mut dirty = None::<DirtyFrostTiles>;
+        let mut paid = 0.;
+        for y in (1usize..32).step_by(2) {
+            for x in (2usize..31).step_by(4) {
+                let i = 2 * (y * 32 + x);
+                let c = triangle_source(&g, i)
+                    .iter()
+                    .map(|v| v.direction)
+                    .sum::<DVec3>()
+                    .normalize();
+                let d = frost
+                    .apply_budgeted_disc(c, (0.12 / std::f64::consts::PI).sqrt(), 0.035)
+                    .unwrap();
+                paid += d.newly_thawed_m2;
+                if let Some(q) = &mut dirty {
+                    q.merge_delta(&d).unwrap();
+                } else {
+                    dirty = Some(DirtyFrostTiles::from_delta(&d).unwrap());
+                }
+            }
+        }
+        let dirty = dirty.unwrap();
+        let snapshot = frost.snapshot();
+        let order = (0..g.earth.triangle_count()).collect::<Vec<_>>();
+        let plan = ExactFrostPagePlan::new(&g, &t, &frost, NOMINAL, &order, |tri| {
+            Ok(dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let ids = plan.selected_pages().collect::<Vec<_>>();
+        assert_eq!(ids.len(), 1010);
+        let mut unique = BTreeSet::new();
+        let mut total_refs = 0usize;
+        let mut duplicate_payload = 0usize;
+        for id in ids.iter().copied() {
+            let tri = &plan.row(id).unwrap().triangle;
+            let mut keys = BTreeSet::new();
+            for r in tri.shoulder_rects().unwrap() {
+                let (x0, x1, y0, y1) = r.tile_bounds(frost.tile_edge());
+                for x in x0..=x1 {
+                    for y in y0..=y1 {
+                        keys.insert(FrostTileKey { face: r.face, x, y });
+                    }
+                }
+            }
+            total_refs += keys.len();
+            for key in keys {
+                if let Some(FrostTileState::Mixed(v)) = frost.tile_state(key).unwrap() {
+                    duplicate_payload += v.len();
+                    unique.insert(key);
+                }
+            }
+        }
+        let unique_payload: usize = unique
+            .iter()
+            .map(|&k| match frost.tile_state(k).unwrap() {
+                Some(FrostTileState::Mixed(v)) => v.len(),
+                _ => 0,
+            })
+            .sum();
+        println!(
+            "GLOBAL_SNOW_RETRY_WITNESS selected={} paid={paid:.8} total_refs={total_refs} legacy_payload={duplicate_payload} unique_mixed={} unique_payload={unique_payload} legacy_witness_bytes={} cap={MAX_CACHE_TILE_BYTES}",
+            ids.len(),
+            unique.len(),
+            duplicate_payload + total_refs * std::mem::size_of::<TileWitness>()
+        );
+        let mut cache = ExactRefinementCache::default();
+        let mut best = 0;
+        let mut stagnant = 0;
+        let start = std::time::Instant::now();
+        let mut complete = None;
+        for pass in 1..=300 {
+            let shell = GlobalFrostShell::build_with_cached_refinement(
+                &g,
+                &t,
+                &frost,
+                NOMINAL,
+                &mut cache,
+                &order,
+                |tri| Ok(dirty.intersects_refinement(tri)?.then_some([false; 3])),
+            )
+            .unwrap();
+            let count = shell.stats.refined_triangles;
+            println!(
+                "GLOBAL_SNOW_RETRY pass={pass} exact={count}/{} reused={} work={} mesh={} entries={} tile_bytes={} cached_vertices={} cached_indices={}",
+                shell.stats.requested_exact_refinements,
+                shell.stats.reused_refinements,
+                shell.stats.deferred_work_refinements,
+                shell.stats.deferred_mesh_refinements,
+                cache.entries.len(),
+                cache.tile_bytes,
+                cache.vertices,
+                cache.indices
+            );
+            if shell.exact_candidate_complete() {
+                complete = Some(shell);
+                break;
+            }
+            if count > best {
+                best = count;
+                stagnant = 0;
+            } else {
+                stagnant += 1;
+            }
+            if stagnant >= 4 {
+                break;
+            }
+        }
+        assert_eq!(frost.snapshot(), snapshot);
+        assert_eq!(g.earth, earth);
+        println!(
+            "GLOBAL_SNOW_RETRY_RESULT complete={} best={best} entries={} tile_bytes={} wall_ms={}",
+            complete.is_some(),
+            cache.entries.len(),
+            cache.tile_bytes,
+            start.elapsed().as_millis()
+        );
+        let shell=complete.expect("actual bounded monolithic retry must converge without exceeding old witness/mesh limits");
+        assert_eq!(shell.stats.refined_triangles, ids.len());
+        assert_eq!(cache.entries.len(), ids.len());
+        assert!(cache.tile_bytes <= MAX_CACHE_TILE_BYTES);
+        assert_eq!(cache.mixed_tiles.len(), unique.len());
+        let charged = cache.entries.values().map(|v| v.bytes).sum::<usize>()
+            + cache
+                .mixed_tiles
+                .values()
+                .map(|v| SharedMixedTile::charge(v.bytes.len()))
+                .sum::<usize>();
+        assert_eq!(cache.tile_bytes, charged);
+        println!(
+            "GLOBAL_SNOW_RETRY_COMPACT refs={total_refs} bytes_per_ref={} shared_mixed={} charged={charged} cap={MAX_CACHE_TILE_BYTES}",
+            std::mem::size_of::<CachedTileWitness>(),
+            cache.mixed_tiles.len()
+        );
+        let frame =
+            LocalFrame::from_axes(g.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z).unwrap();
+        assert!(shell.to_bevy_mesh(frame).unwrap().is_some());
+    }
+
+    #[test]
     fn exact_bevel_preserves_area_and_earth_and_has_intermediate_normal_thickness() {
         let t = terrain();
         let grid = ChunkGrid::new(56).unwrap();
@@ -6356,6 +6639,97 @@ mod tests {
             .unwrap();
         assert!(!fresh.reused);
         assert_ne!(fresh.mesh, first.mesh);
+        cache.clear();
+        assert_eq!(cache.allocated_payload_bytes(), 0);
+    }
+
+    #[test]
+    fn shared_exact_mixed_versions_preserve_old_bytes_until_last_owner() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let i = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, i);
+        let center = source
+            .iter()
+            .map(|v| v.body_position)
+            .sum::<DVec3>()
+            .normalize();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        frost
+            .apply_budgeted_disc(center, (0.025 / std::f64::consts::PI).sqrt(), 0.0125)
+            .unwrap();
+        let tri = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+        let mut cache = ExactRefinementCache::default();
+        let a = cache
+            .resolve(i, &tri, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+            .unwrap();
+        let b = cache
+            .resolve(i + 1, &tri, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+            .unwrap();
+        assert_eq!(a.mesh, b.mesh);
+        let old_keys = cache.mixed_tiles.keys().copied().collect::<BTreeSet<_>>();
+        assert!(!old_keys.is_empty());
+        assert!(cache.mixed_tiles.values().all(|v| v.users == 2));
+        assert!(
+            cache.entries[&i]
+                .tiles
+                .iter()
+                .any(|&(_, tag)| tag == TILE_ABSENT)
+        );
+        let old_bytes = cache
+            .mixed_tiles
+            .iter()
+            .map(|(&k, v)| (k, v.bytes.clone()))
+            .collect::<BTreeMap<_, _>>();
+        frost
+            .apply_budgeted_disc(center, (0.025 / std::f64::consts::PI).sqrt(), 0.0125)
+            .unwrap();
+        let cur = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+        let fresh = cache
+            .resolve(i, &cur, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+            .unwrap();
+        assert!(!fresh.reused);
+        assert_ne!(fresh.mesh, a.mesh);
+        for (&key, bytes) in &old_bytes {
+            assert_eq!(
+                cache.mixed_tiles.get(&key).unwrap().bytes.as_ref(),
+                bytes.as_ref()
+            );
+        }
+        assert!(!cache.entries[&(i + 1)].matches(&cur, &frost, [false; 3], &cache.mixed_tiles));
+        let again = cache
+            .resolve(i + 1, &cur, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+            .unwrap();
+        assert!(!again.reused);
+        assert_eq!(fresh.mesh, again.mesh);
+        assert!(cache.mixed_tiles.values().all(|v| v.users == 2));
+        assert!(
+            old_keys
+                .iter()
+                .any(|key| !cache.mixed_tiles.contains_key(key))
+        );
+        // The two sentinel tags are distinguishable, exact and require no
+        // pooled byte allocation. Real local change above exercises mixed.
+        let key = cache.entries[&i]
+            .tiles
+            .iter()
+            .find(|&&(_, tag)| tag == TILE_ABSENT)
+            .unwrap()
+            .0;
+        assert_eq!(frost.tile_state(key), Some(None));
+        assert_ne!(TILE_ABSENT, TILE_CLEAR);
+        let tags = cache.retain_witnesses(&[(key, None), (key, Some(&FrostTileState::Clear))]);
+        assert_eq!(tags.as_ref(), &[(key, TILE_ABSENT), (key, TILE_CLEAR)]);
+        // Test-only sentinel references are not attached to any entry.
+        cache.tile_bytes -= tags.len() * std::mem::size_of::<CachedTileWitness>();
+        cache.remove(i);
+        assert!(cache.mixed_tiles.values().all(|v| v.users == 1));
+        cache.remove(i + 1);
+        assert!(cache.mixed_tiles.is_empty());
+        assert_eq!(cache.allocated_payload_bytes(), 0);
         cache.clear();
         assert_eq!(cache.allocated_payload_bytes(), 0);
     }

@@ -190,3 +190,73 @@ Plasma-/Wiederholungs-/Lauf- und Bildprüfung am Nutzerrechner, echte
 Kandidaten-/Worker-Cache-Recovery unter Fortschrittsänderungen, Shader- und
 GPU-/FPS-/Speichermessung. Nicht allein aus der CPU-Kapazität eine native
 Freigabe schließen. Produktionsstandard erst nach tatsächlichem Beleg.
+
+### Exact native retry witness sharing (combined b062466a)
+
+The preceding page-only dense fixture already fit the reduced geometry cap,
+but the **actual transient monolithic retry cache** separately retained a
+full cloned `Option<FrostTileState>` per triangle and halo tile. The same
+real 1,010-selection/128 partial receipts fixture requires 241,568 exact
+witness references: old reference rows 40 B each plus 765,952 B duplicated
+mixed payload = **10,428,672 B**, mathematically exceeding the unchanged
+8,388,608 B tile-witness cap even though actual new geometry fits. Only 625
+unique mixed tile keys / 160,000 B actual original mixed payload exist.
+Direct baseline actual `GlobalFrostShell::build_with_cached_refinement` on
+`adaptive-grid-8` through 90 bounded passes: 360/1,010 exact, 3,698,688 B
+tiles retained, zero Mesh deferrals, 4 new source triangles/pass. This
+baseline run was intentionally stopped before the eventual memory plateau;
+the actual complete witness size, not an observed cap-hit at pass90, proves
+insufficient old retention capacity. No logical scan-budget increase.
+
+The native cache now retains exact boxed 16-B `(FrostTileKey,tag)` rows:
+`0` means actual absent/full, `1` means actual canonical Clear, `>=2`
+references a monotonically individually identified **actual immutable mixed
+byte version** at the same actual key. Mixed byte arrays are boxed once per
+key+exact data version; every lookup compares the full actual current byte
+array (no digest-only equality or delayed notification). Separate old versions
+survive until their last retaining triangle releases them; changed bytes do
+not overwrite a still-used previous version. Per-entry exact key/tag bytes
+and unique mixed allocation/record/key overhead conservatively charged;
+oldest later-priority entry removal decrements ownership and releases only
+on the final reference, with fit recomputed after actual evictions. Source,
+ordering, preserve, canonical corners, face resolution, radius, nominal
+and all halo keys remain checked. Missing/invalid state never matches a
+sentinel. Cache clear releases all versions. Original page output/witness
+format and all geometry, clipping, shader and authority unchanged.
+
+**Actual direct CPU monolithic convergence PASS:** same genuine full dense
+fixture (1,010 selected, 4.47997771 m² paid), explicit process mode
+`FOREST_SNOW_INTERIOR=adaptive-grid-8`, actual old bounded per-chunk
+262,144 logical scan cells/pass, existing `resolve`/build/strict-publication
+path, no enlarged limits. Pass **253**: 1,010/1,010 complete, 1,008 reused,
+Work=0, Mesh=0, 114,537 retained vertices / 413,670 indices, actual
+`GlobalFrostShell::to_bevy_mesh` accepted a real complete Mesh. Entire
+bounded CPU retry sequence **3,597 ms**, 625 shared mixed versions,
+241,568 refs ×16 B, fully charged **4,070,088 B <8,388,608 B** tile cap
+(~61% less than old complete requirement). Actual independent accounting
+of each entry and shared version equals retained charge. Immutable planet
+source and exact canonical frost snapshot unchanged. This demonstrates
+true CPU candidate completion, not a native asynchronous wall-time or
+GPU/frame-rate guarantee. The remaining scheduler must continue bounded
+progress through >64 passes instead of treating forward progress as a
+terminal error; actual live heat invalidation/worker restart proof remains.
+
+**Actual changed-tile/ownership regression PASS:** two distinct cached
+original identities share the same real mixed bytes with refcount2;
+actual second local heat pulse changes mixed state, first new resolution
+rejects stale geometry, while all original bytes retained by second old
+identity stay bit-exact and second `matches` rejects; second resolves fresh
+identical geometry, obsolete versions reclaimed, surviving versions
+refcount2. Separate exact absent-vs-Clear sentinel tag test confirms
+separate tags, no pooled byte payload. Releasing first/last owner returns
+all pool/accounted payload to zero; normal clear remains zero.
+
+Direct cached CPU fixture links actual modules, no Cargo/GPU. Explicit
+ignored dense process-mode regression plus normal version/lifetime test
+both Exit0 on candidate (initial baseline intentionally fails its completion
+assertion at 90 passes). Local proof hashes:
+`retry-baseline.txt` SHA256 `2be16120678a8df1c348ac445582c0c68da051b6cc75b753b33a299315514dbf`;
+`retry-shared.txt` SHA256 `0b5f432d62ad30f2c884ba1957a092e002505850c44aa54c42d1f5846a039f47`;
+`shared-version.txt` SHA256 `163ecb9ed37183b2e1f0054db32f644d13de5c5fccd132c3260388f291a18cbc`.
+Rustfmt/Git-diff PASS. Actual native dynamic Plasma user-location proof
+remains the required gate; no shipping/default change.
