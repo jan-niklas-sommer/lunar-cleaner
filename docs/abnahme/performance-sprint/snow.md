@@ -343,3 +343,44 @@ neighbor group (same current request/frontier, all reciprocal witnesses,
 fully ready actual assets, atomic paired install/old resident retirement),
 then real repeated Plasma Recover/movement/visual proof. No source-only
 waiver, no shipping/default change.
+
+
+### 2027-01-01: continuous-fire reissue and exact local tile witnesses
+
+The actual user Lava Gun recording and its native **stderr** log show repeated
+terrain rebuild frontiers on chunk 18185. Every captured failed candidate
+recovered within a bounded retry series; the reported deferrals were Work,
+not Neighbor, Mesh or Complexity. At frontiers 24–43: 110 requested exact
+triangles, 98–106 complete initially, 4–12 Work deferrals, 94–102 reused;
+physical output had about 30k–34k vertices and 130k–150k indices. At frontiers
+35–36 `scene_wait_drop` also appears. This is not a permanent contour cap or
+an admissible reason to disable the whole world while the newest mesh is being
+computed. The existing strict candidate completeness and actual prior
+resident contract remain essential; the native presentation/physical gate is
+a separately coordinated repair.
+
+This source patch narrows only **cache invalidation**, not the exact canonical
+search, hard cell/mesh/cache budgets, visual grid, area or seam requirement.
+The original whole-tile immutable equality remains the cheap fast path. For
+fine triangles whose padded search is strictly within one cube chart, a
+changed boundary tile can be retained iff every canonical byte *inside* the
+actual padded search rectangle is still identical. The rectangular depth
+partition and shoulder kernel read exactly that region; direct source-edge
+queries are within its convex triangle plus conservative padding. The cache
+already checks original Earth geometry, source corner canonical bytes and
+preserve-chord flags. Across cube seams, or for coarse profiles, the previous
+conservative whole-tile witness still applies. No digest alone, stale tile
+state, altered authority, or fake ready row is used; shared full-byte memory
+and the 8 MiB admission bound are unchanged. This may avoid needless fresh
+work from a nearby continuous pulse inside the same tile but outside the
+triangle's actual read footprint; native timing/deferral reduction remains
+unmeasured.
+
+`fine_single_chart_cache_reuses_only_exact_unchanged_boundary_tile_rows`
+uses actual single-cell heat receipts in both legacy and compact canonical
+storage. It compares retained and independently recomputed geometry and area
+on absent-to-mixed and mixed-to-mixed outside-byte changes to the same tile;
+a change inside the read footprint must invalidate both caches even at zero
+remaining scan budget. The focused regression is supplied, not yet executed.
+Rustfmt syntax/format and Git diff checks passed; the central combined Rust
+and all-tool native acceptance gates remain open.

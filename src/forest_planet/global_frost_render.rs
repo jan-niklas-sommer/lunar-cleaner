@@ -937,8 +937,10 @@ impl ExactRefinement {
 }
 
 // Store exact, local, immutable tile witnesses rather than a lossy hash or a
-// full-planet clone. A change anywhere in a retained tile invalidates that
-// exact triangle conservatively; the shoulder halo includes other charts.
+// full-planet clone. Full-tile equality is the fast path. For a fine triangle
+// strictly inside one chart, a changed boundary tile need not invalidate
+// the exact mesh if every canonical cell in its padded search is unchanged.
+// Cube seams and coarse profiles retain conservative whole-tile equality.
 const MAX_CACHE_TILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 8192;
 type TileWitness = (FrostTileKey, Option<FrostTileState>);
@@ -967,6 +969,61 @@ impl SharedMixedTile {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CachedTileDepth<'a> {
+    Uniform(u8),
+    Mixed(&'a [u8]),
+}
+
+/// The exact clipped canonical byte rows used by the single-chart shoulder
+/// search. The full tile remains immutable and shared; this compares a local
+/// subset only when the cheap full-tile equality check already failed.
+fn same_cached_tile_rows(
+    old: CachedTileDepth<'_>,
+    new: CachedTileDepth<'_>,
+    key: FrostTileKey,
+    rect: FrostCellRect,
+    edge: u32,
+) -> bool {
+    if edge == 0 || rect.face != key.face {
+        return false;
+    }
+    let (Some(tx), Some(ty)) = (key.x.checked_mul(edge), key.y.checked_mul(edge)) else {
+        return false;
+    };
+    let (Some(ex), Some(ey)) = (tx.checked_add(edge), ty.checked_add(edge)) else {
+        return false;
+    };
+    let (x0, x1) = (rect.x0.max(tx), rect.x1.min(ex));
+    let (y0, y1) = (rect.y0.max(ty), rect.y1.min(ey));
+    if x0 >= x1 || y0 >= y1 {
+        return false;
+    }
+    let expected_len = edge as usize * edge as usize;
+    if [old, new]
+        .iter()
+        .any(|state| matches!(state, CachedTileDepth::Mixed(bytes) if bytes.len() != expected_len))
+    {
+        return false;
+    }
+    for y in y0..y1 {
+        let row = ((y - ty) * edge) as usize;
+        let range = row + (x0 - tx) as usize..row + (x1 - tx) as usize;
+        let equal = match (old, new) {
+            (CachedTileDepth::Uniform(a), CachedTileDepth::Uniform(b)) => a == b,
+            (CachedTileDepth::Mixed(a), CachedTileDepth::Mixed(b)) => a[range.clone()] == b[range],
+            (CachedTileDepth::Uniform(a), CachedTileDepth::Mixed(b))
+            | (CachedTileDepth::Mixed(b), CachedTileDepth::Uniform(a)) => {
+                b[range].iter().all(|&value| value == a)
+            }
+        };
+        if !equal {
+            return false;
+        }
+    }
+    true
+}
+
 #[derive(Debug)]
 struct CachedExactRefinement {
     triangle: RefinementTriangle,
@@ -984,26 +1041,59 @@ impl CachedExactRefinement {
         preserve: [bool; 3],
         shared: &BTreeMap<(FrostTileKey, u32), SharedMixedTile>,
     ) -> bool {
-        self.preserve == preserve
+        if !(self.preserve == preserve
             && self.triangle.chunk == triangle.chunk
             && self.triangle.source == triangle.source
             && self.triangle.cell_rect == triangle.cell_rect
             && self.triangle.canonical_depth == triangle.canonical_depth
             && self.triangle.face_resolution == triangle.face_resolution
             && self.triangle.radius_m.to_bits() == triangle.radius_m.to_bits()
-            && self.triangle.nominal_thickness_m.to_bits() == triangle.nominal_thickness_m.to_bits()
-            && self
-                .tiles
-                .iter()
-                .all(|&(key, tag)| match (tag, frost.tile_state(key)) {
-                    (TILE_ABSENT, Some(None)) | (TILE_CLEAR, Some(Some(FrostTileState::Clear))) => {
-                        true
-                    }
-                    (tag, Some(Some(FrostTileState::Mixed(actual)))) if tag > TILE_CLEAR => shared
-                        .get(&(key, tag))
-                        .is_some_and(|row| row.bytes.as_ref() == actual.as_slice()),
-                    _ => false,
-                })
+            && self.triangle.nominal_thickness_m.to_bits()
+                == triangle.nominal_thickness_m.to_bits())
+        {
+            return false;
+        }
+        // Evaluate this stricter locality witness at most once, and only if
+        // actual tile bytes differ. In the fine renderer every depth rectangle
+        // and shoulder sample is built from exactly these padded cell rows.
+        // Direct frost_at source-edge reads also stay inside the convex chart
+        // triangle's padded bounds (including the two-cell roundoff margin).
+        // Never narrow the witness near a cube seam or on coarse masks.
+        let mut local_rect = None;
+        self.tiles.iter().all(|&(key, tag)| {
+            let old = match tag {
+                TILE_ABSENT => CachedTileDepth::Uniform(FULL_FROST),
+                TILE_CLEAR => CachedTileDepth::Uniform(0),
+                _ => {
+                    let Some(row) = shared.get(&(key, tag)) else {
+                        return false;
+                    };
+                    CachedTileDepth::Mixed(row.bytes.as_ref())
+                }
+            };
+            let new = match frost.tile_state(key) {
+                Some(None) => CachedTileDepth::Uniform(FULL_FROST),
+                Some(Some(FrostTileState::Clear)) => CachedTileDepth::Uniform(0),
+                Some(Some(FrostTileState::Mixed(bytes))) => {
+                    CachedTileDepth::Mixed(bytes.as_slice())
+                }
+                None => return false,
+            };
+            if old == new {
+                return true;
+            }
+            let rect = *local_rect.get_or_insert_with(|| {
+                let n = triangle.face_resolution;
+                if n <= 8192 {
+                    return None;
+                }
+                let rects = triangle.shoulder_rects().ok()?;
+                let [r] = rects.as_slice() else { return None };
+                (r.face == triangle.cell_rect.face && r.x0 > 0 && r.y0 > 0 && r.x1 < n && r.y1 < n)
+                    .then_some(*r)
+            });
+            rect.is_some_and(|r| same_cached_tile_rows(old, new, key, r, frost.tile_edge()))
+        })
     }
 }
 
@@ -7145,6 +7235,133 @@ mod tests {
         assert_ne!(fresh.mesh, first.mesh);
         cache.clear();
         assert_eq!(cache.allocated_payload_bytes(), 0);
+    }
+
+    #[test]
+    fn fine_single_chart_cache_reuses_only_exact_unchanged_boundary_tile_rows() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let i = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, i);
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        for compact in [false, true] {
+            let mut frost = if compact {
+                FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap()
+            } else {
+                FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap()
+            };
+            let center = source
+                .iter()
+                .map(|v| v.body_position)
+                .sum::<DVec3>()
+                .normalize();
+            // Retain a genuinely mixed, non-pristine exact shell, rather
+            // than prove cache reuse only for all-full ground.
+            frost
+                .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+                .unwrap();
+            let tri = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+            let rects = tri.shoulder_rects().unwrap();
+            let [r] = rects.as_slice() else {
+                panic!("expected a single interior chart")
+            };
+            assert!(
+                r.x0 > 0 && r.y0 > 0 && r.x1 < FINE_FACE_RESOLUTION && r.y1 < FINE_FACE_RESOLUTION
+            );
+            let edge = frost.tile_edge();
+            let (tx0, tx1, ty0, ty1) = r.tile_bounds(edge);
+            let mut intersecting_boundary = None;
+            'tiles: for ty in ty0..=ty1 {
+                for tx in tx0..=tx1 {
+                    let key = FrostTileKey { face, x: tx, y: ty };
+                    if frost.tile_state(key) != Some(None) {
+                        continue;
+                    }
+                    let inside = FrostCell {
+                        face,
+                        x: (tx * edge).max(r.x0),
+                        y: (ty * edge).max(r.y0),
+                    };
+                    for y in ty * edge..(ty + 1) * edge {
+                        for x in tx * edge..(tx + 1) * edge {
+                            if x < r.x0 || x >= r.x1 || y < r.y0 || y >= r.y1 {
+                                intersecting_boundary =
+                                    Some((key, inside, FrostCell { face, x, y }));
+                                break 'tiles;
+                            }
+                        }
+                    }
+                }
+            }
+            let (key, inside, outside) = intersecting_boundary.expect("shared boundary tile");
+            let mut cache = ExactRefinementCache::default();
+            let first = cache
+                .resolve(i, &tri, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+                .unwrap();
+            // A real subcell heat receipt changes an outside byte of exactly
+            // the same tile, not a synthetic revision or a hash comparison.
+            let delta = frost
+                .apply_disc(frost.cell_direction(outside).unwrap(), 1e-6, 32)
+                .unwrap();
+            assert_eq!(delta.changed_cells, 1);
+            assert_eq!(delta.changed_tiles.len(), 1);
+            assert_eq!(delta.changed_tiles[0].key, key);
+            let next = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+            let hit = cache.resolve(i, &next, &frost, 0, [false; 3], &[]).unwrap();
+            assert!(hit.reused);
+            assert_eq!(hit.mesh, first.mesh);
+            let actual = refine_exact(&next, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+            assert_eq!(actual.mesh, hit.mesh);
+            assert_eq!(actual.clear_projected_cells2, hit.clear_projected_cells2);
+            assert_eq!(
+                actual.covered_projected_cells2,
+                hit.covered_projected_cells2
+            );
+            // Capture the now-mixed tile, then independently change its same
+            // outside byte again: mixed-to-mixed reuse must also be exact.
+            let mut mixed_cache = ExactRefinementCache::default();
+            mixed_cache
+                .resolve(i, &next, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+                .unwrap();
+            let delta = frost
+                .apply_disc(frost.cell_direction(outside).unwrap(), 1e-6, 32)
+                .unwrap();
+            assert_eq!(delta.changed_cells, 1);
+            assert_eq!(delta.changed_tiles[0].key, key);
+            let next = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+            let hit = mixed_cache
+                .resolve(i, &next, &frost, 0, [false; 3], &[])
+                .unwrap();
+            assert!(hit.reused);
+            assert_eq!(hit.mesh, first.mesh);
+            let actual = refine_exact(&next, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+            assert_eq!(actual.mesh, hit.mesh);
+            // Same tile, but now inside the real search: the old exact mesh
+            // may never be certified current from either cache, even if the
+            // changed padded cell does not visibly affect this triangle.
+            let delta = frost
+                .apply_disc(frost.cell_direction(inside).unwrap(), 1e-6, 64)
+                .unwrap();
+            assert_eq!(delta.changed_cells, 1);
+            assert_eq!(delta.changed_tiles[0].key, key);
+            let next = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+            for cache in [&mut cache, &mut mixed_cache] {
+                assert_eq!(
+                    cache
+                        .resolve(i, &next, &frost, 0, [false; 3], &[])
+                        .unwrap_err(),
+                    RefinementError::WorkLimit
+                );
+                let refreshed = cache
+                    .resolve(i, &next, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[])
+                    .unwrap();
+                assert!(!refreshed.reused);
+                let actual = refine_exact(&next, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+                assert_eq!(refreshed.mesh, actual.mesh);
+            }
+        }
     }
 
     #[test]
