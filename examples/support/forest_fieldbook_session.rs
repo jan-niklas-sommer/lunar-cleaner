@@ -2831,12 +2831,12 @@ fn book_visibility(
         ||combined_static.as_ref().is_some_and(|s|s.matches(p,pilot.frame)));
     normal_ready&=combined_current;motion_ready&=combined_current;
     let (entity,camera,layers,transform)=&mut *camera;
-    // Do not blank an already admitted stationary local scene merely because
-    // its actual same-owner snow shell awaits the next exact mesh. Physics,
-    // input, heat and progression still consume only normal_ready above.
+    // Retain a previously admitted actual local scene independently of
+    // transient snow/physical readiness; its active Earth and optional
+    // published shell are rechecked every frame. Input, heat, progression
+    // and motion stamps still consume the strict read above.
     let optical_snow=snow_optical.observe(play.as_deref(),&pilot,&view,&stream,snow.as_deref(),loading.as_deref(),
-        &rows,&meshes,fleet.as_deref(),transform,menu,normal_ready,motion_ready,
-        owner.camera_layers.is_none()&&layers.is_none_or(|l|l.intersects(&RenderLayers::layer(0))));
+        &rows,&meshes,fleet.as_deref(),transform,menu,normal_ready);
     if let Some(play)=play.as_deref_mut(){
         play.snow_motion_prior=snow_optical.motion_prior();
         // No physical-only step if its actual visible witness was revoked;

@@ -930,8 +930,10 @@ pub(super) fn back_pressed(world: &mut World) -> bool {
             .is_some_and(|p| settings.pad_just_pressed(action, p)))
 }
 
-/// Presentation-only witness from the last fully admitted, actually visible
-/// local Solo frame. Never supplies a canonical/readiness stamp or an input.
+/// Presentation-only witness rooted in a fully admitted local Solo frame.
+/// The camera may restore its world layers via deferred commands after that
+/// admission; the actual published terrain is revalidated on every renewal.
+/// Never supplies a canonical/readiness stamp or an input.
 #[derive(Default)]
 pub(super) struct SnowOpticalLease(Option<SnowOpticalWitness>);
 #[derive(Clone, Copy)]
@@ -940,11 +942,10 @@ struct SnowOpticalWitness {
     epoch: u64,
     frame: LocalFrame,
     foot: DVec3,
-    camera: Transform,
     cell: ChunkId,
     earth: Entity,
     request: ChunkMeshRequest,
-    shell: Entity,
+    shell: Option<Entity>,
 }
 /// Prior fully admitted visible local owner, advanced only after the actual
 /// rollback-safe movement-only integrator returns its committed body.
@@ -953,7 +954,7 @@ pub(super) struct SnowMotionPrior {
     owner:SnowFrostOwner,epoch:u64,frame:LocalFrame,foot:DVec3,
 }
 impl SnowMotionPrior {
-    fn matches(self,owner:SnowFrostOwner,epoch:u64,frame:LocalFrame,foot:DVec3)->bool {
+    pub(super) fn matches(self,owner:SnowFrostOwner,epoch:u64,frame:LocalFrame,foot:DVec3)->bool {
         !owner.replaces(self.owner)&&self.epoch==epoch&&self.frame==frame&&self.foot==foot
     }
     pub(super) fn advance(&mut self,frame:LocalFrame,foot:DVec3){self.frame=frame;self.foot=foot;}
@@ -987,12 +988,18 @@ pub(super) fn pending_snow_motion_pair(world:&World,play:&NativeSessionPlay,pilo
         if owner.replaces(old)||old.replaces(owner)||!prior.matches(owner,snow.async_snow.epoch(),pilot.frame,foot)
             ||!foot.is_finite()||foot.try_normalize()?.distance_squared(pilot.dir)>1e-20{return None;}
         let cell=stream.state().grid().cell_for(pilot.dir)?;
-        if !play.pending.contains(&cell)||!stream.visible_earth_at(world,pilot.dir){return None;}
+        // A selected tool may change another resident chunk while the local
+        // physical body stays on the unchanged committed Earth/snow pair.
+        // Never require that the changed chunk is the chunk under the player.
+        if play.pending.is_empty()||!stream.visible_earth_at(world,pilot.dir){return None;}
         let row=snow.resident.get(&cell)?;let earth=stream.active_entities(cell)?.0;
         if row.parent!=earth||Some(row.request)!=stream.active_request(cell){return None;}
-        let (shell,handle)=row.part.as_ref()?;
-        if world.get::<ChildOf>(*shell)?.parent()!=earth||world.get::<Visibility>(*shell)!=Some(&Visibility::Inherited)
-            ||world.get::<Mesh3d>(*shell)?.0!=*handle||world.get_resource::<Assets<Mesh>>()?.get(handle).is_none(){return None;}
+        // None is a real published clear row, not an absent or staged row.
+        // For a nonempty shell require the actual inherited child and asset.
+        if let Some((shell,handle))=row.part.as_ref(){
+            if world.get::<ChildOf>(*shell)?.parent()!=earth||world.get::<Visibility>(*shell)!=Some(&Visibility::Inherited)
+                ||world.get::<Mesh3d>(*shell)?.0!=*handle||world.get_resource::<Assets<Mesh>>()?.get(handle).is_none(){return None;}
+        }
         Some(())
     })().is_some()
 }
@@ -1005,7 +1012,7 @@ impl SnowOpticalLease {
         stream:&GlobalStreamRender, snow:Option<&GlobeSnow>, loading:Option<&LoadingScreen>,
         rows:&Query<(&Visibility,&Mesh3d,Option<&ChildOf>,Option<&GlobalStreamChunkPart>),(Without<GlobalHudPanel>,Without<GlobeCrosshair>)>,
         meshes:&Assets<Mesh>, fleet:Option<&fleet::Fleet>, camera:&Transform,
-        menu:bool, normal_ready:bool, motion_ready:bool, visible_world:bool,
+        menu:bool, normal_ready:bool,
     )->bool {
         let current=(|| {
             let play=play?;let snow=snow?;let loading=loading?;
@@ -1014,52 +1021,65 @@ impl SnowOpticalLease {
                 ||play.bridge.local_split_selected()||play.bridge.station_solo_pending()
                 ||play.normal_tree_tag.is_none()||play.bridge.hd_sandbox_world().is_some()
                 ||fleet.is_some_and(|f|f.seated())||!play.history_ready
-                ||view.center.is_none()||!native_split::primary_scene_ready(&play.bridge,stream)
                 ||!view.terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)
-                ||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
-                ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
-                ||play.bridge.guest_session()!=play.object_guest_session{return None;}
+                ||stream.frame()!=pilot.frame
+                ||!stream.published_observers().is_some_and(|dirs|dirs.len()==1&&dirs[0].distance_squared(pilot.dir)<1e-20)
+                ||!camera.translation.is_finite()||!camera.rotation.is_finite()||!camera.scale.is_finite(){return None;}
+            // The former normal frame must already have been admitted. A
+            // pending exact object/decor/support read is an input/physics gate,
+            // not a reason to clear the actual previously drawable scene.
             let identity=play.bridge.scene_world_identity()?;
+            if play.bridge.station_solo_world()!=Some(identity){return None;}
             let frontier=SessionWetnessFrontier::from_session(&play.bridge);
             let owner=SnowFrostOwner::Native{frontier,extended:Some(identity)};
             let old=snow.frost_owner?;
-            if owner.replaces(old)||old.replaces(owner){return None;}
+            // Allow monotone canonical melt progress with an old visible mesh.
+            // Source epoch/world change or rollback always revokes the lease.
+            if owner.replaces(old){return None;}
             let foot=play.bridge.runtime().movement().foot_body();
             if !foot.is_finite()||foot.try_normalize()?.distance_squared(pilot.dir)>1e-20{return None;}
             let cell=stream.state().grid().cell_for(pilot.dir)?;
             let(row,request,earth)=(snow.resident.get(&cell)?,stream.active_request(cell)?,stream.active_entities(cell)?.0);
-            let(shell,handle)=row.part.as_ref()?;
             if row.parent!=earth||row.request!=request{return None;}
             let (visibility,mesh,_,marker)=rows.get(earth).ok()?;
             if *visibility!=Visibility::Visible||meshes.get(&mesh.0).is_none()
                 ||marker.is_none_or(|m|m.staged||m.layer!=StreamSurfaceLayer::Earth||m.request!=request){return None;}
-            let (visibility,mesh,parent,_)=rows.get(*shell).ok()?;
-            if *visibility!=Visibility::Inherited||parent.is_none_or(|p|p.parent()!=earth)
-                ||mesh.0!=*handle||meshes.get(handle).is_none(){return None;}
-            Some((SnowOpticalWitness{owner,epoch:snow.async_snow.epoch(),frame:pilot.frame,
-                foot,camera:*camera,cell,earth,request,shell:*shell},play.pending.contains(&cell)))
+            let shell=if let Some((shell,handle))=row.part.as_ref(){
+                let (visibility,mesh,parent,_)=rows.get(*shell).ok()?;
+                if *visibility!=Visibility::Inherited||parent.is_none_or(|p|p.parent()!=earth)
+                    ||mesh.0!=*handle||meshes.get(handle).is_none(){return None;}
+                Some(*shell)
+            }else{None};
+            Some(SnowOpticalWitness{owner,epoch:snow.async_snow.epoch(),frame:pilot.frame,
+                foot,cell,earth,request,shell})
         })();
-        let Some((now,dirty))=current else{self.0=None;return false;};
+        let Some(now)=current else{self.0=None;return false;};
         if normal_ready {
-            // Require layers actually visible already, not a deferred command
-            // to restore the world after a menu or first spawn.
-            self.0=(visible_world&&!dirty).then_some(now);
+            // Exact admission and a real published parent/row are sufficient
+            // to seed: deferred layer restoration is not a new physics proof.
+            self.0=Some(now);
             return false;
         }
-        // A movement-only observer is allowed to renew the optical witness
-        // only after the new exact physical stamp was independently built.
-        let moved=motion_ready&&play.and_then(|p|p.snow_motion_prior)
-            .is_some_and(|prior|prior.matches(now.owner,now.epoch,now.frame,now.foot));
-        let keep=dirty && (moved||self.0.is_some_and(|prior|prior.same_stationary_pair(now)));
+        // A canonical or rollback-safe motion tick advances this separate
+        // prior only after committing its actual body. A stationary camera
+        // can also turn while retaining the same admitted physical pose.
+        let advanced=play.and_then(|p|p.snow_motion_prior);
+        let keep=self.0.is_some_and(|prior|prior.can_retain(now,advanced));
         if keep {self.0=Some(now);}else{self.0=None;}
         keep
     }
 }
 impl SnowOpticalWitness {
-    fn same_stationary_pair(self,now:Self)->bool {
-        !now.owner.replaces(self.owner)&&self.epoch==now.epoch&&self.frame==now.frame
-            &&self.foot==now.foot&&self.camera==now.camera&&self.cell==now.cell
-            &&self.earth==now.earth&&self.request==now.request&&self.shell==now.shell
+    fn can_retain(self,now:Self,advanced:Option<SnowMotionPrior>)->bool {
+        // Both actual render rows were checked at the point of observation.
+        // A replacement may have a different shell/entity/request, including
+        // an explicitly empty published row. Do not equate render residency
+        // with confirmed current Frost, or require the target/foot chunk to
+        // be dirty. Only an admitted pose or independently committed body
+        // in the same live epoch can renew this presentation-only lease.
+        !now.owner.replaces(self.owner)&&self.epoch==now.epoch
+            && ((self.frame==now.frame&&self.foot==now.foot)
+                ||advanced.is_some_and(|p|p.matches(now.owner,now.epoch,now.frame,now.foot)))
     }
 }
 
@@ -1082,22 +1102,32 @@ mod snow_optical_lease_tests {
         assert!(!prior.matches(SnowFrostOwner::Legacy{revision:1},3,next_frame,next));
     }
     #[test]
-    fn lease_only_retains_same_pair_and_stationary_camera_without_rollback() {
+    fn optical_lease_accepts_actual_row_swaps_and_committed_motion_but_not_rollback() {
         let cell=ChunkId(1);
         let request=ChunkMeshRequest{ticket:ChunkTicket{chunk:cell,stream_epoch:1,generation:2},
             spec:ChunkMeshSpec{id:cell,grid_side:8,lod:ChunkLod::Near,segments:16,edge_segments:[16;4]}};
         let mut world=World::new();let earth=world.spawn_empty().id();let shell=world.spawn_empty().id();
         let foot=DVec3::Y*2000.;
         let prior=SnowOpticalWitness{owner:SnowFrostOwner::Legacy{revision:2},epoch:3,
-            frame:LocalFrame::from_radial(foot,DVec3::Y).unwrap(),foot,camera:Transform::IDENTITY,
-            cell,earth,request,shell};
-        assert!(prior.same_stationary_pair(SnowOpticalWitness{owner:SnowFrostOwner::Legacy{revision:3},..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{owner:SnowFrostOwner::Legacy{revision:1},..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{epoch:4,..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{foot:foot+DVec3::X,..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{camera:Transform::from_xyz(0.,1.,0.),..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{shell:earth,..prior}));
-        assert!(!prior.same_stationary_pair(SnowOpticalWitness{request:ChunkMeshRequest{
-            ticket:ChunkTicket{generation:3,..request.ticket},..request},..prior}));
+            frame:LocalFrame::from_radial(foot,DVec3::Y).unwrap(),foot,
+            cell,earth,request,shell:Some(shell)};
+        assert!(prior.can_retain(SnowOpticalWitness{owner:SnowFrostOwner::Legacy{revision:3},..prior},None));
+        assert!(!prior.can_retain(SnowOpticalWitness{owner:SnowFrostOwner::Legacy{revision:1},..prior},None));
+        assert!(!prior.can_retain(SnowOpticalWitness{epoch:4,..prior},None));
+        assert!(!prior.can_retain(SnowOpticalWitness{foot:foot+DVec3::X,..prior},None));
+        // These are actual-row observations, not permission to invent
+        // render handles. A fully cleared row or a proven replacement is
+        // legal without a visual discontinuity.
+        assert!(prior.can_retain(SnowOpticalWitness{shell:None,..prior},None));
+        assert!(prior.can_retain(SnowOpticalWitness{request:ChunkMeshRequest{
+            ticket:ChunkTicket{generation:3,..request.ticket},..request},..prior},None));
+        let next=foot+DVec3::X;
+        let next_frame=LocalFrame::from_radial(next,next.normalize()).unwrap();
+        let moved=SnowOpticalWitness{foot:next,frame:next_frame,..prior};
+        let mut advanced=SnowMotionPrior{owner:prior.owner,epoch:prior.epoch,frame:prior.frame,foot};
+        assert!(!prior.can_retain(moved,Some(advanced)));
+        advanced.advance(next_frame,next);
+        assert!(prior.can_retain(moved,Some(advanced)));
+        assert!(!prior.can_retain(SnowOpticalWitness{epoch:4,..moved},Some(advanced)));
     }
 }

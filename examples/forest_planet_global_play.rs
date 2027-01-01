@@ -3787,6 +3787,35 @@ fn pending_snow_motion_stamp_current(play:&NativeSessionPlay,pilot:&Pilot,stream
             &&Some(parked.source)==play.bridge.source_sequence()
             &&fleet.is_some_and(|f|!f.seated()&&!f.garage_open()&&f.wood_pose_key()==parked.pose))
 }
+/// The already-admitted local V2 snow presentation may follow a real normal
+/// authority tick, not only a later physical-only tick. Never manufacture a
+/// prior from the current input or let a foreign/replaced Frost owner reuse it.
+fn selected_local_snow_motion_owner(play:&NativeSessionPlay)->Option<SnowFrostOwner>{
+    let bridge=&play.bridge;
+    if bridge.role()!=SessionRole::Solo||bridge.local_split_selected()||bridge.station_solo_pending()
+        ||bridge.station_solo_seated()||play.normal_tree_tag.is_none()||bridge.hd_sandbox_world().is_some()
+        ||play.fatal_visual||bridge.fault().is_some()||!play.history_ready{return None;}
+    let identity=bridge.scene_world_identity()?;
+    if bridge.station_solo_world()!=Some(identity){return None;}
+    Some(SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:Some(identity)})
+}
+fn current_local_snow_motion_prior(play:&NativeSessionPlay,pilot:&Pilot,snow:Option<&GlobeSnow>)
+    ->Option<native_loading::SnowMotionPrior>{
+    let prior=play.snow_motion_prior?;
+    let owner=selected_local_snow_motion_owner(play)?;
+    let snow=snow?;
+    let old=snow.frost_owner?;
+    let foot=play.bridge.runtime().movement().foot_body();
+    (!owner.replaces(old)&&!old.replaces(owner)&&prior.matches(owner,snow.async_snow.epoch(),pilot.frame,foot)).then_some(prior)
+}
+/// Update-stage camera activation is not a scene/physics permit. Keep an
+/// already active local camera until the final actual PostUpdate visibility
+/// owner decides whether its world layer is drawable. A pending frame never
+/// activates a fresh camera or weakens the Guest/combined scene gates.
+fn native_dispatch_camera_active(was_active:bool,guest:bool,selected_hd:bool,scene_before:bool,
+    pending_local_prior:bool,faulted:bool)->bool{
+    !guest&&!faulted&&(!selected_hd||scene_before||(pending_local_prior&&was_active))
+}
 /// Exact current physical observer, no selected seated body is represented by
 /// an old parked foot. Previous optical consumers keep the foot-only read.
 fn normal_body_current(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,decor:Option<&GlobalDecorBridge>,
@@ -4137,8 +4166,12 @@ fn native_session_dispatch(
                                 if let Some(prior)=play.snow_motion_prior.as_mut(){prior.advance(frame,foot);}
                                 let transform=Transform::from_translation(frame.body_to_local(pose.origin_body).as_vec3())
                                     .looking_to(frame.vector_to_local(pose.forward).as_vec3(),frame.vector_to_local(pose.up).as_vec3());
-                                let mut cameras=world.query_filtered::<(&mut Transform,&mut Camera),With<GlobalCamera>>();
-                                if let Ok((mut camera,mut active))=cameras.single_mut(world){*camera=transform;active.is_active=false;}
+                                // Retain the previous activation bit here. The exact
+                                // pending physical sweep just committed a body, not
+                                // a new render permit; PostUpdate validates the
+                                // rebased real resident pair and owns final visibility.
+                                let mut cameras=world.query_filtered::<&mut Transform,With<GlobalCamera>>();
+                                if let Ok(mut camera)=cameras.single_mut(world){*camera=transform;}
                                 // PostUpdate alone renews the actual optical and
                                 // physical witnesses for this new body/frame.
                                 return;
@@ -4216,6 +4249,18 @@ fn native_session_dispatch(
                         play.status=format!("Local split: {e}");
                     }
                 }
+                // A normal admitted tick can both melt and move/look. Save
+                // only the exact prior that was already admitted at its
+                // starting body/frame; the ordinary authority remains strict.
+                // Otherwise the first dirty frame would compare against a
+                // physically superseded pre-pulse pose and drop the view.
+                let prior_frame=pilot.frame;
+                let prior_foot=play.bridge.runtime().movement().foot_body();
+                let current_prior=if !seated{current_local_snow_motion_prior(&play,&pilot,world.get_resource::<GlobeSnow>())}else{None};
+                let admitted_prior=if scene_before&&!input.simulation_paused&&!input.local.shop_open{current_prior}else{None};
+                // Render continuity also covers the immediate successful snow swap
+                // while the independent object/physical stamp catches up.
+                let pending_camera_prior=!scene_before&&current_prior.is_some();
                 // Move no resource outside its existing Bevy owner scope.
                 // The selected path borrows only the actual paid reserve for
                 // this same scene tick; all other roles execute once with None.
@@ -4486,6 +4531,18 @@ fn native_session_dispatch(
                                     let support = view.support.support_radius(&view.terrain,dir).map(|r|dir*r).unwrap_or(foot);
                                     if let Ok(frame) = LocalFrame::from_radial(support,dir) {
                                         let pose = global_coop_adapter::body_pose_camera(&body);
+                                        if let Some(mut prior)=admitted_prior{
+                                            // Real accepted ordinary authority body only;
+                                            // do not carry a witness across an epoch/source
+                                            // rollback, an authority fault or a failed tick.
+                                            let epoch=world.get_resource::<GlobeSnow>().map(|snow|snow.async_snow.epoch());
+                                            let now=selected_local_snow_motion_owner(&play);
+                                            if tick.session.authority_fault.is_none()&&foot==play.bridge.runtime().movement().foot_body()
+                                                &&now.zip(epoch).is_some_and(|(owner,epoch)|prior.matches(owner,epoch,prior_frame,prior_foot)){
+                                                prior.advance(frame,foot);
+                                                play.snow_motion_prior=Some(prior);
+                                            }else{play.snow_motion_prior=None;}
+                                        }
                                         pilot.dir = dir;
                                         pilot.heading = DVec3::from_array(body.heading);
                                         pilot.pitch = pose.forward.dot(dir).clamp(-1.,1.).asin();
@@ -4523,6 +4580,9 @@ fn native_session_dispatch(
                     }
                 }
                 play.guest_camera_frame=None;
+                // Recheck the retained witness after even a paused tick;
+                // any source/world/epoch or committed body change revokes it.
+                let pending_camera_prior=pending_camera_prior&&current_local_snow_motion_prior(&play,&pilot,world.get_resource::<GlobeSnow>()).is_some();
                 let mut cameras = world.query_filtered::<(&mut Transform,&mut Camera), With<GlobalCamera>>();
                 if let Ok((mut transform,mut camera)) = cameras.single_mut(world) {
                     if seated {
@@ -4535,7 +4595,8 @@ fn native_session_dispatch(
                         if guest { play.guest_camera_frame=Some(pilot.frame); }
                         // Guest activation is delayed until PostUpdate has
                         // refreshed all presenters from this confirmed read.
-                        camera.is_active = !guest && !play.fatal_visual && (!selected_hd||scene_before);
+                        camera.is_active=native_dispatch_camera_active(camera.is_active,guest,selected_hd,scene_before,
+                            pending_camera_prior,play.fatal_visual||play.bridge.fault().is_some());
                     } else { camera.is_active = false; }
                 }
             });
@@ -7334,6 +7395,17 @@ fn proof_tick(
 #[cfg(test)]
 mod native_session_mouse_tests {
     use super::*;
+
+    #[test]
+    fn pending_local_snow_preserves_only_an_existing_camera_until_final_visibility() {
+        assert!(native_dispatch_camera_active(true,false,true,false,true,false));
+        assert!(!native_dispatch_camera_active(false,false,true,false,true,false));
+        assert!(!native_dispatch_camera_active(true,false,true,false,false,false));
+        assert!(!native_dispatch_camera_active(true,true,true,false,true,false));
+        assert!(!native_dispatch_camera_active(true,false,true,false,true,true));
+        assert!(native_dispatch_camera_active(false,false,true,true,false,false));
+        assert!(native_dispatch_camera_active(false,false,false,false,false,false));
+    }
 
     #[test]
     fn native_mouse_look_drops_disabled_capture_and_recenter_frames() {
