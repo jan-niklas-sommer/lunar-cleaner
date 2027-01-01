@@ -69,4 +69,4 @@ Neue Master (1024² RGBA), eigenständig mit `tools/ui_art` gerendert, ohne exte
 - aus den vorhandenen Spielmodellen (`modelle.html`): g_klasse, unimog, hovercraft, cessna, ufo, jetpack, kleiner_roboter, grosser_roboter, speicher, solarzelle, gasanschluss, pipeline, gasgenerator
 - als eigene 3D-Motive (`symbole.html`): thermodynamik, geologie, maschinenbau, robotik, plasmatechnologie, nav-map, nav-homebase, ice-snow
 
-Renderer ist three.js 0.170.0 (MIT), nur als Werkzeug und nicht im Spiel. Die neuen Alias-IDs sind im Branch eingeschaltet. Die Durchsicht durch den Auftraggeber über die lokale Durchsichtsseite (`tools/ui_art/durchsicht.py`) steht noch aus und muss vor der Integration vorliegen. Native Abnahme E352 offen.
+Renderer ist three.js 0.170.0 (MIT), nur als Werkzeug und nicht im Spiel. Die neuen Alias-IDs sind im Branch eingeschaltet. Der Auftraggeber hat sie am 01.01.2027 über die lokale Durchsichtsseite (`tools/ui_art/durchsicht.py`) freigegeben. Native Abnahme E352 offen.
