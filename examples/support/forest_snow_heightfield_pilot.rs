@@ -551,7 +551,8 @@ pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
 /// the detached actual pilot candidate must still pass rendered_dry_chunk.
 pub(super) fn qa_route_candidate(world: &World, id: ChunkId) -> bool {
     (|| -> Option<()> {
-        world.get_resource::<PilotState>()?;
+        // Baseline routing needs the same actual terrain/owner checks even
+        // when no experimental pilot plugin is installed.
         let play = world.get_resource::<NativeSessionPlay>()?;
         let stream = world.get_resource::<GlobalStreamRender>()?;
         let view = world.get_resource::<WorldView>()?;
