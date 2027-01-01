@@ -919,7 +919,11 @@ pub enum RefinementError {
 #[derive(Clone, Debug)]
 pub struct ExactRefinement {
     mesh: SurfaceMeshData,
+    // Logical canonical search extent remains the full coverage witness.
     pub scanned_cells: usize,
+    // Bounded work charged against this invocation. Uniform clear proofs
+    // certify all cells without constructing every lower-cell deposit.
+    work_cells: usize,
     pub clear_projected_cells2: f64,
     pub covered_projected_cells2: f64,
     pub simplified_positive_quads: usize,
@@ -2875,12 +2879,173 @@ pub fn refine_exact(
     )
 }
 
+
+// Six-cell padding includes five settled neighbour cells on either side
+// of any source sample (including a point exactly on its upper grid line).
+// Four half-cell boxes, 11x11 candidate deposit offsets and 16 corner
+// extrema yield 7,744 bounded distance checks. The remaining allowance
+// covers the bounded canonical clear-marker queries. A proof failure keeps
+// the ordinary exact renderer and its existing logical scan charge.
+const UNIFORM_CLEAR_NEIGHBOURS: i32 = 5;
+const UNIFORM_CLEAR_PADDING: u32 = 6;
+const UNIFORM_CLEAR_WORK: usize = 8192;
+
+// Lower bound the *existing* round::Shoulder removed/clear mass everywhere
+// in the indicated fine-chart box, not merely sampled corners. Cell area
+// is the integral of the cube-chart Jacobian 1/(1+u²+v²)^(3/2).
+// For unnormalised chart vectors a=(1,u,v), b=(1,u+du,v+dv),
+// their spherical chord <= angle <= tan(angle)=|a×b|/(a·b).
+// The cross product norm is convex separately in u,v,du,dv, so checking
+// all interval corners bounds every value in each half-cell box. The dot
+// is bounded below by min(|a|²,|b|²) - |a-b|²/2. All the considered bytes
+// must be settled zero, so both kernel sums have this same lower bound.
+// Additional lower deposits can only increase the sums. Numerical guards
+// leave a generous margin above the renderer's exact 0.53 and 0.20 cuts.
+fn uniform_clear_kernel_lower_bound(r: FrostCellRect, n: u32, radius: f64) -> f64 {
+    let step = 2.0 / f64::from(n);
+    let uv = |x: u32| f64::from(x) * step - 1.0;
+    let u = [uv(r.x0), uv(r.x1)];
+    let v = [uv(r.y0), uv(r.y1)];
+    let min_abs = |a: [f64; 2]| {
+        if a[0] <= 0. && a[1] >= 0. {
+            0.
+        } else {
+            a[0].abs().min(a[1].abs())
+        }
+    };
+    let max_abs = |a: [f64; 2]| a[0].abs().max(a[1].abs());
+    let norm_min = 1.0 + min_abs(u).powi(2) + min_abs(v).powi(2);
+    let norm_max = 1.0 + max_abs(u).powi(2) + max_abs(v).powi(2);
+    // Exact analytic cell areas are positive spherical integrals. Undercut
+    // the Jacobian bound conservatively to include the subtraction roundoff
+    // of the canonical solid-angle calculation on the finest profile.
+    let mass = 0.99 * (radius * step).powi(2) / norm_max.powf(1.5)
+        * (5.0 / (std::f64::consts::PI * round::R.powi(2)));
+    if !mass.is_finite() || mass <= 0.0 {
+        return 0.;
+    }
+    let mut lower = f64::INFINITY;
+    for sy in 0..2 {
+        for sx in 0..2 {
+            let mut sum = 0.;
+            for dy in -UNIFORM_CLEAR_NEIGHBOURS..=UNIFORM_CLEAR_NEIGHBOURS {
+                for dx in -UNIFORM_CLEAR_NEIGHBOURS..=UNIFORM_CLEAR_NEIGHBOURS {
+                    let du = [
+                        (f64::from(dx) - 0.5 * f64::from(sx)) * step,
+                        (f64::from(dx) + 0.5 - 0.5 * f64::from(sx)) * step,
+                    ];
+                    let dv = [
+                        (f64::from(dy) - 0.5 * f64::from(sy)) * step,
+                        (f64::from(dy) + 0.5 - 0.5 * f64::from(sy)) * step,
+                    ];
+                    let mut cross2 = 0_f64;
+                    let mut delta2 = 0_f64;
+                    for du in du {
+                        for dv in dv {
+                            let d2 = du * du + dv * dv;
+                            delta2 = delta2.max(d2);
+                            for u in u {
+                                for v in v {
+                                    cross2 = cross2.max(d2 + (u * dv - v * du).powi(2));
+                                }
+                            }
+                        }
+                    }
+                    let dot = norm_min - 0.5 * delta2;
+                    if dot <= 0.0 {
+                        return 0.;
+                    }
+                    let dist = radius * cross2.sqrt() / dot * (1.0 + 1e-10);
+                    let kernel = (1.0 - (dist / round::R).powi(2)).max(0.0);
+                    sum += mass * kernel.powi(4);
+                }
+            }
+            lower = lower.min(sum);
+        }
+    }
+    lower
+}
+
+fn uniform_clear_work(
+    t: &RefinementTriangle,
+    frost: &FrostSurface,
+    search: &[FrostCellRect],
+    max_cells: usize,
+) -> Option<usize> {
+    if max_cells < UNIFORM_CLEAR_WORK
+        || t.face_resolution <= 8192
+        || t.canonical_depth != [0; 3]
+        || search.len() != 1
+    {
+        return None;
+    }
+    let r = t.cell_rect;
+    let halo = FrostCellRect {
+        face: r.face,
+        x0: r.x0.checked_sub(UNIFORM_CLEAR_PADDING)?,
+        y0: r.y0.checked_sub(UNIFORM_CLEAR_PADDING)?,
+        x1: r.x1.checked_add(UNIFORM_CLEAR_PADDING)?,
+        y1: r.y1.checked_add(UNIFORM_CLEAR_PADDING)?,
+    };
+    // Never use the shortcut on a cross-chart or touching cube seam. Also
+    // require the considered deposits to have been included in the old
+    // renderer's own exact search rectangle.
+    let own = search[0];
+    if halo.x0 == 0
+        || halo.y0 == 0
+        || halo.x1 >= t.face_resolution
+        || halo.y1 >= t.face_resolution
+        || own.face != halo.face
+        || own.x0 > halo.x0
+        || own.y0 > halo.y0
+        || own.x1 < halo.x1
+        || own.y1 < halo.y1
+    {
+        return None;
+    }
+    let clear = if frost.is_compact() {
+        let mut budget = 256;
+        compact_cleared_rect(frost, halo, &mut budget)
+    } else {
+        // Legacy whole clear tiles are equally authoritative. Mixed/absent
+        // tiles, unknown reads or too many keys use ordinary exact refinement.
+        let (x0, x1, y0, y1) = halo.tile_bounds(frost.tile_edge());
+        (u64::from(x1 - x0 + 1) * u64::from(y1 - y0 + 1) <= 256)
+            && (x0..=x1).all(|x| {
+                (y0..=y1).all(|y| {
+                    frost.tile_is_clear(FrostTileKey {
+                        face: halo.face,
+                        x,
+                        y,
+                    }) == Some(true)
+                })
+            })
+    };
+    if !clear {
+        return None;
+    }
+    // Require a margin rather than admitting a near-zero floating result.
+    (uniform_clear_kernel_lower_bound(halo, t.face_resolution, t.radius_m) > 0.56)
+        .then_some(UNIFORM_CLEAR_WORK)
+}
+
 fn refine_exact_with_tolerance(
     triangle: &RefinementTriangle,
     frost: &FrostSurface,
     max_cells: usize,
     preserve_coarse_edges: [bool; 3],
     tolerance: PositiveQuadTolerance,
+) -> Result<ExactRefinement, RefinementError> {
+    refine_exact_impl(triangle, frost, max_cells, preserve_coarse_edges, tolerance, true)
+}
+
+fn refine_exact_impl(
+    triangle: &RefinementTriangle,
+    frost: &FrostSurface,
+    max_cells: usize,
+    preserve_coarse_edges: [bool;3],
+    tolerance: PositiveQuadTolerance,
+    allow_uniform_clear: bool,
 ) -> Result<ExactRefinement, RefinementError> {
     let r = triangle.cell_rect;
     if triangle.face_resolution != frost.face_resolution()
@@ -2897,6 +3062,26 @@ fn refine_exact_with_tolerance(
     let count = search.iter().map(|q| q.cell_count()).sum::<u64>();
     if count > MAX_REFINEMENT_CELLS as u64 {
         return Err(RefinementError::ComplexityLimit);
+    }
+    if allow_uniform_clear
+        && count > UNIFORM_CLEAR_WORK as u64
+        && let Some(work_cells) = uniform_clear_work(triangle, frost, &search, max_cells)
+    {
+        // Every point of the source triangle, including every preserved
+        // zero-depth chord, is proven fully below the existing kernel's
+        // surface cut. No positive geometry, no edge opening, no new mask.
+        return Ok(ExactRefinement {
+            mesh: SurfaceMeshData::default(),
+            scanned_cells: count as usize,
+            work_cells,
+            clear_projected_cells2: polygon_area(&triangle.cell_triangle).abs(),
+            covered_projected_cells2: 0.,
+            simplified_positive_quads: 0,
+            simplified_positive_patches: 0,
+            max_simplified_center_error_m: 0.,
+            max_simplified_normal_error: 0.,
+            reused: false,
+        });
     }
     if max_cells == 0 || count > max_cells as u64 {
         return Err(RefinementError::WorkLimit);
@@ -2940,6 +3125,7 @@ fn refine_exact_with_tolerance(
     let mut out = ExactRefinement {
         mesh: SurfaceMeshData::default(),
         scanned_cells: count as usize,
+        work_cells: count as usize,
         clear_projected_cells2: 0.,
         covered_projected_cells2: 0.,
         simplified_positive_quads: 0,
@@ -3115,6 +3301,7 @@ pub struct GlobalFrostStats {
     pub deferred_complexity_refinements: usize,
     /// Completed refinements that did not fit the aggregate output mesh cap.
     pub deferred_mesh_refinements: usize,
+    /// Charged bounded refinement work, excluding exact cache hits.
     pub scanned_refinement_cells: usize,
     /// Exact triangles admitted from unchanged canonical local tile witnesses.
     pub reused_refinements: usize,
@@ -4306,7 +4493,7 @@ impl GlobalFrostShell {
                     match callback(t, frost, remaining.min(MAX_REFINEMENT_CELLS)) {
                         Ok(Some(exact)) => {
                             stats.requested_exact_refinements += 1;
-                            let charged = if exact.reused { 0 } else { exact.scanned_cells };
+                            let charged = if exact.reused { 0 } else { exact.work_cells };
                             if charged > remaining.min(MAX_REFINEMENT_CELLS) {
                                 return Err(
                                     "exact frost refinement exceeded provided chunk budget".into(),
@@ -4892,6 +5079,7 @@ mod tests {
         let empty = || ExactRefinement {
             mesh: SurfaceMeshData::default(),
             scanned_cells: 0,
+            work_cells: 0,
             clear_projected_cells2: 0.,
             covered_projected_cells2: 0.,
             simplified_positive_quads: 0,
@@ -6366,6 +6554,144 @@ mod tests {
             delta.newly_thawed_m2, exact.clear_projected_cells2, exact.scanned_cells
         );
     }
+
+    #[test]
+    fn large_native_clear_receipt_certifies_empty_interior_under_small_work_budget() {
+        let recipe = crate::terrain::SelectedPlanetRecipe {
+            size_id: 1,
+            version: 2,
+            face_resolution: FINE_FACE_RESOLUTION,
+            graph_face_side: 56,
+            village_count: 24,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+            biome_version: crate::terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let terrain = ForestTerrain::with_selected_recipe(
+            42,
+            RADIUS,
+            crate::terrain::ForestTerrainSettings::default(),
+            recipe,
+        )
+        .unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        // Actual native first large configured-thaw contact, chunk 18186.
+        let center =
+            DVec3::new(821.3122661807907, 919.3437706111865, -1586.5239108458156).normalize();
+        let id = grid.cell_for(center).unwrap();
+        assert_eq!(id, ChunkId(18186));
+        let g = geometry(&terrain, grid, id, 32);
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let mut frost = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let radius = (800.0 / std::f64::consts::PI).sqrt();
+        let receipt = frost.apply_budgeted_disc(center, radius, 800.0).unwrap();
+        assert!(receipt.newly_thawed_m2 > 790.0);
+        let limits = crate::thaw::CompactFrostLimits {
+            clear_runs: 100_000,
+            mixed_tiles: 100_000,
+            mixed_bytes: 64 * 1024 * 1024,
+        };
+        let snapshot = frost.compact_snapshot(limits).unwrap();
+        let mut interior = None;
+        let mut certified = 0;
+        for i in 0..g.earth.triangle_count() {
+            let t = RefinementTriangle::new(id, i, face, triangle_source(&g, i), &frost, NOMINAL)
+                .unwrap();
+            let search = t.shoulder_rects().unwrap();
+            let logical = search.iter().map(|r| r.cell_count()).sum::<u64>();
+            if logical > UNIFORM_CLEAR_WORK as u64
+                && logical <= MAX_REFINEMENT_CELLS as u64
+                && uniform_clear_work(&t, &frost, &search, UNIFORM_CLEAR_WORK).is_some()
+            {
+                certified += 1;
+                if interior.is_none() {
+                    interior = Some(t);
+                }
+            }
+        }
+        assert!(
+            certified > 100,
+            "certified only {certified} actual interior triangles"
+        );
+        let t = interior.unwrap();
+        // The rigorous proof is independent of the selected visual recipe.
+        let fast = refine_exact_with_tolerance(
+            &t,
+            &frost,
+            UNIFORM_CLEAR_WORK,
+            [true; 3],
+            COARSE_VISUAL_TOLERANCE,
+        )
+        .unwrap();
+        let reference = refine_exact_impl(
+            &t,
+            &frost,
+            MAX_REFINEMENT_CELLS,
+            [true; 3],
+            COARSE_VISUAL_TOLERANCE,
+            false,
+        )
+        .unwrap();
+        assert_eq!(fast.mesh.vertices.len(), 0);
+        assert!(fast.mesh.indices.is_empty());
+        assert_eq!(reference.mesh, fast.mesh);
+        assert_eq!(reference.covered_projected_cells2, 0.);
+        assert!(
+            (reference.clear_projected_cells2 - fast.clear_projected_cells2).abs()
+                < fast.clear_projected_cells2 * 1e-8
+        );
+        assert_eq!(fast.scanned_cells, reference.scanned_cells);
+        assert!(fast.work_cells < reference.work_cells);
+        assert!(matches!(
+            refine_exact_with_tolerance(
+                &t,
+                &frost,
+                UNIFORM_CLEAR_WORK - 1,
+                [true; 3],
+                COARSE_VISUAL_TOLERANCE
+            ),
+            Err(RefinementError::WorkLimit)
+        ));
+        assert_eq!(frost.compact_snapshot(limits).unwrap(), snapshot);
+        // Three separately opened real corner cells do not certify a clear
+        // middle, even though all authoritative endpoint depths are zero.
+        let mut corner_only = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        for v in t.source {
+            corner_only
+                .apply_disc(v.direction, 0.12, FULL_FROST)
+                .unwrap();
+        }
+        let mixed =
+            RefinementTriangle::new(id, t.triangle_index, face, t.source, &corner_only, NOMINAL)
+                .unwrap();
+        assert_eq!(mixed.canonical_depth, [0; 3]);
+        assert!(
+            uniform_clear_work(
+                &mixed,
+                &corner_only,
+                &mixed.shoulder_rects().unwrap(),
+                UNIFORM_CLEAR_WORK
+            )
+            .is_none()
+        );
+        let search = mixed.shoulder_rects().unwrap();
+        assert!(search.iter().map(|r| r.cell_count()).sum::<u64>() > UNIFORM_CLEAR_WORK as u64);
+        assert!(matches!(
+            refine_exact_with_tolerance(
+                &mixed,
+                &corner_only,
+                UNIFORM_CLEAR_WORK,
+                [false; 3],
+                COARSE_VISUAL_TOLERANCE
+            ),
+            Err(RefinementError::WorkLimit)
+        ));
+        println!(
+            "GLOBAL_SNOW_CLEAR_CERTIFICATE actual_receipt_m2={} certified={certified} logical_cells={} work_cells={}",
+            receipt.newly_thawed_m2, fast.scanned_cells, fast.work_cells
+        );
+    }
+
     #[test]
     fn actual_native_plasma_cross_chunk_preserved_edge_diagnostic() {
         let recipe = crate::terrain::SelectedPlanetRecipe {
@@ -7541,6 +7867,7 @@ mod tests {
         let mut out = ExactRefinement {
             mesh: SurfaceMeshData::default(),
             scanned_cells: 0,
+            work_cells: 0,
             clear_projected_cells2: 0.,
             covered_projected_cells2: 0.,
             simplified_positive_quads: 0,
