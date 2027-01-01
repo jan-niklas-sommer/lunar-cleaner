@@ -110,6 +110,14 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
         return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x);
     }
     let record=contour_walls[index];
+    // Fixed-capacity lease padding is a zero record. Its equal texel pair
+    // is never a valid positive/zero boundary (the CPU constructor rejects
+    // equality). Return a finite degenerate vertex BEFORE normalizing any
+    // zero barycentric/support/outward vector. Keep the fragment's exact
+    // positive/zero texture guard even for these non-rasterizing slots.
+    if all(record.edge_texels.xy==record.edge_texels.zw) {
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x);
+    }
     let p0=record.support0.xyz;let p1=record.support1.xyz;let p2=record.support2.xyz;
     // DO NOT evaluate a new height at the boundary point: the actual top is
     // a rasterized triangle of the THREE displaced shared source vertices.
