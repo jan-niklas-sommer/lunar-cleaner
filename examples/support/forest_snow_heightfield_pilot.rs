@@ -8,7 +8,10 @@ use crate::global_snow_heightfield::{
     SnowHeightfieldPage, SnowHeightfieldRect, SnowHeightfieldUpload,
 };
 use crate::global_snow_heightfield_material::{
-    SnowHeightfieldMaterial, SnowHeightfieldPlugin, exact_heightfield_image, padded_snow_aabb,
+    MAX_SNOW_CONTOUR_WALL_SEGMENTS, SNOW_CONTOUR_WALL_RECORD_BYTES, SnowContourWallMaterial,
+    SnowContourWallRecord as GpuWallRecord, SnowHeightfieldMaterial, SnowHeightfieldPlugin,
+    exact_heightfield_image, padded_snow_aabb, snow_contour_wall_buffer,
+    snow_contour_wall_capacity, snow_contour_wall_material, snow_contour_wall_mesh,
     snow_heightfield_material,
 };
 use bevy::{
@@ -28,6 +31,7 @@ use bevy::{
             TextureAspect, TextureDimension, TextureFormat, TextureId, TextureUsages,
         },
         renderer::RenderQueue,
+        storage::{GpuShaderBuffer, ShaderBuffer},
         sync_world::MainEntity,
         texture::GpuImage,
         view::{ExtractedView, RenderVisibleEntities, RetainedViewEntity},
@@ -236,6 +240,48 @@ struct PatchProgress {
     target: u64,
     next_rect: usize,
 }
+// Wall records are owned by canonical page-local tiles; only the dirty
+// extraction's rebuilt owner tiles are replaced. Support arrays are precisely
+// the same f32 attributes as the fixed uploaded top mesh.
+struct WallSupport {
+    positions: Vec<[f32; 3]>,
+    uv: Vec<[f32; 2]>,
+    oct: Vec<[f32; 2]>,
+    normals: Vec<Vec3>,
+}
+struct WallCpu {
+    support: Arc<WallSupport>,
+    tiles: BTreeMap<thaw::FrostTileKey, Vec<GpuWallRecord>>,
+}
+impl WallCpu {
+    fn count(&self) -> usize {
+        self.tiles.values().map(Vec::len).sum()
+    }
+}
+struct PreparedWall {
+    buffer: ShaderBuffer,
+    mesh: Mesh,
+    count: usize,
+    capacity: usize,
+}
+struct WallCandidate {
+    entity: Entity,
+    mesh: Handle<Mesh>,
+    buffer: Handle<ShaderBuffer>,
+    staged: Handle<SnowContourWallMaterial>,
+    active: Handle<SnowContourWallMaterial>,
+    count: usize,
+    capacity: usize,
+}
+#[derive(Clone)]
+struct WallWitness {
+    entity: Entity,
+    mesh: AssetId<Mesh>,
+    buffer: AssetId<ShaderBuffer>,
+    staged: UntypedAssetId,
+    active: UntypedAssetId,
+    count: usize,
+}
 #[derive(Clone)]
 struct RenderWitness {
     token: u64,
@@ -250,6 +296,9 @@ struct RenderWitness {
     revision: u64,
     patch: Option<Arc<PatchBatch>>,
     dimensions: [u32; 2],
+    wall: Option<WallWitness>,
+    wall_revision: u64,
+    wall_count: usize,
 }
 #[derive(Clone, Default, Resource, ExtractResource)]
 #[extract_app(RenderApp)]
@@ -270,16 +319,31 @@ struct Candidate {
     page: Option<SnowHeightfieldPage>,
     upload_target: Option<Key>,
     wait_frames: u16,
+    wall_cpu: Option<WallCpu>,
+    wall: Option<WallCandidate>,
 }
 #[derive(Resource, Default)]
 struct PilotState {
     maps: Option<[Handle<Image>; 3]>,
-    worker: Option<(Key, Task<Result<(SnowHeightfieldPage, DVec3), String>>)>,
+    worker: Option<(
+        Key,
+        Task<Result<(SnowHeightfieldPage, DVec3, WallCpu, Option<PreparedWall>), String>>,
+    )>,
     candidate: Option<Candidate>,
     patch_worker: Option<(
         u64,
         Key,
-        Task<Result<(SnowHeightfieldPage, PatchBatch), String>>,
+        Task<
+            Result<
+                (
+                    SnowHeightfieldPage,
+                    PatchBatch,
+                    WallCpu,
+                    Option<PreparedWall>,
+                ),
+                String,
+            >,
+        >,
     )>,
     rejected: Option<Key>,
     next_token: u64,
@@ -455,7 +519,10 @@ fn clear_probe(world: &mut World) {
     probe.request = None;
     probe.ack.store(0, Ordering::Release);
 }
-fn retire(world: &mut World, candidate: Candidate) {
+fn retire(world: &mut World, mut candidate: Candidate) {
+    if let Some(w) = candidate.wall.take() {
+        w.retire(world);
+    }
     if candidate.suppresses_fallback
         && world
             .get::<Mesh3d>(candidate.key.fallback)
@@ -566,12 +633,218 @@ fn active_without_water(world: &World, key: Key) -> bool {
         .and_then(|stream| stream.active_entities(key.id))
         == Some((key.parent, None))
 }
+fn wall_support(page: &SnowHeightfieldPage, origin: DVec3) -> Result<Arc<WallSupport>, String> {
+    let frame =
+        LocalFrame::from_axes(origin, DVec3::X, DVec3::Y, DVec3::Z).map_err(str::to_owned)?;
+    let mesh = page.to_bevy_mesh(frame)?;
+    let Some(VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return Err("wall source POSITION".into());
+    };
+    let Some(VertexAttributeValues::Float32x2(u)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+        return Err("wall source UV0".into());
+    };
+    let Some(VertexAttributeValues::Float32x2(n)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else {
+        return Err("wall source UV1".into());
+    };
+    let normals = page
+        .mesh
+        .vertices
+        .iter()
+        .map(|v| frame.vector_to_local(v.body_normal).as_vec3())
+        .collect();
+    Ok(Arc::new(WallSupport {
+        positions: p.clone(),
+        uv: u.clone(),
+        oct: n.clone(),
+        normals,
+    }))
+}
+fn prepare_walls(
+    page: &SnowHeightfieldPage,
+    mut cpu: WallCpu,
+    dirty: Option<&[thaw::FrostTileKey]>,
+) -> Result<(WallCpu, Option<PreparedWall>), String> {
+    let extraction = page.extract_contour_walls(dirty, MAX_SNOW_CONTOUR_WALL_SEGMENTS)?;
+    if dirty.is_none() {
+        cpu.tiles.clear();
+    } else {
+        for key in &extraction.rebuilt_tiles {
+            cpu.tiles.remove(key);
+        }
+    }
+    let s = &cpu.support;
+    for r in extraction.records {
+        let ids = r.support.map(|i| i as usize);
+        if ids.iter().any(|&i| {
+            i >= s.positions.len() || i >= s.uv.len() || i >= s.oct.len() || i >= s.normals.len()
+        }) {
+            return Err("wall support index".into());
+        }
+        let positions = ids.map(|i| Vec3::from_array(s.positions[i]));
+        let uv = ids.map(|i| Vec2::from_array(s.uv[i]));
+        let oct = ids.map(|i| Vec2::from_array(s.oct[i]));
+        let a = Vec3::from_array(r.bary_a);
+        let b = Vec3::from_array(r.bary_b);
+        let point = |w: Vec3| positions[0] * w.x + positions[1] * w.y + positions[2] * w.z;
+        let normal = ids
+            .iter()
+            .map(|&i| s.normals[i])
+            .sum::<Vec3>()
+            .normalize_or_zero();
+        let outward = (point(b) - point(a)).cross(normal).normalize_or_zero();
+        if page
+            .exact_texel(r.positive_texel[0], r.positive_texel[1])
+            .is_none_or(|v| v == 0)
+            || page.exact_texel(r.zero_texel[0], r.zero_texel[1]) != Some(0)
+        {
+            return Err("wall exact sign mismatch".into());
+        }
+        let gpu = GpuWallRecord::new(
+            positions,
+            uv,
+            oct,
+            a,
+            b,
+            UVec2::from_array(r.positive_texel),
+            UVec2::from_array(r.zero_texel),
+            outward,
+        )
+        .ok_or("invalid contour wall record")?;
+        cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
+    }
+    let count = cpu
+        .tiles
+        .values()
+        .try_fold(0usize, |n, rows| n.checked_add(rows.len()))
+        .ok_or("wall count overflow")?;
+    if count > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
+        return Err("retained contour cap".into());
+    }
+    if count == 0 {
+        return Ok((cpu, None));
+    }
+    let records: Vec<_> = cpu
+        .tiles
+        .values()
+        .flat_map(|rows| rows.iter().copied())
+        .collect();
+    let capacity = snow_contour_wall_capacity(count).ok_or("wall capacity")?;
+    let prepared = PreparedWall {
+        buffer: snow_contour_wall_buffer(&records).ok_or("wall buffer")?,
+        mesh: snow_contour_wall_mesh(capacity).ok_or("wall slot mesh")?,
+        count,
+        capacity,
+    };
+    Ok((cpu, Some(prepared)))
+}
+fn install_wall(
+    world: &mut World,
+    parent: Entity,
+    bounds: Aabb,
+    top_staged: &Handle<SnowHeightfieldMaterial>,
+    top_active: &Handle<SnowHeightfieldMaterial>,
+    prepared: Option<PreparedWall>,
+) -> Result<Option<WallCandidate>, String> {
+    let Some(p) = prepared else {
+        return Ok(None);
+    };
+    let (a, b) = {
+        let mats = world.resource::<Assets<SnowHeightfieldMaterial>>();
+        (
+            mats.get(top_staged).ok_or("wall top stage")?.clone(),
+            mats.get(top_active).ok_or("wall top active")?.clone(),
+        )
+    };
+    let buffer = world.resource_mut::<Assets<ShaderBuffer>>().add(p.buffer);
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(p.mesh);
+    let (staged, active) = {
+        let mut mats = world.resource_mut::<Assets<SnowContourWallMaterial>>();
+        (
+            mats.add(snow_contour_wall_material(a, buffer.clone())),
+            mats.add(snow_contour_wall_material(b, buffer.clone())),
+        )
+    };
+    let entity = world
+        .spawn((
+            Name::new("Opt-in exact snow contour closure"),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(staged.clone()),
+            Transform::IDENTITY,
+            Visibility::Inherited,
+            ChildOf(parent),
+            SceneContactTag::Ignore,
+            bounds,
+        ))
+        .id();
+    Ok(Some(WallCandidate {
+        entity,
+        mesh,
+        buffer,
+        staged,
+        active,
+        count: p.count,
+        capacity: p.capacity,
+    }))
+}
+impl WallCandidate {
+    fn witness(&self) -> WallWitness {
+        WallWitness {
+            entity: self.entity,
+            mesh: self.mesh.id(),
+            buffer: self.buffer.id(),
+            staged: self.staged.id().untyped(),
+            active: self.active.id().untyped(),
+            count: self.count,
+        }
+    }
+    fn valid(&self, world: &World, parent: Entity, enabled: bool) -> bool {
+        world
+            .get::<ChildOf>(self.entity)
+            .is_some_and(|p| p.parent() == parent)
+            && world
+                .get::<Mesh3d>(self.entity)
+                .is_some_and(|m| m.0 == self.mesh)
+            && world.get::<Visibility>(self.entity) == Some(&Visibility::Inherited)
+            && world
+                .get::<MeshMaterial3d<SnowContourWallMaterial>>(self.entity)
+                .is_some_and(|m| {
+                    m.0 == if enabled {
+                        self.active.clone()
+                    } else {
+                        self.staged.clone()
+                    }
+                })
+    }
+    fn bind(&self, world: &mut World, enabled: bool) {
+        if world.get_entity(self.entity).is_ok() {
+            world
+                .entity_mut(self.entity)
+                .insert(MeshMaterial3d(if enabled {
+                    self.active.clone()
+                } else {
+                    self.staged.clone()
+                }));
+        }
+    }
+    fn retire(self, world: &mut World) {
+        let _ = world.despawn(self.entity);
+        world.resource_mut::<Assets<Mesh>>().remove(self.mesh.id());
+        world
+            .resource_mut::<Assets<ShaderBuffer>>()
+            .remove(self.buffer.id());
+        let mut mats = world.resource_mut::<Assets<SnowContourWallMaterial>>();
+        mats.remove(self.staged.id());
+        mats.remove(self.active.id());
+    }
+}
 fn stage(
     world: &mut World,
     state: &mut PilotState,
     key: Key,
     page: SnowHeightfieldPage,
     origin: DVec3,
+    wall_cpu: WallCpu,
+    prepared_wall: Option<PreparedWall>,
 ) -> Option<Candidate> {
     let [width, height] = page.texture_dimensions();
     if page.revision != key.source
@@ -681,6 +954,28 @@ fn stage(
             aabb,
         ))
         .id();
+    let wall_count = wall_cpu.count();
+    if prepared_wall.as_ref().map_or(0, |p| p.count) != wall_count {
+        let _ = world.despawn(entity);
+        world.resource_mut::<Assets<Mesh>>().remove(mesh.id());
+        world.resource_mut::<Assets<Image>>().remove(mask.id());
+        let mut mats = world.resource_mut::<Assets<SnowHeightfieldMaterial>>();
+        mats.remove(staged.id());
+        mats.remove(active.id());
+        return None;
+    }
+    let wall = match install_wall(world, key.parent, aabb, &staged, &active, prepared_wall) {
+        Ok(w) => w,
+        Err(_) => {
+            let _ = world.despawn(entity);
+            world.resource_mut::<Assets<Mesh>>().remove(mesh.id());
+            world.resource_mut::<Assets<Image>>().remove(mask.id());
+            let mut mats = world.resource_mut::<Assets<SnowHeightfieldMaterial>>();
+            mats.remove(staged.id());
+            mats.remove(active.id());
+            return None;
+        }
+    };
     let witness = RenderWitness {
         token,
         candidate: entity,
@@ -694,12 +989,15 @@ fn stage(
         revision: key.source,
         patch: None,
         dimensions: [width, height],
+        wall: wall.as_ref().map(WallCandidate::witness),
+        wall_revision: key.source,
+        wall_count,
     };
     let mut probe = world.resource_mut::<GpuProbe>();
     probe.ack.store(0, Ordering::Release);
     probe.request = Some(witness);
     info!(
-        "SNOW_HEIGHTFIELD_PILOT staged chunk={:?} source={} token={} texture={}x{} mesh={:?} mask={:?} staged_material={:?} active_material={:?}",
+        "SNOW_HEIGHTFIELD_PILOT staged chunk={:?} source={} token={} texture={}x{} mesh={:?} mask={:?} staged_material={:?} active_material={:?} wall_records={} wall_capacity={}",
         key.id,
         key.source,
         token,
@@ -708,7 +1006,9 @@ fn stage(
         mesh.id(),
         mask.id(),
         staged.id(),
-        active.id()
+        active.id(),
+        wall_count,
+        wall.as_ref().map_or(0, |w| w.capacity)
     );
     Some(Candidate {
         key,
@@ -723,6 +1023,8 @@ fn stage(
         page: Some(page),
         upload_target: None,
         wait_frames: 0,
+        wall_cpu: Some(wall_cpu),
+        wall,
     })
 }
 fn reset_journal_if_needed(world: &mut World) {
@@ -752,6 +1054,9 @@ fn restore_fallback(world: &mut World, c: &mut Candidate) {
                 .entity_mut(c.entity)
                 .insert(MeshMaterial3d(c.staged.clone()));
         }
+        if let Some(w) = &c.wall {
+            w.bind(world, false);
+        }
         c.suppresses_fallback = false;
         if let Some(req) = world.resource_mut::<GpuProbe>().request.as_mut() {
             req.enabled = false;
@@ -760,6 +1065,9 @@ fn restore_fallback(world: &mut World, c: &mut Candidate) {
 }
 fn candidate_geometry_valid(world: &World, c: &Candidate) -> bool {
     camera(world) == Some(c.camera)
+        && c.wall
+            .as_ref()
+            .is_none_or(|w| w.valid(world, c.key.parent, c.suppresses_fallback))
         && active_without_water(world, c.key)
         && world
             .get::<ChildOf>(c.entity)
@@ -834,12 +1142,18 @@ fn synchronize(world: &mut World) {
             if let Some(result)=check_ready(task){let owner=*owner;let target=*target;state.patch_worker=None;
                 if let Some(c)=state.candidate.as_mut().filter(|c|c.token==owner&&key.is_some_and(|k|k.same_geometry(target))){
                     match result{
-                        Ok((page,batch))=>{
+                        Ok((page,batch,wall_cpu,prepared))=>{
+                            let wall_count=wall_cpu.count();
+                            if prepared.as_ref().map_or(0,|p|p.count)!=wall_count{c.page=None;c.wall_cpu=None;return;}
+                            let bounds=world.get::<Aabb>(c.entity).copied();
+                            let wall=bounds.ok_or("wall top aabb").and_then(|b|install_wall(world,c.key.parent,b,&c.staged,&c.active,prepared).map_err(|_|"wall stage"));
+                            let Ok(wall)=wall else{c.page=None;c.wall_cpu=None;return;};
+                            if let Some(old)=c.wall.take(){old.retire(world);}c.wall=wall;c.wall_cpu=Some(wall_cpu);
                             c.page=Some(page);c.upload_target=Some(target);c.wait_frames=0;
                             let token=batch.token;
                             let mut probe=world.resource_mut::<GpuProbe>();probe.ack.store(0,Ordering::Release);
-                            if let Some(req)=probe.request.as_mut(){req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.enabled=false;}
-                            info!("SNOW_HEIGHTFIELD_PILOT patch queued chunk={:?} base={} target={} token={}",target.id,c.key.source,target.source,token);
+                            if let Some(req)=probe.request.as_mut(){req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.enabled=false;req.wall=c.wall.as_ref().map(WallCandidate::witness);req.wall_revision=target.source;req.wall_count=wall_count;}
+                            info!("SNOW_HEIGHTFIELD_PILOT patch queued chunk={:?} base={} target={} token={} wall_records={} wall_capacity={}",target.id,c.key.source,target.source,token,wall_count,c.wall.as_ref().map_or(0,|w|w.capacity));
                         }
                         Err(e)=>{info!("SNOW_HEIGHTFIELD_PILOT patch rejected chunk={:?} reason={e}",target.id);c.page=None;}
                     }
@@ -875,8 +1189,9 @@ fn synchronize(world: &mut World) {
                 // newly validated exact current shell, never its retired ID.
                 c.key=now;
                 if !c.suppresses_fallback&&world.resource::<GpuProbe>().ack.load(Ordering::Acquire)==c.token
-                    &&candidate_valid(world,&c){
+                    &&candidate_valid(world,&c)&&c.wall_cpu.as_ref().is_some_and(|cpu|cpu.count()==c.wall.as_ref().map_or(0,|w|w.count)){
                     world.entity_mut(c.entity).insert(MeshMaterial3d(c.active.clone()));
+                    if let Some(w)=&c.wall{w.bind(world,true);}
                     world.entity_mut(now.fallback).insert(RenderLayers::none());c.suppresses_fallback=true;c.wait_frames=0;
                     if let Some(r)=world.resource_mut::<GpuProbe>().request.as_mut(){r.enabled=true;}
                     info!("SNOW_HEIGHTFIELD_PILOT active chunk={:?} source={} token={}",now.id,now.source,c.token);
@@ -891,13 +1206,15 @@ fn synchronize(world: &mut World) {
             let Some(token)=state.next_token.checked_add(1)else{retire(world,c);return;};state.next_token=token;
             let base=c.key.source;let owner=c.token;
             let mut page=c.page.take().unwrap();
+            let Some(wall_cpu)=c.wall_cpu.take()else{retire(world,c);return;};
             let frost:FrostSurface=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual pilot Frost").clone();
             let task=AsyncComputeTaskPool::get().spawn(async move{
                 let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;
                 let [w,h]=page.texture_dimensions();
                 if !page.pristine_boundary.iter().all(|b|*b)||!full_edge_ring(&page.texels,w as usize,h as usize){return Err("pilot changed outer seam".into());}
                 let batch=pack_patch(&page,rects,token,base,now.source)?;
-                Ok((page,batch))
+                let (wall_cpu,prepared)=prepare_walls(&page,wall_cpu,Some(&keys))?;
+                Ok((page,batch,wall_cpu,prepared))
             });
             state.patch_worker=Some((owner,now,task));state.candidate=Some(c);return;
         }
@@ -906,7 +1223,7 @@ fn synchronize(world: &mut World) {
         if let Some((inflight,task))=state.worker.as_mut(){
             if let Some(result)=check_ready(task){let finished=*inflight;state.worker=None;
                 if key==Some(finished){match result{
-                    Ok((page,origin))=>{let candidate=stage(world,&mut state,finished,page,origin);state.candidate=candidate;if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
+                    Ok((page,origin,wall_cpu,prepared))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared);state.candidate=candidate;if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
                         let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
                         let mut play=world.resource_mut::<NativeSessionPlay>();
                         let edge=play.bridge.surface().map(|f|f.tile_edge());
@@ -939,7 +1256,9 @@ fn synchronize(world: &mut World) {
             let geometry=build_chunk_mesh(&terrain,grid,key.request.spec).map_err(str::to_owned)?;
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
-            SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source).map(|page|(page,origin))
+            let page=SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?;
+            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{support,tiles:BTreeMap::new()},None)?;
+            Ok((page,origin,wall_cpu,prepared))
         });
         info!("SNOW_HEIGHTFIELD_PILOT submitted chunk={:?} source={}",key.id,key.source);
         state.worker=Some((key,task));
@@ -1021,6 +1340,16 @@ fn apply_gpu_patch(
         .as_ref()
         .and_then(|i| i.instances.get(&MainEntity::from(req.candidate)))
         .is_none_or(|m| m.asset_id != req.staged)
+    {
+        return;
+    }
+    if req.wall_revision != req.revision
+        || req.wall.as_ref().is_some_and(|wall| {
+            instances
+                .as_ref()
+                .and_then(|i| i.instances.get(&MainEntity::from(wall.entity)))
+                .is_none_or(|m| m.asset_id != wall.staged)
+        })
     {
         return;
     }
@@ -1139,6 +1468,7 @@ fn observe_gpu(
     cache: Option<Res<PipelineCache>>,
     views: Query<(&ExtractedView, &RenderVisibleEntities)>,
     masks: Res<RenderPatchState>,
+    buffers: Option<Res<RenderAssets<GpuShaderBuffer>>>,
 ) {
     let Some(probe) = probe else {
         return;
@@ -1196,7 +1526,48 @@ fn observe_gpu(
                 && m.progress.is_none()
         })
     });
+    let actual_wall = r.wall_revision == r.revision
+        && r.wall_count == r.wall.as_ref().map_or(0, |w| w.count)
+        && r.wall.as_ref().is_none_or(|w| {
+            if w.count == 0
+                || w.count > MAX_SNOW_CONTOUR_WALL_SEGMENTS
+                || meshes.get(w.mesh).is_none()
+                || materials.get(w.staged).is_none()
+                || materials.get(w.active).is_none()
+            {
+                return false;
+            }
+            let Some(buffer) = buffers.as_ref().and_then(|b| b.get(w.buffer)) else {
+                return false;
+            };
+            if !buffer.had_data
+                || buffer.buffer.size() != ((w.count * SNOW_CONTOUR_WALL_RECORD_BYTES) as u64)
+            {
+                return false;
+            }
+            let e = MainEntity::from(w.entity);
+            let wall_visible = views.iter().any(|(view, visible)| {
+                view.retained_view_entity == key
+                    && visible.classes.values().any(|c| {
+                        c.entities_cpu_culling.iter().any(|(_, main)| *main == e)
+                            || c.entities_gpu_culling.contains_key(&e)
+                    })
+            });
+            if !wall_visible {
+                return r.enabled && probe.ack.load(Ordering::Acquire) == r.token;
+            }
+            instances
+                .instances
+                .get(&e)
+                .is_some_and(|m| m.asset_id == if r.enabled { w.active } else { w.staged })
+                && specialized
+                    .get(&key)
+                    .and_then(|s| s.get(&e))
+                    .and_then(|id| cache.get_render_pipeline(*id))
+                    .is_some()
+        });
     let ready = prepared
+        && actual_wall
         && actual_mask
         && (if visible {
             actual_binding && pipeline
