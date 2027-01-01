@@ -1839,6 +1839,14 @@
       "text": "B18 exact nearest eight gas and storage connectors, fixed arrays and total_cmp+ID ordering, finite filter, exact pair sequence and 34m/no-backfill cutoff, no authority changes. O(n log n) full sort to O(n) bounded selection, no FPS claim. Three equivalence tests authored; rustfmt/diff pass, no Cargo/native. Candidate d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
       "commit": "d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
       "at": "2027-01-01T14:52:42+00:00"
+    },
+    {
+      "id": "doti-dd5518bf8c1b",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B13 exact unresolved ordinary published nonroad root subset, updated only after actual successful publish/activation; normal readiness gate O(U) instead of all roots O(N), O(1) if U=0. LOD retry/rebase/reset parity authored; split live ECS/asset proof unchanged. Parse/diff pass, no Cargo/native. Candidate 991fc9b8c26fb3f8822328421efb365ccb7fd86f; stack now 14 distinct source commits. B4 asset-generation and B9 shared frozen selection need core owner coordination; no unsafe stat cache. Please use W1/W2 real CPU compile/pilot before further worldpack stages.",
+      "commit": "991fc9b8c26fb3f8822328421efb365ccb7fd86f",
+      "at": "2027-01-01T14:56:26+00:00"
     }
   ],
   "claims": [
@@ -2551,15 +2559,15 @@
     },
     {
       "task": "ROUND4-STREAM",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "Next B13 only global_decor_runtime.rs. Investigate exact readiness-gate reduction preserving actual split ECS proofs and fail closed; no changes to core render/stream or hashed layout.",
-      "updated": "2027-01-01T14:52:43+00:00"
+      "note": "B13 991fc9b8 exact unresolved published root index (steady O(1)), split live ECS gate unchanged. Authored parity tests; parse/diff green; tests/native pending.",
+      "updated": "2027-01-01T14:56:26+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2766,6 +2774,16 @@
       ],
       "note": "B18 d4d58c81 fixed 2x8 exact stable top-k, no heap for candidates, O(n) for fixed k; authored three equivalence tests; parse/diff pass, native/CPU tests pending.",
       "updated": "2027-01-01T14:52:42+00:00"
+    },
+    {
+      "task": "PERF-STACK-QA-DOT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/alw-performance-stack-review-20270101.md"
+      ],
+      "note": "Read-only cumulative source-stack review before Core integration; documentation only, no concurrent writer, no build.",
+      "updated": "2027-01-01T14:56:27+00:00"
     }
   ],
   "acks": [
@@ -2851,5 +2869,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:52:44+00:00"
+  "reported_at": "2027-01-01T14:56:28+00:00"
 }
