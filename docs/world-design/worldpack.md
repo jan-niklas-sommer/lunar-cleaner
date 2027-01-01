@@ -277,3 +277,9 @@ Publish same stable IDs and exact supports through existing decoration/physics
 owners; missing pages use the canonical generator fallback without deriving
 new world identity or changing economy. Measure actual cold/warm I/O,
 resident pages, render and CPU before selecting the shipping footprint.
+
+## W3a: original road graph, opt-in nonshipping V3 fixture
+
+`road-pilot <assets> <small|medium|large>` prepares the original selected layout once per invocation; the caller explicitly requests **only one** terrain and vegetation page alongside the complete road graph. The original ALWPACK directory adds kind 3 to V1/V2's unchanged layouts; fixture V3 is explicitly rejected by both older readers. Existing source-stamped artifacts may need recooking. Road fields come from `ForestLayout::roads()` (no approximation): canonical ID encodes the smaller/larger node, with the full kind, jittered unit directions and five binary64 width/length/support values stored once at the smaller endpoint. The larger endpoint stores only the stable ID; this also works across cube faces. The bounded container distinguishes admitted empty cell, missing cell/owner and invalid foreign ID. W3's manifest and expected per-cell checksums come independently from the same immutable layout; like the existing checksum they guard accidental damage, not hostile content.
+
+This is **endpoint incidence, not spatial coverage** of a road curve or its width. It is not a replacement for `roads_in_cap`, near-road distance or junction tie-breaking. No active renderer, index, Homebase, colliders, save/coop paths or hand-authored assets change. Runtime activation needs a separately finalized authoritative build, verified spatial coverage, village/building sections and actual matched native evidence. The fixture stores a small offline road index; do not generate the procedural layout at runtime merely to open the future product cache.

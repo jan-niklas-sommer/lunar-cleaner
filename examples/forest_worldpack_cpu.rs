@@ -299,10 +299,76 @@ fn vegetation_pilot(t:&ForestTerrain)->Result<(),String>{
     Ok(())
 }
 
+/// Compile once off Jan's PC. Generate exactly one original layout for this size.
+#[cfg(not(feature="shipping"))]
+fn road_pilot(t:&ForestTerrain)->Result<(),String>{
+    use worldpack::{bake_road_fixture,road_graph::{RoadFixture,RoadLookup}};
+    let layout=fixture_layout(t)?;
+    let f=RoadFixture::from_layout(t,&layout)?;
+    let g=grid(t)?;
+    let occupied=f.occupied().collect::<BTreeSet<_>>();
+    let mut vacant=(0..g.chunk_count() as u32).map(ChunkId).filter(|id|!occupied.contains(id));
+    let empty=vacant.next().ok_or_else(||err("fixture needs a genuinely empty cell"))?;
+    let missing=vacant.next().ok_or_else(||err("fixture needs a distinct missing cell"))?;
+    let mut ids=occupied.iter().copied().collect::<Vec<_>>(); ids.push(empty);
+    let mut bytes=Cursor::new(Vec::new());
+    bake_road_fixture(&mut bytes,&f,&[empty],&[missing],&ids)?;
+    let length=bytes.get_ref().len();
+    let w2=PlacementWorld::fixture(t,&layout)?;
+    if WorldpackReader::open_with_vegetation(Cursor::new(bytes.get_ref()),&w2).is_ok()
+        || WorldpackReader::open(Cursor::new(bytes.get_ref()),t).is_ok() {return Err(err("domain downgrade"));}
+    let mut r=WorldpackReader::open_road_fixture(bytes,&f)?;
+    if r.road_chunk_ids().len()!=ids.len()
+        || r.vegetation_chunk_ids().collect::<Vec<_>>()!=[missing]
+        || r.chunk_ids().collect::<Vec<_>>()!=[empty]
+        || r.read_roads(missing)?.is_some() || r.read_roads(ChunkId(u32::MAX)).is_ok(){
+        return Err(err("wrong section range or missing/foreign cell semantics"));
+    }
+    let empty_page=r.read_roads(empty)?.ok_or_else(||err("empty page was lost"))?;
+    if !empty_page.owned.is_empty() || !empty_page.refs.is_empty() {return Err(err("incorrect empty page"));}
+    let mut owners=BTreeSet::new(); let mut refs=BTreeSet::new(); let mut seams=0;
+    let bits=|v:bevy::math::DVec3|v.to_array().map(f64::to_bits);
+    let support=|s:&layout::RoadSegment|[s.half_width_m,s.length_m,s.sampled_max_grade_deg,
+        s.sampled_max_surface_slope_deg,s.sampled_min_elevation_m].map(f64::to_bits);
+    for id in ids {
+        let p=r.read_roads(id)?.ok_or_else(||err("lost selected road page"))?;
+        for actual in p.owned {
+            let refrow=layout.road_by_id(actual.id).ok_or_else(||err("invented road"))?;
+            if !owners.insert(actual.id)||actual.from.0!=id.0||actual.from!=refrow.from||actual.to!=refrow.to
+                ||actual.kind!=refrow.kind||bits(actual.start)!=bits(refrow.start)
+                ||bits(actual.end)!=bits(refrow.end)||support(&actual)!=support(refrow)
+                ||r.lookup_road(actual.id)?!=RoadLookup::Present(*refrow){return Err(err("road row parity"));}
+            let a=g.cell_coords(id).ok_or_else(||err("foreign source node"))?.0;
+            let b=g.cell_coords(ChunkId(actual.to.0)).ok_or_else(||err("foreign target node"))?.0;
+            seams+=usize::from(a!=b);
+        }
+        for reference in p.refs {
+            let refrow=layout.road_by_id(reference).ok_or_else(||err("invented reference"))?;
+            if !refs.insert(reference)||refrow.to.0!=id.0{return Err(err("reference duplicated or in wrong page"));}
+        }
+    }
+    if owners.len()!=layout.roads().len()||owners!=refs{return Err(err("road source coverage mismatch"));}
+    let probe=layout.roads().first().ok_or_else(||err("no road to exercise partial owner lookup"))?;
+    let mut sparse=Cursor::new(Vec::new());
+    bake_road_fixture(&mut sparse,&f,&[empty],&[empty],&[ChunkId(probe.to.0)])?;
+    let mut partial=WorldpackReader::open_road_fixture(sparse,&f)?;
+    if partial.lookup_road(probe.id)?!=RoadLookup::MissingOwnerPage
+        || !partial.read_roads(ChunkId(probe.to.0))?.ok_or_else(||err("no incoming page"))?.refs.contains(&probe.id){
+        return Err(err("missing owner is not absent"));
+    }
+    let low=empty.0.min(missing.0); let high=empty.0.max(missing.0);
+    // 'vacant' is yielded in ascending order, so the smaller owner is the explicitly present empty page.
+    if r.lookup_road(layout::RoadId((u64::from(low)<<32)|u64::from(high)))?!=RoadLookup::KnownAbsent {
+        return Err(err("known empty owner was reported as missing"));
+    }
+    println!("offline NONSHIPPING roads={} endpoint_refs={} cross_face={} selected_pages={} bytes={length}; no finalized Homebase, cap query, mesh, or runtime",owners.len(),refs.len(),seams,occupied.len()+1);
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let a = std::env::args().skip(1).collect::<Vec<_>>();
     if a.len() < 3 {
-        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
+        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
     }
     let table = PlanetSizeProfiles::load(Path::new(&a[1]))?;
     let t = selected(&table,size_key(&a[2])?)?;
@@ -329,6 +395,8 @@ fn run() -> Result<(), String> {
             } else { bounded_ids(g,&t,&a[4..])? };
             verify_ids(&mut reader,&t,&ids)
         },
+        #[cfg(not(feature="shipping"))]
+        "road-pilot" if a.len()==3=>road_pilot(&t),
         #[cfg(not(feature="shipping"))]
         "vegetation-pilot" if a.len()==3=>vegetation_pilot(&t),
         #[cfg(not(feature="shipping"))]
