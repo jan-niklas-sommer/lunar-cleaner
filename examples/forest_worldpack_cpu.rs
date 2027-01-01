@@ -434,10 +434,54 @@ fn village_pilot(t:&ForestTerrain,cap:&str)->Result<(),String>{
     Ok(())
 }
 
+/// Complete planning source rows; one actual layout and one composition per
+/// original village, including the historical home-site layout. Not a station.
+#[cfg(not(feature="shipping"))]
+fn snapshot_pilot(t:&ForestTerrain)->Result<(),String>{
+    use worldpack::{bake_layout_snapshot,road_graph::SnapshotFixture};
+    let layout=fixture_layout(t)?;
+    let f=SnapshotFixture::from_layout(t,&layout)?;
+    let mut raw=Cursor::new(Vec::new());
+    // Complete *layout* despite only one terrain/vegetation page each.
+    bake_layout_snapshot(&mut raw,&f,&[ChunkId(0)],&[ChunkId(0)])?;
+    let len=raw.get_ref().len();
+    let mut r=WorldpackReader::open_layout_snapshot(Cursor::new(raw.get_ref()),&f)?;
+    let result=r.read_layout_snapshot()?;
+    if &result.metadata!=f.expected()||result.villages.len()!=layout.villages().len()
+        ||result.roads.len()!=layout.roads().len(){return Err(err("complete snapshot count parity"));}
+    for (p,a) in result.villages.iter().zip(layout.villages()){
+        if p.anchor!=Some(*a)||p.composition.is_none(){return Err(err("lost original village sequence or composition"));}
+        f.verify(p)?; // exact source-bit witness, including original historical home-site buildings
+    }
+    let bits=|v:bevy::math::DVec3|v.to_array().map(f64::to_bits);
+    let support=|r:&layout::RoadSegment|[r.half_width_m,r.length_m,r.sampled_max_grade_deg,
+        r.sampled_max_surface_slope_deg,r.sampled_min_elevation_m].map(f64::to_bits);
+    for (a,b) in result.roads.iter().zip(layout.roads()){
+        if a.id!=b.id||a.from!=b.from||a.to!=b.to||a.kind!=b.kind||bits(a.start)!=bits(b.start)
+            ||bits(a.end)!=bits(b.end)||support(a)!=support(b){return Err(err("complete snapshot road parity"));}
+    }
+    // Real V5 file boundary mutations (without second layout cook).
+    drop(r);
+    let bytes=raw.into_inner();
+    let dir_start=20+u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let count=u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    let last=dir_start+(count-1)*28;
+    let mut wrong=bytes.clone();wrong[last..last+4].copy_from_slice(&1u32.to_le_bytes());
+    if WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f).is_ok(){return Err(err("foreign metadata key admitted"));}
+    let mut wrong=bytes.clone();wrong[last+4..last+6].copy_from_slice(&4u16.to_le_bytes());
+    if WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f).is_ok(){return Err(err("missing metadata admitted"));}
+    let mut wrong=bytes.clone();*wrong.last_mut().unwrap()^=1;
+    let mut wrong_reader=WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f)?;
+    if wrong_reader.read_layout_snapshot().is_ok(){return Err(err("corrupt snapshot metadata admitted"));}
+    let m=result.metadata;
+    println!("offline NONSHIPPING COMPLETE PLANNING villages={} roads={} home_site={} buildings={} plazas={} decor={} path_points={} bytes={len}; historical home-site composition only, not a finalized station",m.village_order.len(),m.road_ids.len(),m.home_site.0,m.building_count,m.plaza_count,m.decor_count,m.path_points);
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let a = std::env::args().skip(1).collect::<Vec<_>>();
     if a.len() < 3 {
-        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | village-pilot <assets> <size> [count|all] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
+        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | snapshot-pilot <assets> <size> | village-pilot <assets> <size> [count|all] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
     }
     let table = PlanetSizeProfiles::load(Path::new(&a[1]))?;
     let t = selected(&table,size_key(&a[2])?)?;
@@ -464,6 +508,8 @@ fn run() -> Result<(), String> {
             } else { bounded_ids(g,&t,&a[4..])? };
             verify_ids(&mut reader,&t,&ids)
         },
+        #[cfg(not(feature="shipping"))]
+        "snapshot-pilot" if a.len()==3=>snapshot_pilot(&t),
         #[cfg(not(feature="shipping"))]
         "village-pilot" if (3..=4).contains(&a.len())=>village_pilot(&t,a.get(3).map_or("1",String::as_str)),
         #[cfg(not(feature="shipping"))]

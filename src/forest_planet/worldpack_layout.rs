@@ -257,7 +257,8 @@ fn decor_byte(k:VillageDecorKind)->u8{
 }
 impl VillagePage{
     fn empty(chunk:ChunkId)->Self{Self{chunk,anchor:None,composition:None}}
-    fn check(&self,g:ChunkGrid)->Result<(),String>{
+    fn check(&self,g:ChunkGrid)->Result<(),String>{self.check_mode(g,false)}
+    fn check_mode(&self,g:ChunkGrid,historical_home:bool)->Result<(),String>{
         if g.cell_coords(self.chunk).is_none(){return Err(bad("foreign village cell"));}
         let Some(a)=self.anchor else{
             if self.composition.is_some(){return Err(bad("composition without village anchor"));}
@@ -274,7 +275,7 @@ impl VillagePage{
         let b=&v.buildings;
         let home_count=b.buildings.iter().filter(|x|(32..=37).contains(&x.id.slot)).count();
         let other_count=b.buildings.len()-home_count;
-        if a.is_homebase||v.version!=VILLAGE_LAYOUT_V2_VERSION||b.seed!=ATLAS_SEED||b.village!=a.id
+        if (a.is_homebase&&!historical_home)||v.version!=VILLAGE_LAYOUT_V2_VERSION||b.seed!=ATLAS_SEED||b.village!=a.id
             ||home_count!=b.homes||home_count>4||other_count!=usize::from(b.outbuilding)
             ||b.buildings.windows(2).any(|p|p[0].id>=p[1].id){
             return Err(bad("foreign, duplicate or unfinalized station composition"));
@@ -341,7 +342,8 @@ impl VillagePage{
         }
         b
     }
-    pub(super) fn decode(g:ChunkGrid,chunk:ChunkId,raw:&[u8])->Result<Self,String>{
+    pub(super) fn decode(g:ChunkGrid,chunk:ChunkId,raw:&[u8])->Result<Self,String>{Self::decode_mode(g,chunk,raw,false)}
+    pub(super) fn decode_mode(g:ChunkGrid,chunk:ChunkId,raw:&[u8],historical_home:bool)->Result<Self,String>{
         if !village_len_allowed(raw.len()){return Err(bad("village page bound"));}
         let mut b=Bytes::new(raw);
         if ChunkId(b.u32()?)!=chunk||b.u16()?!=VILLAGE_PAGE_VERSION{return Err(bad("foreign village page or version"));}
@@ -382,7 +384,7 @@ impl VillagePage{
             Some(VillageLayoutV2{version,archetype,buildings:VillageBuildings{seed:ATLAS_SEED,village:id,homes,outbuilding,buildings},plaza,decor_anchors})
         }else{None};
         if !b.rest.is_empty(){return Err(bad("unindexed trailing village bytes"));}
-        let page=Self{chunk,anchor,composition};page.check(g)?;Ok(page)
+        let page=Self{chunk,anchor,composition};page.check_mode(g,historical_home)?;Ok(page)
     }
 }
 pub(super) struct VillageManifest{
@@ -398,17 +400,23 @@ pub struct VillageFixture<'a>{
     pub(super) roads:RoadFixture<'a>,
     pub(super) manifest:Arc<VillageManifest>,
     pages:BTreeMap<ChunkId,VillagePage>,
+    historical_home:bool,
 }
 impl<'a> VillageFixture<'a>{
     /// Offline selected original layout once. All village anchors are represented;
     /// cook only explicitly selected ordinary villages. A station is never fabricated.
     #[cfg(not(feature="shipping"))]
     pub fn from_layout(t:&'a ForestTerrain,layout:&'a ForestLayout,selected:&[VillageId])->Result<Self,String>{
+        Self::from_layout_mode(t,layout,selected,false)
+    }
+    #[cfg(not(feature="shipping"))]
+    fn from_layout_mode(t:&'a ForestTerrain,layout:&'a ForestLayout,selected:&[VillageId],historical_home:bool)->Result<Self,String>{
         let roads=RoadFixture::from_layout(t,layout)?;
         let g=roads.binding.world.grid;
         let mut pages=BTreeMap::<ChunkId,VillagePage>::new();
         let wanted:std::collections::BTreeSet<_>=selected.iter().copied().collect();
-        if wanted.len()!=selected.len()||wanted.len()>layout.villages().len(){
+        if wanted.len()!=selected.len()||wanted.len()>layout.villages().len()
+            ||(historical_home&&wanted.len()!=layout.villages().len()){
             return Err(bad("duplicate/excess village composition request"));
         }
         for &a in layout.villages(){
@@ -418,7 +426,7 @@ impl<'a> VillageFixture<'a>{
             if pages.insert(chunk,page).is_some(){return Err(bad("duplicate village source ID"));}
         }
         if layout.villages().iter().filter(|a|a.is_homebase).count()!=1
-            ||wanted.iter().any(|id|pages.get(&ChunkId(id.0)).and_then(|p|p.anchor).is_none_or(|a|a.is_homebase)){
+            ||wanted.iter().any(|id|pages.get(&ChunkId(id.0)).and_then(|p|p.anchor).is_none_or(|a|a.is_homebase&&!historical_home)){
             return Err(bad("foreign village or station composition request"));
         }
         for id in wanted{
@@ -429,7 +437,7 @@ impl<'a> VillageFixture<'a>{
                 ||composition.plaza.as_ref().is_some_and(|p|layout.road_by_id(p.road).is_none()){
                 return Err(bad("village refers to foreign road"));
             }
-            p.composition=Some(composition);p.check(g)?;
+            p.composition=Some(composition);p.check_mode(g,historical_home)?;
         }
         let mut sums=BTreeMap::new();let mut hash=0xcbf29ce484222325;
         for (&id,p) in &pages{
@@ -440,13 +448,13 @@ impl<'a> VillageFixture<'a>{
         }
         static SOURCE:OnceLock<u64>=OnceLock::new();
         let mut key=Vec::from(&b"W3-VILLAGE-FIXTURE"[..]);put_u16(&mut key,VILLAGE_PAGE_VERSION);
-        put_u32(&mut key,VILLAGE_LAYOUT_V2_VERSION);
+        put_u32(&mut key,VILLAGE_LAYOUT_V2_VERSION);key.push(u8::from(historical_home));
         put_u64(&mut key,*SOURCE.get_or_init(||[
             &include_bytes!("preview_world_placements.rs")[..],&include_bytes!("preview_building_data.rs")[..],
             &include_bytes!("world_design/village_layout.rs")[..],&include_bytes!("worldpack_layout.rs")[..],
         ].into_iter().fold(0xcbf29ce484222325, mix_normalized_source)));
         put_u64(&mut key,pages.len() as u64);put_u64(&mut key,hash);
-        Ok(Self{roads,manifest:Arc::new(VillageManifest{key,pages:sums}),pages})
+        Ok(Self{roads,manifest:Arc::new(VillageManifest{key,pages:sums}),pages,historical_home})
     }
     pub(super) fn payload(&self,id:ChunkId)->Vec<u8>{
         self.pages.get(&id).map(VillagePage::bytes).unwrap_or_else(||VillagePage::empty(id).bytes())
@@ -456,7 +464,7 @@ impl<'a> VillageFixture<'a>{
     /// Exact roundtrip against all original in-memory typed source rows from
     /// this single cook, avoiding a second costly procedural layout/composition.
     pub fn verify(&self,page:&VillagePage)->Result<(),String>{
-        page.check(self.roads.binding.world.grid)?;
+        page.check_mode(self.roads.binding.world.grid,self.historical_home)?;
         if page.bytes()!=self.payload(page.chunk){return Err(bad("bit-exact village source parity failed"));}
         Ok(())
     }
@@ -492,7 +500,8 @@ mod village_codec_tests{
         let pending=VillagePage{chunk,anchor:Some(anchor),composition:None};
         let got=VillagePage::decode(g,chunk,&pending.bytes()).unwrap();assert_eq!(got.anchor,Some(anchor));assert!(got.composition.is_none());
         let mut bad=p.clone();bad.anchor.as_mut().unwrap().is_homebase=true;
-        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
+        assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err()); // V4 must remain anchor-only
+        assert!(VillagePage::decode_mode(g,chunk,&bad.bytes(),true).unwrap().anchor.unwrap().is_homebase);
         let mut bad=p.clone();let b=&mut bad.composition.as_mut().unwrap().buildings;
         b.buildings.push(b.buildings[0].clone());b.homes+=1;
         assert!(VillagePage::decode(g,chunk,&bad.bytes()).is_err());
@@ -508,5 +517,166 @@ mod village_codec_tests{
         let mut bad=bytes.clone();bad[4]^=1;assert!(VillagePage::decode(g,chunk,&bad).is_err());
         let mut bad=bytes.clone();bad.push(0);assert!(VillagePage::decode(g,chunk,&bad).is_err());
         assert!(VillagePage::decode(g,chunk,&bytes[..bytes.len()-1]).is_err());
+    }
+}
+
+
+/// W4 complete immutable **planning** snapshot envelope, NOT finalized station
+/// or authoritative runtime. One metadata page at directory key ChunkId(0).
+pub(super) const SNAPSHOT_CELL:ChunkId=ChunkId(0);
+const SNAPSHOT_VERSION:u16=1;
+const SNAPSHOT_HEADER:usize=2+1+4+4+4+4*4;
+const MAX_SNAPSHOT_VILLAGES:usize=256;
+const MAX_SNAPSHOT_ROADS:usize=65536;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayoutSnapshot{
+    /// Exact sequence of the source slice; NOT sorted by stable ID.
+    pub village_order:Vec<VillageId>,
+    pub home_site:VillageId,
+    /// Full sorted source RoadId set, not just a count.
+    pub road_ids:Vec<RoadId>,
+    pub building_count:u32,
+    pub plaza_count:u32,
+    pub decor_count:u32,
+    pub path_points:u32,
+}
+pub(super) fn snapshot_len_allowed(n:usize)->bool{
+    (SNAPSHOT_HEADER..=SNAPSHOT_HEADER+4*MAX_SNAPSHOT_VILLAGES+8*MAX_SNAPSHOT_ROADS).contains(&n)
+}
+impl LayoutSnapshot{
+    fn check(&self,g:ChunkGrid)->Result<(),String>{
+        let n=self.village_order.len();let m=self.road_ids.len();
+        if n==0||n>MAX_SNAPSHOT_VILLAGES||n>g.chunk_count()||m==0||m>MAX_SNAPSHOT_ROADS
+            ||self.village_order.iter().any(|id|g.cell_coords(ChunkId(id.0)).is_none())
+            ||self.village_order.iter().copied().collect::<std::collections::BTreeSet<_>>().len()!=n
+            ||!self.village_order.contains(&self.home_site)
+            ||self.road_ids.windows(2).any(|p|p[0]>=p[1])
+            ||self.road_ids.iter().any(|&r|owner(g,r).is_err())
+            ||self.building_count as usize>n*5||self.plaza_count as usize>n||self.decor_count as usize>n*9
+            ||self.path_points as usize>n*6*MAX_ROUTE_POINTS{
+            return Err(bad("invalid complete layout metadata counts or identities"));
+        }
+        Ok(())
+    }
+    fn bytes(&self)->Vec<u8>{
+        let mut b=Vec::new();put_u16(&mut b,SNAPSHOT_VERSION);b.push(1); // explicit complete planning graph mode
+        put_u32(&mut b,self.home_site.0);put_u32(&mut b,self.village_order.len() as u32);put_u32(&mut b,self.road_ids.len() as u32);
+        for n in [self.building_count,self.plaza_count,self.decor_count,self.path_points]{put_u32(&mut b,n);}
+        for id in &self.village_order{put_u32(&mut b,id.0);}
+        for id in &self.road_ids{put_u64(&mut b,id.0);}
+        b
+    }
+    pub(super) fn decode(g:ChunkGrid,raw:&[u8])->Result<Self,String>{
+        if !snapshot_len_allowed(raw.len()){return Err(bad("snapshot metadata bound"));}
+        let mut b=Bytes::new(raw);
+        if b.u16()?!=SNAPSHOT_VERSION||uint8(&mut b)?!=1{return Err(bad("unknown or partial layout snapshot mode/version"));}
+        let home_site=VillageId(b.u32()?);let n=b.u32()? as usize;let m=b.u32()? as usize;
+        if n==0||n>MAX_SNAPSHOT_VILLAGES||m==0||m>MAX_SNAPSHOT_ROADS
+            ||SNAPSHOT_HEADER+4*n+8*m!=raw.len(){return Err(bad("invalid snapshot metadata counts"));}
+        let building_count=b.u32()?;let plaza_count=b.u32()?;let decor_count=b.u32()?;let path_points=b.u32()?;
+        let village_order=(0..n).map(|_|b.u32().map(VillageId)).collect::<Result<Vec<_>,_>>()?;
+        let road_ids=(0..m).map(|_|b.u64().map(RoadId)).collect::<Result<Vec<_>,_>>()?;
+        let result=Self{village_order,home_site,road_ids,building_count,plaza_count,decor_count,path_points};
+        result.check(g)?;Ok(result)
+    }
+    pub(super) fn verify_rows(&self,villages:&[VillagePage],roads:&[RoadSegment])->Result<(),String>{
+        if villages.len()!=self.village_order.len()||roads.len()!=self.road_ids.len()
+            ||roads.iter().map(|r|r.id).ne(self.road_ids.iter().copied()){
+            return Err(bad("snapshot complete row set disagrees with metadata"));
+        }
+        let mut counts=[0usize;4];
+        for (page,id) in villages.iter().zip(&self.village_order){
+            let a=page.anchor.ok_or_else(||bad("snapshot missing original anchor"))?;
+            let v=page.composition.as_ref().ok_or_else(||bad("snapshot incomplete original composition"))?;
+            if a.id!=*id||a.is_homebase!=(a.id==self.home_site){return Err(bad("snapshot original order or home-site mismatch"));}
+            counts[0]+=v.buildings.buildings.len();counts[1]+=usize::from(v.plaza.is_some());counts[2]+=v.decor_anchors.len();
+            counts[3]+=v.buildings.buildings.iter().map(|b|b.entry_directions.len()).sum::<usize>();
+            counts[3]+=v.plaza.as_ref().map_or(0,|p|p.road_approach.len());
+            if v.buildings.buildings.iter().any(|b|self.road_ids.binary_search(&b.road).is_err())
+                ||v.plaza.as_ref().is_some_and(|p|self.road_ids.binary_search(&p.road).is_err()){
+                return Err(bad("snapshot composition foreign road"));
+            }
+        }
+        if counts!=[self.building_count,self.plaza_count,self.decor_count,self.path_points].map(|n|n as usize){
+            return Err(bad("snapshot composition counts disagree"));
+        }
+        Ok(())
+    }
+}
+
+/// Strict complete set membership for directory validation, not a second generator.
+pub(super) struct SnapshotManifest{
+    pub(super) key:Vec<u8>,
+    pub(super) page_checksum:u64,
+    pub(super) expected:LayoutSnapshot,
+    pub(super) road_pages:Vec<ChunkId>,
+    pub(super) village_pages:Vec<ChunkId>,
+}
+pub struct SnapshotFixture<'a>{
+    pub(super) villages:VillageFixture<'a>,
+    pub(super) manifest:Arc<SnapshotManifest>,
+}
+impl<'a> SnapshotFixture<'a>{
+    /// Generate once per site (including the historical home-site layout).
+    /// The historical composition is only for canonical planning truth.
+    /// No selected spawn, station plan or final vegetation reservation is minted.
+    #[cfg(not(feature="shipping"))]
+    pub fn from_layout(t:&'a ForestTerrain,layout:&'a ForestLayout)->Result<Self,String>{
+        let order=layout.villages().iter().map(|a|a.id).collect::<Vec<_>>();
+        let road_ids=layout.roads().iter().map(|r|r.id).collect::<Vec<_>>();
+        if order.len()>MAX_SNAPSHOT_VILLAGES||road_ids.len()>MAX_SNAPSHOT_ROADS{
+            return Err(bad("source exceeds complete snapshot envelope"));
+        }
+        let home_site=layout.villages().iter().find(|a|a.is_homebase).ok_or_else(||bad("source has no historical home-site"))?.id;
+        let villages=VillageFixture::from_layout_mode(t,layout,&order,true)?;
+        let mut counts=[0usize;4];
+        for p in villages.pages.values(){
+            let v=p.composition.as_ref().ok_or_else(||bad("missing cooked composition"))?;
+            counts[0]+=v.buildings.buildings.len();counts[1]+=usize::from(v.plaza.is_some());counts[2]+=v.decor_anchors.len();
+            counts[3]+=v.buildings.buildings.iter().map(|b|b.entry_directions.len()).sum::<usize>();
+            counts[3]+=v.plaza.as_ref().map_or(0,|p|p.road_approach.len());
+        }
+        let snapshot=LayoutSnapshot{village_order:order,home_site,road_ids,building_count:counts[0] as u32,
+            plaza_count:counts[1] as u32,decor_count:counts[2] as u32,path_points:counts[3] as u32};
+        snapshot.check(villages.roads.binding.world.grid)?;
+        let raw=snapshot.bytes();let page_checksum=checksum(&raw);
+        let mut key=Vec::from(&b"W4-COMPLETE-PLANNING-FIXTURE"[..]);put_u16(&mut key,SNAPSHOT_VERSION);
+        put_u64(&mut key,page_checksum);put_u32(&mut key,raw.len() as u32);
+        let road_pages=villages.road_ids().collect();
+        let village_pages=villages.village_ids().collect();
+        Ok(Self{villages,manifest:Arc::new(SnapshotManifest{key,page_checksum,expected:snapshot,road_pages,village_pages})})
+    }
+    pub(super) fn payload(&self)->Vec<u8>{self.manifest.expected.bytes()}
+    pub fn expected(&self)->&LayoutSnapshot{&self.manifest.expected}
+    pub fn verify(&self,page:&VillagePage)->Result<(),String>{self.villages.verify(page)}
+}
+
+/// Reconstructed exact immutable planning input rows, preserving source order.
+/// No complete ForestLayout construction or active placement/collision mutation.
+pub struct CompleteLayoutRows{
+    pub metadata:LayoutSnapshot,
+    pub villages:Vec<VillagePage>,
+    pub roads:Vec<RoadSegment>,
+}
+
+#[cfg(test)]
+mod snapshot_tests{
+    use super::*;
+    #[test]
+    fn complete_snapshot_order_set_mode_and_bounds(){
+        let g=ChunkGrid::new(12).unwrap();
+        let s=LayoutSnapshot{village_order:vec![VillageId(11),VillageId(1),VillageId(4)],home_site:VillageId(11),
+            road_ids:vec![RoadId(1),RoadId((1u64<<32)|4)],building_count:2,plaza_count:1,decor_count:1,path_points:8};
+        let raw=s.bytes();assert_eq!(LayoutSnapshot::decode(g,&raw).unwrap(),s);
+        assert!(LayoutSnapshot::decode(g,&raw[..raw.len()-1]).is_err());
+        let mut bad=raw.clone();bad[2]=0;assert!(LayoutSnapshot::decode(g,&bad).is_err());
+        let mut bad=s.clone();bad.village_order[2]=bad.village_order[1];assert!(LayoutSnapshot::decode(g,&bad.bytes()).is_err());
+        let mut bad=s.clone();bad.home_site=VillageId(2);assert!(LayoutSnapshot::decode(g,&bad.bytes()).is_err());
+        let mut bad=s.clone();bad.road_ids.reverse();assert!(LayoutSnapshot::decode(g,&bad.bytes()).is_err());
+        let mut bad=s.clone();bad.road_ids[1]=RoadId(u64::MAX);assert!(LayoutSnapshot::decode(g,&bad.bytes()).is_err());
+        let mut bad=s.clone();bad.building_count=16;assert!(LayoutSnapshot::decode(g,&bad.bytes()).is_err());
+        let mut bad=s.clone();bad.village_order.rotate_left(1);assert_ne!(bad.bytes(),raw);
+        assert!(s.verify_rows(&[],&[]).is_err()); // complete flag cannot be checked with omitted rows
     }
 }
