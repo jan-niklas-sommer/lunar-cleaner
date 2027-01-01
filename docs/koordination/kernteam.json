@@ -2620,14 +2620,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "f6e245fe analyzer with real timing/receipt inputs; 58/58 Python tests passed, native timing pending",
-      "updated": "2027-01-01T10:30:00+00:00"
+      "note": "Heat Chrome integration: companion frame_probe.rs only, coordinate real start/cutoff and proof summary with PERF-SNOW-ASYNC-CORE. No compile/native by agent.",
+      "updated": "2027-01-01T10:50:14+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -3261,5 +3261,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T10:49:23+00:00"
+  "reported_at": "2027-01-01T10:50:16+00:00"
 }
