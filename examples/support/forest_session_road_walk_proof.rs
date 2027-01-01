@@ -481,6 +481,75 @@ impl ToolBurst{
             &&(!self.configured||self.completed>=2)
     }
 }
+const HUD_DOCKS:[&str;6]=[
+    "A Little Warmer HUD Wallet","A Little Warmer HUD Goal","A Little Warmer HUD Radio",
+    "A Little Warmer HUD Device","A Little Warmer HUD Scan","A Little Warmer HUD Aim",
+];
+const HUD_LABEL_MIN:[usize;6]=[1,1,1,2,3,0];
+#[derive(Default)]
+struct HudContinuity{
+    enabled:bool,roots:[Option<Entity>;6],expected:u64,clean:u64,pending:u64,pending_clean:u64,
+    blank:u64,all_missing:u64,snapshot_missing:u64,layout_missing:u64,
+    pending_blank:u64,world_visible_blank:u64,physical_wait_blank:u64,
+    longest_blank:u64,consecutive_blank:u64,first_blank:bool,first_screenshot:bool,
+    last:Option<(bool,u8,u8)>,
+}
+impl HudContinuity{
+    fn passed(&self,control:bool)->bool{
+        !self.enabled||(self.expected>0&&self.clean==self.expected&&self.blank==0&&(control||self.pending>0))
+    }
+}
+/// Observe the actual existing UI docks after the content update and native UI
+/// layout/visibility propagation, not a second HUD or history of old snapshots.
+fn hud_node_drawable(world:&World,e:Entity)->bool{
+    use bevy::ui::ComputedNode;
+    world.get::<Visibility>(e).is_some_and(|v|*v!=Visibility::Hidden)
+        &&world.get::<InheritedVisibility>(e).is_some_and(|v|v.get())
+        &&world.get::<ComputedNode>(e).is_some_and(|n|n.size.is_finite()&&n.size.min_element()>0.)
+}
+fn hud_dock_camera_current(world:&World,dock:Entity,window:Entity)->bool{
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::ui::ComputedUiTargetCamera;
+    world.get::<ComputedUiTargetCamera>(dock).and_then(|v|v.get()).is_some_and(|camera|
+        world.get::<Camera>(camera).is_some_and(|c|c.is_active&&c.physical_viewport_rect().is_some())
+        &&world.get::<RenderTarget>(camera).and_then(|t|t.normalize(Some(window))).is_some_and(|target|
+            matches!(target,NormalizedRenderTarget::Window(w) if w.entity()==window)))
+}
+fn hud_snapshot_mask(world:&World)->(bool,u8){
+    let Some(s)=world.get_resource::<cozy_hud::HudSnapshot>()else{return (false,0);};
+    let present=[s.wallet.as_ref().is_some_and(|x|!x.trim().is_empty()),
+        s.next_goal.as_ref().is_some_and(|x|!x.trim().is_empty()),
+        s.radio.as_ref().is_some_and(|x|!x.trim().is_empty()),
+        s.device.as_ref().is_some_and(|x|!x.name.trim().is_empty()&&!x.category.trim().is_empty()&&!x.icon.trim().is_empty()),
+        s.scan.as_ref().is_some_and(|x|!x.title.trim().is_empty()&&!x.material.trim().is_empty()&&!x.detail.trim().is_empty()),s.reticle];
+    (s.active,present.into_iter().enumerate().fold(0,|mask,(i,v)|if v{mask|1<<i}else{mask}))
+}
+fn hud_actual_mask(world:&mut World,hud:&mut HudContinuity,window:Entity)->u8{
+    let missing=hud.roots.iter().zip(HUD_DOCKS).any(|(r,name)|r.is_none_or(|e|world.get::<Name>(e).is_none_or(|n|n.as_str()!=name)));
+    if missing{
+        let mut roots=[None;6];let mut duplicate=[false;6];
+        let mut q=world.query::<(Entity,&Name)>();
+        for (e,name) in q.iter(world){if let Some(i)=HUD_DOCKS.iter().position(|v|*v==name.as_str()){
+            if roots[i].replace(e).is_some(){duplicate[i]=true;}
+        }}
+        for i in 0..6{if duplicate[i]{roots[i]=None;}}
+        hud.roots=roots;
+    }
+    let mut mask=0;
+    for (i,&root) in hud.roots.iter().enumerate(){
+        let Some(e)=root.filter(|e|hud_node_drawable(world,*e)&&hud_dock_camera_current(world,*e,window))else{continue;};
+        let Some(children)=world.get::<Children>(e)else{continue;};
+        // Real visible UI image and nonempty label entities. Root visibility
+        // alone cannot establish that the actual printed content was present.
+        let mut art=false;let mut labels=0;
+        for child in children.iter(){if hud_node_drawable(world,child){
+            art|=world.get::<ImageNode>(child).is_some_and(|img|world.get_resource::<Assets<Image>>().is_some_and(|a|a.get(&img.image).is_some()));
+            if world.get::<Text>(child).is_some_and(|text|!text.0.trim().is_empty()){labels+=1;}
+        }}
+        if art&&labels>=HUD_LABEL_MIN[i]{mask|=1<<i;}
+    }
+    mask
+}
 #[derive(Resource)]
 pub(super) struct HeatProof{
     start:Instant,phase_since:Instant,phase:HeatPhase,asked:bool,slot:PathBuf,out:PathBuf,
@@ -488,7 +557,7 @@ pub(super) struct HeatProof{
     chunk:Option<ChunkId>,baseline:Option<HeatBaseline>,selected:Option<usize>,equipped:Option<HeatBaseline>,
     target:Option<DVec3>,shot_base:Option<HeatBaseline>,row_before:Option<u64>,launched:Option<u64>,impacts:Vec<HeatImpact>,
     offers:u32,healthy:u32,frames:u64,gameplay_frames:u64,blank:u64,physical_wait:u64,impact_captured:usize,
-    motion:PendingHeatMotion,
+    motion:PendingHeatMotion,hud:HudContinuity,
     last_gate:Option<(bool,bool,bool,bool,bool,bool,bool,bool,bool)>,capture_press:bool,
     pending:Arc<AtomicUsize>,complete:Arc<AtomicUsize>,captures:CaptureLedger,
     final_capture:Option<CaptureReceipt>,finishing:Option<(Instant,bool)>,error:Option<String>,finished:bool,
@@ -499,6 +568,8 @@ impl HeatProof{
 }
 fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestEconomy,requested:Option<(&str,bool,BurstMode)>)->Result<(),String>{
     let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
+    let hud_enabled=match std::env::var("FOREST_HEAT_HUD_PROOF"){Ok(v) if v=="1"=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("explicit HUD continuity flag requires value 1".into())};
+    if hud_enabled&&trace{return Err("HUD continuity capture is separate from zero-screenshot Chrome trace".into());}
     if trace{
         let seconds=std::env::var("FOREST_PERF_BOUNDED_SECONDS").ok().and_then(|v|v.parse::<u64>().ok());
         let frames=std::env::var_os("FOREST_PERF_FRAMES").map(PathBuf::from);
@@ -539,11 +610,15 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
         asked:false,slot,out,tool:id.to_owned(),burst,chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
-        motion:default(),capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
+        motion:default(),hud:HudContinuity{enabled:hud_enabled,..default()},capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
-        .add_systems(Update,heat_steer.after(native_session_input).before(native_session_dispatch))
-        .add_systems(PostUpdate,heat_observe.after(native_book::NativeBookVisibilityReady)
-            .after(cozy_menu::loading::Paint).after(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+        .add_systems(Update,heat_steer.after(native_session_input).before(native_session_dispatch));
+    // FieldHudContentSet executes in Update; PostUpdate sees its resulting
+    // real ECS nodes, final UI layout, target camera and visibility state.
+    let observe=heat_observe.after(native_book::NativeBookVisibilityReady)
+        .after(cozy_menu::loading::Paint).after(bevy::camera::visibility::VisibilitySystems::CheckVisibility);
+    if hud_enabled{app.add_systems(PostUpdate,observe.after(bevy::ui::UiSystems::Prepare));}
+    else{app.add_systems(PostUpdate,observe);}
     Ok(())
 }
 fn heat_baseline(play:&NativeSessionPlay,chunk:ChunkId)->Option<HeatBaseline>{
@@ -1029,7 +1104,7 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
     if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){return None;}
     if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
-        if !matches!(kind,"burst-blank"|"final"){return None;}
+        if !matches!(kind,"burst-blank"|"hud-blank"|"final"){return None;}
         b.timing.screenshot=true;
     }
     let native=world.get_resource::<FrameCount>()?.0;
@@ -1054,6 +1129,10 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
         println!("ALL_TOOL_TRACE early_failure reason={reason:?}");return;
     }
     let mut ok=ok;let mut timing_error=None;
+    if p.hud.enabled{
+        let h=&p.hud;let hud_pass=h.passed(p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Control));ok&=hud_pass;
+        println!("HEAT_HUD_PROOF RESULT pass={hud_pass} expected={} clean={} pending_expected={} pending_clean={} blank={} all_missing={} snapshot_missing={} layout_missing={} pending_blank={} world_visible_blank={} physical_wait_blank={} longest_blank={} first_screenshot={} inspection=ecs_drawable_not_pixel_assertion",h.expected,h.clean,h.pending,h.pending_clean,h.blank,h.all_missing,h.snapshot_missing,h.layout_missing,h.pending_blank,h.world_visible_blank,h.physical_wait_blank,h.longest_blank,h.first_screenshot);
+    }
     if let Some(b)=p.burst.as_ref().filter(|b|b.mode!=BurstMode::Quick){
         let path=p.out.join("heat-timing.tsv");
         if let Err(e)=b.timing.flush(&path){ok=false;timing_error=Some(e);}
@@ -1128,6 +1207,10 @@ fn heat_observe(world:&mut World){
 
         let staged=snow.staged.len();
         let receipt_dirty=p.burst.as_ref().is_some_and(|b|b.hits.iter().any(|id|play.pending.contains(id)));
+        let hud_scene_expected=p.hud.enabled&&p.equipped.is_some()&&active_slot&&!loading_epoch&&hidden&&!cover&&pilot.captured&&play.history_ready&&!play.fatal_visual&&play.bridge.fault().is_none()
+            &&matches!(p.phase,HeatPhase::EquipOnly|HeatPhase::Aim|HeatPhase::Impact|HeatPhase::Recover|HeatPhase::Seek|HeatPhase::Burst|HeatPhase::Drain)
+            &&world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|!m.blocks_input()&&!m.guest_story_demand())
+            &&world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open());
         let motion_clock=play.bridge.confirmed_world_time();
         let motion_body=play.bridge.runtime().movement().foot_body();
         let motion_look=play.bridge.runtime().camera().forward;
@@ -1152,6 +1235,26 @@ fn heat_observe(world:&mut World){
             println!("HEAT_PROOF pending_motion_sample checked={} actual_step_m={step} cumulative_m={distance} look_rad={look_delta} camera={camera} layer={layer} pending={pending} source={} area={} unchanged_world_clock=true",p.motion.checked,actual.source,actual.area);
         }
         p.frames+=1;
+        if p.hud.enabled{
+            let window=world.try_query_filtered::<(Entity,&Window),With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().filter(|(_,w)|w.focused).map(|(e,_)|e));
+            if let Some(window)=window.filter(|_|hud_scene_expected){
+                let (active,snapshot)=hud_snapshot_mask(world);let drawable=hud_actual_mask(world,&mut p.hud,window);
+                const COMPLETE:u8=(1<<6)-1;
+                let clean=active&&snapshot==COMPLETE&&drawable==COMPLETE;let wait=!source_ready;
+                let mut first=false;let mut transition=false;
+                {let h=&mut p.hud;h.expected+=1;if wait{h.pending+=1;}
+                    if clean{h.clean+=1;if wait{h.pending_clean+=1;}h.consecutive_blank=0;}
+                    else{h.blank+=1;h.all_missing+=u64::from(drawable==0);h.snapshot_missing+=u64::from(!active||snapshot!=COMPLETE);h.layout_missing+=u64::from(drawable!=COMPLETE);
+                        h.pending_blank+=u64::from(wait);h.world_visible_blank+=u64::from(camera&&layer&&visible);
+                        h.physical_wait_blank+=u64::from(!foot||!scene_usable);h.consecutive_blank+=1;h.longest_blank=h.longest_blank.max(h.consecutive_blank);
+                        if !h.first_blank{h.first_blank=true;first=true;}
+                    }
+                    let state=(active,snapshot,drawable);if h.last!=Some(state){h.last=Some(state);transition=true;}
+                }
+                if transition{println!("HEAT_HUD_PROOF transition frame={} native_frame={:?} phase={:?} active={active} snapshot_mask={snapshot:#08b} drawable_mask={drawable:#08b} snow_ready={source_ready} foot_dirty={pending} foot_current={foot} scene_usable={scene_usable} world_visible={} actual_source={} area={}",p.frames,world.get_resource::<FrameCount>().map(|v|v.0),p.phase,camera&&layer&&visible,actual.source,actual.area);}
+                if first&&p.captures.requested<HEAT_MAX_SHOTS-1{p.hud.first_screenshot=heat_shot(world,&mut p,"hud-blank").is_some();}
+            }else{p.hud.last=None;p.hud.consecutive_blank=0;}
+        }
         let observe_burst=matches!(p.phase,HeatPhase::Seek|HeatPhase::Burst|HeatPhase::Drain);
 
         let mut burst_blank=false;
