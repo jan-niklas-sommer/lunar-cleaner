@@ -2239,6 +2239,14 @@
       "text": "78807c08 normal build native all 14/14 tool routes + remote Lava + ten-second stress + control =17/17 actual exit0 and 86/86 real screenshots; zero observed blank frames. Actual Plasma two receipts1451.77m2, three live rows 18130/18186/18242 atomically published with exact witness, no deadline. Lava55 receipts/52 ticks; max gap0.478s vs1.527s; residual app frame p95 50.52ms, 53>33ms, not smooth performance. Heat Chrome build running, E250/E353 open.",
       "commit": "78807c08",
       "at": "2027-01-01T11:30:51+00:00"
+    },
+    {
+      "id": "kernteam-8615d1ff80dc",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Correction: actual 17/17 native runs saved 92/92 screenshots (14 tools x6, remote x6, stress/control x1), not 86. All 17 actual result rows zero blank. Earlier notice otherwise unchanged.",
+      "commit": "78807c08",
+      "at": "2027-01-01T11:31:13+00:00"
     }
   ],
   "claims": [
@@ -3285,5 +3293,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:30:53+00:00"
+  "reported_at": "2027-01-01T11:31:14+00:00"
 }
