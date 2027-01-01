@@ -18,7 +18,7 @@ use std::{path::PathBuf,time::{Duration,Instant},io::Write};
 #[derive(Resource)]
 struct Probe{fixture:proof::Fixture,pages:Option<[global_snow_heightfield::SnowHeightfieldPage;2]>,out:PathBuf,started:Instant,first_ready:Option<Instant>,previous:Option<Instant>,
     rows:Vec<(u64,u128,u128)>,frames:u64,requested:usize,paths:Vec<PathBuf>,capture_at:Option<Instant>,initial_area:f64,
-    pair_bytes:usize,triangles:usize,diagnostic:bool,finished:bool,matched:bool,stage_at:Option<Instant>,walls:bool,wall_records:usize}
+    pair_bytes:usize,triangles:usize,diagnostic:bool,finished:bool,matched:bool,stage_at:Option<Instant>,walls:bool,wall_records:usize,grazing:bool}
 #[derive(Component)] struct ProbeCamera;
 #[derive(Component)] struct ProbeLight;
 #[derive(Component)] struct ProbeVariants([Handle<global_snow_heightfield_material::SnowHeightfieldMaterial>;3]);
@@ -31,13 +31,45 @@ const MATCHED_STAGES:[(&str,usize,bool,bool);7]=[
     ("earth-no-shadow",0,false,false),("earth-shadow-repeat",0,false,true),
 ];
 
-const WALL_STAGES:[(&str,usize,bool,bool);4]=[
+const WALL_STAGES:[(&str,usize,bool,bool);5]=[
     ("mixed-wall-shadow",0,true,true),("mixed-wall-no-shadow",0,true,false),
     ("zero-wall-shadow",2,true,true),("frozen-wall-shadow",1,true,true),
+    ("mixed-wall-no-shadow-repeat",0,true,false),
 ];
+/// Read-only geometric opportunity count. No emitted segment or shader
+/// record is changed. Each hypothetical span would still need a separate
+/// exact per-cell sign guard; a common endpoint is not authorization to merge.
+fn report_collinear_potential(records:&[global_snow_heightfield::SnowContourWallRecord]){
+    use std::collections::BTreeMap;
+    use thaw::{FrostFace,FrostTileKey};
+    type Group=(FrostTileKey,u32,[u32;3],FrostFace,u8,u32,bool);
+    type Span=(u32,[f32;3],[f32;3]);
+    let mut groups:BTreeMap<Group,Vec<Span>>=BTreeMap::new();
+    let mut skipped=0usize;
+    for r in records {
+        let p=r.positive;let z=r.zero;
+        let Some((axis,line,side,along))=(if p.face!=z.face{None}else if p.x.abs_diff(z.x)==1&&p.y==z.y{Some((0,p.x.max(z.x),p.x<z.x,p.y))}else if p.y.abs_diff(z.y)==1&&p.x==z.x{Some((1,p.y.max(z.y),p.y<z.y,p.x))}else{None})else{skipped+=1;continue;};
+        groups.entry((r.owner_tile,r.source_triangle,r.support,p.face,axis,line,side)).or_default().push((along,r.bary_a,r.bary_b));
+    }
+    let common=|a:[f32;3],b:[f32;3]|a.into_iter().zip(b).all(|(x,y)|(x-y).abs()<=1e-6);
+    let mut joins=0usize;let mut ambiguous=0usize;
+    for spans in groups.values_mut(){
+        spans.sort_by_key(|s|s.0);
+        for (i,pair) in spans.windows(2).enumerate(){
+            let (ix,a,b)=pair[0];let (jx,c,d)=pair[1];
+            if ix.checked_add(1)!=Some(jx){continue;}
+            // Duplicate clipped records in the same canonical edge interval
+            // are deliberately not counted as safely coalescible candidates.
+            if (i>0&&spans[i-1].0==ix)||(i+2<spans.len()&&spans[i+2].0==jx){ambiguous+=1;continue;}
+            if common(a,c)||common(a,d)||common(b,c)||common(b,d){joins+=1;}
+        }
+    }
+    println!("SNOW_HEIGHTFIELD_WALL_COALESCE_DIAGNOSTIC actual_records={} eligible_adjacent_same_support={} hypothetical_geometric_records={} excluded_crossface_or_nonadjacent={} ambiguous_pairs={} groups={} applied=false shader_sign_proof_required=true",records.len(),joins,records.len().saturating_sub(joins),skipped,ambiguous,groups.len());
+}
 fn wall_records(page:&global_snow_heightfield::SnowHeightfieldPage,mesh:&Mesh,frame:preview_streaming_mesh::LocalFrame)->Result<Vec<global_snow_heightfield_material::SnowContourWallRecord>,String>{
     use global_snow_heightfield_material::{SnowContourWallRecord,MAX_SNOW_CONTOUR_WALL_SEGMENTS};
     let extraction=page.extract_contour_walls(None,MAX_SNOW_CONTOUR_WALL_SEGMENTS)?;
+    report_collinear_potential(&extraction.records);
     // Use the identical actual uploaded f32 top mesh support attributes, not
     // a second interpolated terrain representation.
     let Some(VertexAttributeValues::Float32x3(positions))=mesh.attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("missing exact top POSITION".into());};
@@ -134,7 +166,7 @@ fn update(mut commands:Commands,mut p:ResMut<Probe>,mut camera:Single<&mut Trans
     mut wall_variants:Query<(&ProbeWallVariants,&mut MeshMaterial3d<global_snow_heightfield_material::SnowContourWallMaterial>,&mut Visibility),Without<ProbeVariants>>){
     if p.finished{return;}
     let now=Instant::now();let elapsed=now.duration_since(p.started);
-    if elapsed>Duration::from_secs(if p.matched {60}else{30}){eprintln!("SNOW_HEIGHTFIELD_NATIVE_FAIL capture deadline");p.finished=true;exit.write(AppExit::error());return;}
+    if elapsed>Duration::from_secs(if p.grazing{160}else if p.matched {65}else{30}){eprintln!("SNOW_HEIGHTFIELD_NATIVE_FAIL capture deadline");p.finished=true;exit.write(AppExit::error());return;}
     // Startup/warmup excluded from the low-overhead app timing; this is a
     // fixture camera orbit, not a production input/authority benchmark.
     if elapsed<Duration::from_secs(4){return;}
@@ -144,9 +176,9 @@ fn update(mut commands:Commands,mut p:ResMut<Probe>,mut camera:Single<&mut Trans
     let dt=p.previous.map_or(0,|prev|now.duration_since(prev).as_nanos());p.previous=Some(now);
     let frame=p.frames;p.rows.push((frame,now.duration_since(first).as_nanos(),dt));
     if p.matched {
-        let per_pose=MATCHED_STAGES.len()+if p.walls{WALL_STAGES.len()}else{0};let total=per_pose*2;
+        let per_pose=MATCHED_STAGES.len()+if p.walls{WALL_STAGES.len()}else{0};let poses=if p.grazing{7}else{2};let total=per_pose*poses;
         if p.requested==total {
-            println!("SNOW_HEIGHTFIELD_MATCHED_CAPTURE_COMPLETE captures={} actual_mixed_area_m2={} resolution={}x{} poses=2 contour_walls={} actual_wall_records={} synthetic_uniform_control=true pixels_review_required=true gameplay_receipt_proof=false",p.paths.len(),p.initial_area,window.physical_width(),window.physical_height(),p.walls,p.wall_records);
+            println!("SNOW_HEIGHTFIELD_MATCHED_CAPTURE_COMPLETE captures={} actual_mixed_area_m2={} resolution={}x{} poses={} contour_walls={} actual_wall_records={} synthetic_uniform_control=true pixels_review_required=true gameplay_receipt_proof=false",p.paths.len(),p.initial_area,window.physical_width(),window.physical_height(),poses,p.walls,p.wall_records);
             p.finished=true;exit.write(AppExit::Success);return;
         }
         let stage=p.requested%per_pose;let with_wall=stage>=MATCHED_STAGES.len();
@@ -155,7 +187,12 @@ fn update(mut commands:Commands,mut p:ResMut<Probe>,mut camera:Single<&mut Trans
         // Same immutable camera/light orientation per matched pose. Two
         // different heights test a grazing silhouette and interior coverage.
         if p.stage_at.is_none() {
-            let (x,z,h)=if pose==0{(-13.,-11.,3.)}else{(13.,6.,14.)};
+            let (x,z,h)=match pose {
+                0=>(-13.,-11.,3.),1=>(13.,6.,14.),
+                // The original five grazing captures: the fixed pose uses
+                // their exact scheduled orbit times (not a moving screenshot).
+                _=>{let t=[0.8f64,2.7,5.0,7.2,9.5][pose-2];let phase=(t*0.42).min(std::f64::consts::TAU);let (radius,h)=if t<8.{(24.,1.65)}else{(13.,6.)};(phase.cos()*radius,phase.sin()*radius,h)}
+            };
             let Some(eye)=surface_eye(&p.fixture,x,z,h)else{eprintln!("SNOW_HEIGHTFIELD_NATIVE_FAIL matched pose");p.finished=true;exit.write(AppExit::error());return;};
             **camera=Transform::from_translation(eye).looking_at(Vec3::new(0.,0.15,0.),Vec3::Y);
             light.shadow_maps_enabled=shadow;
@@ -211,12 +248,14 @@ fn main()->AppExit{
     let matched=std::env::var("FOREST_HEIGHTFIELD_MATCHED_VISUAL").as_deref()==Ok("1");
     let walls=std::env::var("FOREST_HEIGHTFIELD_CONTOUR_WALL").as_deref()==Ok("1");
     if walls&&!matched{eprintln!("Contour wall fixture requires FOREST_HEIGHTFIELD_MATCHED_VISUAL=1");return AppExit::error();}
+    let grazing=std::env::var("FOREST_HEIGHTFIELD_GRAZING_VISUAL").as_deref()==Ok("1");
+    if grazing&&!(walls&&matched){eprintln!("Grazing matched suite requires both FOREST_HEIGHTFIELD_MATCHED_VISUAL=1 and FOREST_HEIGHTFIELD_CONTOUR_WALL=1");return AppExit::error();}
     let diagnostic=std::env::var("FOREST_HEIGHTFIELD_GPU_DIAGNOSTIC").as_deref()==Ok("1");
     let asset_root=std::env::var_os("FOREST_HEIGHTFIELD_ASSET_ROOT").map(PathBuf::from).unwrap_or_else(||std::env::current_dir().unwrap().join("assets"));
     let mut app=App::new();app.add_plugins(DefaultPlugins.set(AssetPlugin{file_path:asset_root.to_string_lossy().into_owned(),..default()})
         .set(WindowPlugin{primary_window:Some(Window{title:"E353 isolated heightfield fixture".into(),resolution:(1280,800).into(),present_mode:PresentMode::AutoNoVsync,..default()}),..default()}));
     app.add_plugins(SnowHeightfieldPlugin);
     if diagnostic{app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);}
-    app.insert_resource(Probe{fixture:f,pages:Some(pages),out,started:Instant::now(),first_ready:None,previous:None,rows:Vec::new(),frames:0,requested:0,paths:Vec::new(),capture_at:None,initial_area:area,pair_bytes,triangles,diagnostic,finished:false,matched,stage_at:None,walls,wall_records:0})
+    app.insert_resource(Probe{fixture:f,pages:Some(pages),out,started:Instant::now(),first_ready:None,previous:None,rows:Vec::new(),frames:0,requested:0,paths:Vec::new(),capture_at:None,initial_area:area,pair_bytes,triangles,diagnostic,finished:false,matched,stage_at:None,walls,wall_records:0,grazing})
         .add_systems(Startup,setup).add_systems(Update,update);app.run()
 }
