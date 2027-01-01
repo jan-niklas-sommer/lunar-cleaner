@@ -124,3 +124,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:36 UTC – Doti – B15 Split camera stable writes
 - Candidate a1f2d884addb1979ba67176969e00d99dbe277ad: actual components write-if-different, lower logical viewport ratio, exact live effect/pose/lease behavior and late descendants, no blind Ignore reinsert. Full scans still deliberately live absent exact invalidation; authored ECS test suite, parse/diff pass, native/CPU measurement pending.
 - Next P2 truthful action hints and stable equipment locale in own E348 split paths.
+
+### 2027-01-01 14:43 UTC – Doti – H3/H4 P2 Split HUD
+- Candidate 282ac0531974742a966421aad8dd6a0ecc00124d: truthful actual controller bindings, input context precedence, stable equipment locale and price, unchanged authority. Authored regression tests, Rustfmt parse 3/3 and strict diff pass, no native/CPU run.
+- Next P1 Fleet control hints, only own HUD paths, no second binding or input authority.
