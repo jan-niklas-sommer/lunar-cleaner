@@ -3186,14 +3186,14 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_configured_heat.rs"
       ],
-      "note": "Opt-in authority code 0e2b16f9 merged, actual compile check passed. Native and cancellation/Koop/save remain.",
-      "updated": "2027-01-01T16:20:10+00:00"
+      "note": "Exact same accepted token bounded source-conflict retry and story preflight; actual worker safety, no duplicate payout. Native gate open.",
+      "updated": "2027-01-01T16:20:56+00:00"
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
@@ -3492,5 +3492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:20:23+00:00"
+  "reported_at": "2027-01-01T16:20:58+00:00"
 }
