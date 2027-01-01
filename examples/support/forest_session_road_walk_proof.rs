@@ -576,7 +576,13 @@ struct LiveHeightfieldProof {
     start_body:Option<DVec3>, candidate:Option<ChunkId>, target:Option<DVec3>,
     rejected:std::collections::BTreeSet<ChunkId>,last_seek_probe:Option<(Instant,DVec3,f64)>,seek_moved:f64,last_seek_body:Option<DVec3>,
     before:Option<(forest_snow_heightfield_pilot::PilotQaSnapshot,u64)>,
-    after:Option<forest_snow_heightfield_pilot::PilotQaSnapshot>,
+    after:Option<forest_snow_heightfield_pilot::PilotQaSnapshot>,pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
+}
+fn live_same_top(pre:forest_snow_heightfield_pilot::PilotQaSnapshot,now:forest_snow_heightfield_pilot::PilotQaSnapshot)->bool{
+    pre.mesh==now.mesh&&pre.mask==now.mask&&pre.staged_material==now.staged_material&&pre.active_material==now.active_material
+}
+fn live_capture_saved(capture:&Option<CaptureReceipt>)->bool{
+    capture.as_ref().is_some_and(|r|std::fs::metadata(&r.path).is_ok_and(|m|m.is_file()&&m.len()>0))
 }
 fn live_mesh_digest(world:&World,snapshot:forest_snow_heightfield_pilot::PilotQaSnapshot)->Option<u64>{
     use std::hash::{Hash,Hasher};
@@ -697,7 +703,7 @@ fn heat_baseline(play:&NativeSessionPlay,chunk:ChunkId)->Option<HeatBaseline>{
 fn heat_capture_input(world:&mut World){
     let Some(p)=world.get_resource::<HeatProof>()else{return;};
     if let Some(b)=p.burst.as_ref(){
-        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.finishing.is_none()&&p.error.is_none()&&!p.finished;
+        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.pre_capture))&&p.finishing.is_none()&&p.error.is_none()&&!p.finished;
         let owned=b.held_button;
         if owned&&!holding{
             world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -1305,7 +1311,7 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
     if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){return None;}
     if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
-        if !matches!(kind,"burst-blank"|"hud-blank"|"visual-blank"|"final"){return None;}
+        if !matches!(kind,"burst-blank"|"hud-blank"|"visual-blank"|"final"|"heightfield-active-before"|"heightfield-active-after"){return None;}
         b.timing.screenshot=true;
     }
     let native=world.get_resource::<FrameCount>()?.0;
@@ -1461,9 +1467,9 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     }
     let mut ok=ok;let mut timing_error=None;
     if let Some(live)=p.live_heightfield.as_ref(){
-        let live_ok=live.before.is_some()&&live.after.is_some()&&p.impacts.len()>=2&&p.blank==0;
+        let live_ok=live.before.is_some()&&live.after.is_some()&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=2&&p.blank==0;
         ok&=live_ok;
-        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={live_ok} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} pixels_review_required=true",live.before,live.after,p.impacts.len(),p.blank,live.seek_moved);
+        println!("HEIGHTFIELD_LIVE_PROOF RESULT pass={live_ok} before={:?} after={:?} receipts={} blank_frames={} seek_walk_m={} actual_pre_capture={:?} actual_post_capture={:?} pixels_review_required=true",live.before,live.after,p.impacts.len(),p.blank,live.seek_moved,live.pre_capture,live.post_capture);
     }
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
         let visual_ok=v.passed();ok&=visual_ok;
@@ -1527,6 +1533,18 @@ fn heat_observe(world:&mut World){
         };
         if p.burst.is_some()&&p.phase==HeatPhase::Seek{p.chunk=Some(chunk);}
         let Some(actual)=heat_baseline(play,chunk)else{return;};
+        // A genuine later active publication with replaced immutable top
+        // identity is an immediate failed pilot proof, not another candidate
+        // allowed to wait out the Drain deadline. Temporary absent snapshots
+        // while actual canonical work is pending are not failures by themselves.
+        if matches!(p.phase,HeatPhase::Burst|HeatPhase::Drain){
+            if let Some(((pre,digest),now))=p.live_heightfield.as_ref().and_then(|l|l.before).zip(forest_snow_heightfield_pilot::qa_snapshot(world)){
+                if now.chunk==pre.chunk&&now.source>pre.source&&(!live_same_top(pre,now)||live_mesh_digest(world,now)!=Some(digest)){
+                    println!("HEIGHTFIELD_LIVE_PROOF replaced_identity before={pre:?} actual_later={now:?}");
+                    heat_finish(world,&mut p,false,"live pilot replaced exact immutable top mesh/mask/material identity or attributes");return;
+                }
+            }
+        }
         let selected=play.bridge.economy().map(|e|(e.selected_index(),e.selected().id.clone(),e.is_owned(e.selected_index()),e.selected().supported,e.selected().reach_m,e.selected().price));
         let owned_at=play.bridge.economy().and_then(|e|e.tools().iter().enumerate().find(|(_,t)|t.id==p.tool).map(|(i,_)|e.is_owned(i))).unwrap_or(false);
         let pending=play.pending.contains(&chunk);let dirty=play.pending.len();let source_ready=play.snow_ready;let scene_usable=play.scene_snow_usable();
@@ -1725,6 +1743,16 @@ fn heat_observe(world:&mut World){
             },
             HeatPhase::Aim|HeatPhase::Impact|HeatPhase::Seek=>{},
             HeatPhase::Burst=>{
+                if p.live_heightfield.as_ref().is_some_and(|live|live.pre_capture.is_none()){
+                    // A real native screenshot request on the exact active
+                    // pre-heat snapshot in PostUpdate. Raw trigger remains
+                    // released until the screenshot has actually been saved.
+                    let active=forest_snow_heightfield_pilot::qa_snapshot(world);
+                    if healthy&&p.impacts.is_empty()&&p.live_heightfield.as_ref().and_then(|l|l.before).is_some_and(|(pre,_)|active==Some(pre)){
+                        if let Some(r)=heat_shot(world,&mut p,"heightfield-active-before").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-before.png"))){p.live_heightfield.as_mut().unwrap().pre_capture=Some(r);}
+                    }
+                    return;
+                }
                 if p.impact_captured==0&&!p.impacts.is_empty()&&p.captures.requested<HEAT_MAX_SHOTS-2{
                     if heat_shot(world,&mut p,"burst-first-receipt").is_some(){p.impact_captured=1;}
                 }
@@ -1739,14 +1767,18 @@ fn heat_observe(world:&mut World){
                 // drawable mesh (or exact all-clear resident without mesh).
                 let live_ack=if let Some(live)=p.live_heightfield.as_mut(){
                     let current=forest_snow_heightfield_pilot::qa_snapshot(world);
-                    let matched=live.before.zip(current).filter(|((pre,digest),now)|now.chunk==pre.chunk&&now.chunk==chunk&&now.source==actual.source&&now.source>pre.source&&now.frontier==actual.frontier&&now.frontier>pre.frontier&&now.mesh==pre.mesh&&now.gpu_ack==now.token&&now.token!=0&&now.fallback_suppressed&&now.wall_records>0&&now.wall_revision>pre.wall_revision&&live_mesh_digest(world,*now)==Some(*digest));
+                    let matched=live.before.zip(current).filter(|((pre,digest),now)|now.chunk==pre.chunk&&now.chunk==chunk&&now.source==actual.source&&now.source>pre.source&&now.frontier==actual.frontier&&now.frontier>pre.frontier&&live_same_top(*pre,*now)&&now.gpu_ack==now.token&&now.token!=0&&now.fallback_suppressed&&now.wall_records>0&&now.wall_revision>pre.wall_revision&&live_mesh_digest(world,*now)==Some(*digest));
                     if let Some(((pre,digest),now))=matched{
-                        if live.after!=Some(now){println!("HEIGHTFIELD_LIVE_PROOF patch_ack before={pre:?} after={now:?} unchanged_mesh_digest={digest:016x} actual_receipts={} actual_area={}",receipt_count,actual.area);live.after=Some(now);}
+                        if live.after!=Some(now){println!("HEIGHTFIELD_LIVE_PROOF patch_ack before={pre:?} after={now:?} unchanged_mesh_digest={digest:016x} actual_receipts={} actual_area={}",receipt_count,actual.area);live.after=Some(now);live.post_capture=None;}
                         true
-                    }else{live.after=None;false}
+                    }else{live.after=None;live.post_capture=None;false}
                 }else{true};
+                if live_ack&&healthy&&p.live_heightfield.as_ref().is_some_and(|l|l.post_capture.is_none()){
+                    if let Some(r)=heat_shot(world,&mut p,"heightfield-active-after").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-after.png"))){p.live_heightfield.as_mut().unwrap().post_capture=Some(r);}
+                }
+                let live_capture_ready=p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.post_capture));
                 let b=p.burst.as_ref().unwrap();
-                let quiet=live_ack&&healthy&&(replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
+                let quiet=live_ack&&live_capture_ready&&healthy&&(replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
                 let current=(actual.source,actual.area.to_bits());
                 let same=p.burst.as_ref().is_some_and(|b|b.last_release==Some(current));
                 p.healthy=if quiet&&same{p.healthy+1}else{0};
