@@ -75,3 +75,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 13:39 UTC – Doti – PERF-V1-LARGE-WETNESS
 - Candidate 061041cfb3b5cd3648328444c25438bd81ff23da (feature/doti-performance-sequential-20270101), Large exponent 20 and exact tile/metadata guard matched to CPU. 3/3 static Python contract tests passed independently twice, diff check green. No WESL/native execution. Lasse integrates, actual Medium/Large wetness witness still pending.
 - Next source package B2 in own Motion scope, only global_movement.rs; respect existing support/terrain and central E353 reservations.
+
+### 2027-01-01 13:42 UTC – Doti – B2 / Worldpack foundation
+- Candidate 934e67d3dfde46c256d4aaab961177c261be1c66 global_movement.rs only: existing exact water_kind for support/classification/retained state; four redundant elevation probes eliminated per affected ground query. Authored bit-parity/threshold/retention tests, rustfmt parse and diff checks green, no actual Rust/native run yet.
+- Next source: PERF-WORLDPACK-FOUNDATION-DOT, one versioned immutable bake foundation for the existing three curated Seed42 worlds. Exact sampler+geometry reuse and bounded region pack, offline writer/validated reader and executable example. Central Earth/Snow integration remains core. No parallel changes to existing E353 paths.
