@@ -10,6 +10,69 @@ import launch
 
 
 class FleetLaunchTests(unittest.TestCase):
+    def test_adaptive_snow_explicit_medium_interactive_only(self):
+        root=Path("E:/stage");slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        opts=dict(generation_v2=True,station_qa=True,station_final_art_preview=True,budget500k=True)
+        strict=launch.frozen_env({launch.ADAPTIVE_SNOW_FLAG:launch.ADAPTIVE_SNOW_VALUE},root,slot,"medium",**opts)
+        self.assertNotIn(launch.ADAPTIVE_SNOW_FLAG,strict)
+        candidate=launch.frozen_env({},root,slot,"medium",adaptive_snow=True,**opts)
+        self.assertEqual(candidate,{**strict,launch.ADAPTIVE_SNOW_FLAG:launch.ADAPTIVE_SNOW_VALUE})
+        with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
+            launch.frozen_env({launch.ADAPTIVE_SNOW_FLAG.lower():"preview-045"},root,slot,"medium",adaptive_snow=True,**opts)
+        for size in ("small","large"):
+            with self.assertRaisesRegex(ValueError,"Adaptive snow"):
+                launch.frozen_env({},root,slot,size,adaptive_snow=True,**opts)
+        for key in ("generation_v2","station_qa","station_final_art_preview","budget500k"):
+            with self.assertRaisesRegex(ValueError,"Adaptive snow"):
+                launch.frozen_env({},root,slot,"medium",adaptive_snow=True,**{**opts,key:False})
+        with self.assertRaisesRegex(ValueError,"Adaptive snow"):
+            launch.frozen_env({},root,slot,"medium",adaptive_snow=True,station_autoproof=True,**opts)
+
+    def test_adaptive_source_pin_is_actual_exact_mode(self):
+        old=b'var_os("FOREST_SNOW_INTERIOR") Some(v) if v == "preview-045" => COARSE_VISUAL_TOLERANCE'
+        exact=b'var_os("FOREST_SNOW_INTERIOR") Some(v) if v == "adaptive-grid-8" => COARSE_VISUAL_TOLERANCE FOREST_SNOW_INTERIOR_MODE adaptive-grid-8 real visual raster'
+        with patch.object(launch,"git",return_value=old):
+            with self.assertRaisesRegex(ValueError,"no actual adaptive-grid-8"):
+                launch.verify_adaptive_snow_source(Path("repo"),"a"*40)
+        with patch.object(launch,"git",return_value=exact) as lookup:
+            launch.verify_adaptive_snow_source(Path("repo"),"a"*40)
+            lookup.assert_called_once_with(Path("repo"),"show","a"*40+":src/forest_planet/global_frost_render.rs")
+
+    def test_adaptive_native_rechecks_environment_and_records_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp);home=base/"home";home.mkdir();assets=base/"assets";assets.mkdir()
+            manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"manifest")
+            exe=base/"game.exe";exe.write_bytes(b"fake only in mock")
+            run=home/"private-v2";slot=run/launch.V2_SLOT_NAME
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True,True,station_final_art_preview=True,adaptive_snow=True,budget500k=True)
+            selection={"generation":"v2","planet_size":"medium","rev":"a"*40,"exe_sha256":launch.sha(exe),
+                       "asset_stage_rev":launch.FINAL_ART_STAGE_REV,"asset_manifest_sha256":launch.sha(manifest),
+                       "slot":str(slot),"station_qa":True,"station_autoproof":False,"test_budget":True,
+                       "station_final_art_preview":True,"canonical_release_approved":False,"adaptive_snow":True}
+            with patch.object(launch,"preflight_manifest",return_value={"source_commit":launch.FINAL_ART_STAGE_REV}),patch.object(launch,"verify_art_payload"),patch.object(launch.subprocess,"Popen") as popen:
+                for invalid in [{**selection,"adaptive_snow":False},{**selection,"planet_size":"large"},{**selection,"test_budget":False}]:
+                    with self.assertRaises(ValueError):
+                        launch.launch_native(exe,run,env,False,invalid)
+                with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
+                    launch.launch_native(exe,run,{**env,launch.ADAPTIVE_SNOW_FLAG:"preview-045"},False,selection)
+                with self.assertRaisesRegex(ValueError,"preflight selection"):
+                    launch.launch_native(exe,run,env,False)
+                popen.assert_not_called();self.assertFalse(run.exists())
+                popen.return_value.pid=765
+                self.assertEqual(launch.launch_native(exe,run,env,False,selection),0)
+                self.assertEqual(popen.call_args.kwargs["env"][launch.ADAPTIVE_SNOW_FLAG],launch.ADAPTIVE_SNOW_VALUE)
+                receipt=json.loads((run/"launch.json").read_text())
+                self.assertTrue(receipt["selection"]["adaptive_snow"])
+                self.assertFalse(receipt["native_gameplay_proof"])
+
+    def test_adaptive_cli_rejects_other_modes_before_build(self):
+        base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--adaptive-snow"]
+        valid=["--station-qa","--generation-v2","--station-final-art-preview","--budget500k","--detach","--size","medium"]
+        with patch.object(launch,"build_pin") as pin,patch.object(launch.subprocess,"Popen") as popen:
+            for choice in [[],valid[:-1]+["large"],valid[:-1]+["small"],valid+["--prepare-budget"],valid+["--station-autoproof"],valid+["--station-save-restore"],valid[:3]+valid[4:]]:
+                self.assertEqual(launch.main(base+choice),1)
+            pin.assert_not_called();popen.assert_not_called()
+
     def test_isolated_native_environment(self):
         root, slot = Path("E:/stage"), Path("E:/new-run/fleet" + ".forest-globe-paged-extended-solo-checkpoint")
         env = launch.frozen_env({"Forest_Fieldbook_Compact_Solo": "1", "FOREST_SANDBOX": "1",

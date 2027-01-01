@@ -60,6 +60,8 @@ FINAL_ART_BLOB = "75e333c2e0b14b6001a6de6f767ea1f35df34964"
 FINAL_ART_BYTES = 7158920
 FINAL_ART_SHA = "6ca7dfb9ed2d47481a8c834c82b997ec21cec754c2f1d77de4790ed175028cc0"
 FINAL_ART_FLAG = "FOREST_STATION_NATIVE_FINAL_ART_STAGE"
+ADAPTIVE_SNOW_FLAG = "FOREST_SNOW_INTERIOR"
+ADAPTIVE_SNOW_VALUE = "adaptive-grid-8"
 SAVE_CREATE_FLAG = "FOREST_STATION_NATIVE_SAVE_CREATE"
 SAVE_RESTORE_FLAG = "FOREST_STATION_NATIVE_SAVE_RESTORE"
 SAVE_CHECKPOINT_SHA = "FOREST_STATION_NATIVE_SAVE_CHECKPOINT_SHA"
@@ -109,7 +111,9 @@ def slot_name(generation_v2: bool) -> str:
 
 
 def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool, station_qa: bool = False,
-                         station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None) -> dict[str, str]:
+                         station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None, adaptive_snow: bool = False, budget500k: bool = False) -> dict[str, str]:
+    require(type(adaptive_snow) is bool and type(budget500k) is bool and (not adaptive_snow or generation_v2 and station_qa and station_final_art_preview and size == "medium" and budget500k and not station_autoproof and not save_create and not save_restore),
+            "Adaptive snow requires explicit Medium V2 interactive final-art QA with dedicated 500k")
     require(not(save_create and save_restore), "Fresh and cold save proof modes are mutually exclusive")
     require(not(save_create or save_restore) or station_final_art_stage and station_autoproof and station_qa and generation_v2,
             "Save proof requires exact final artwork V2 Solo QA autoproof")
@@ -143,6 +147,8 @@ def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool,
         selected[SAVE_RESTORE_FLAG] = "1"
         selected[SAVE_CHECKPOINT_SHA] = checkpoint_sha
         selected[SAVE_SNAPSHOT_SHA] = snapshot_sha
+    if adaptive_snow:
+        selected[ADAPTIVE_SNOW_FLAG] = ADAPTIVE_SNOW_VALUE
     return selected
 
 
@@ -160,10 +166,10 @@ def reject_v2_conflicts(prior: dict[str, str], expected: dict[str, str]) -> None
             require(value == "0", f"Incompatible V2 local Solo role/proof: {key}")
 
 
-def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None) -> dict[str, str]:
+def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False, station_final_art_preview: bool = False, save_create: bool = False, save_restore: bool = False, checkpoint_sha: str | None = None, snapshot_sha: str | None = None, adaptive_snow: bool = False, budget500k: bool = False) -> dict[str, str]:
     # Windows env keys are case-insensitive. Existing V1 keeps its exact
     # isolated defaults. V2 additionally rejects protected inherited roles.
-    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage, station_final_art_stage, station_final_art_preview, save_create, save_restore, checkpoint_sha, snapshot_sha)
+    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage, station_final_art_stage, station_final_art_preview, save_create, save_restore, checkpoint_sha, snapshot_sha, adaptive_snow, budget500k)
     if generation_v2:
         reject_v2_conflicts(prior, selected)
     result = {k: v for k, v in prior.items() if not k.upper().startswith("FOREST_")}
@@ -262,7 +268,7 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
     cold=selected is not None and selected.get("station_save_restore") is True
     checked = (proof_restore_run_path if cold else private_run_path)(run, Path(env["FOREST_ASSET_ROOT"]), env)
     require(checked == run, "Private run parent changed after preflight")
-    require(selected is not None or env.get(ART_FLAG) != "1" and env.get(FINAL_ART_FLAG) != "1", "Native-only art stage needs exact preflight selection")
+    require(selected is not None or env.get(ART_FLAG) != "1" and env.get(FINAL_ART_FLAG) != "1" and not any(k.upper()==ADAPTIVE_SNOW_FLAG for k in env), "Native-only art/adaptive stage needs exact preflight selection")
     if selected is not None:
         require(selected.get("generation") in {"v1", "v2"}, "Invalid native generation selection")
         generation_v2 = selected["generation"] == "v2"
@@ -271,6 +277,9 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
         art_stage = selected.get("station_art_stage", False)
         final_art_stage = selected.get("station_final_art_stage", False)
         final_art_preview = selected.get("station_final_art_preview", False)
+        adaptive_snow = selected.get("adaptive_snow", False)
+        require(type(adaptive_snow) is bool and (not adaptive_snow or final_art_preview is True and selected.get("planet_size") == "medium" and generation_v2 and selected.get("test_budget") is True and not wait),
+                "Adaptive snow requires explicit Medium V2 interactive final-art QA with dedicated 500k")
         require(all(type(v) is bool for v in (full_stage,art_stage,final_art_stage,final_art_preview)) and sum((full_stage,art_stage,final_art_stage,final_art_preview)) <= 1,
                 "Invalid or competing Station stage selection")
         stage_rev = FINAL_ART_STAGE_REV if final_art_stage or final_art_preview else ART_STAGE_REV if art_stage else FULL_STAGE_REV if full_stage else REV
@@ -304,7 +313,7 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
         if save_restore:
             checkpoint,snapshot=proof_restore_receipts(run,selected["planet_size"],selected["rev"],selected["exe_sha256"])
             require(checkpoint==selected.get("checkpoint_sha256") and snapshot==selected.get("snapshot_sha256"),"Cold original SHA pins changed after preflight")
-        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage, final_art_stage, final_art_preview,save_create,save_restore,checkpoint,snapshot)
+        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage, final_art_stage, final_art_preview,save_create,save_restore,checkpoint,snapshot,adaptive_snow,selected.get("test_budget",False))
         require({k: v for k, v in env.items() if k.upper().startswith("FOREST_")} == expected,
                 "Native role/environment/private slot changed after exact preflight")
         require(selected["rev"] != REV and selected["exe_sha256"] != EXE_HASH if generation_v2
@@ -510,6 +519,15 @@ def optical_audit(repo: Path, rev: str = REV) -> list[str]:
     return bad
 
 
+def verify_adaptive_snow_source(repo: Path, reviewed_rev: str) -> None:
+    source = git(repo, "show", reviewed_rev + ":src/forest_planet/global_frost_render.rs")
+    require(b'var_os("FOREST_SNOW_INTERIOR")' in source and
+            b'Some(v) if v == "adaptive-grid-8" =>' in source and
+            b'COARSE_VISUAL_TOLERANCE' in source and
+            b'FOREST_SNOW_INTERIOR_MODE adaptive-grid-8 real visual raster' in source,
+            "Reviewed source has no actual adaptive-grid-8 snow visual mode")
+
+
 def build_pin(repo: Path, exe: Path, generation_v2: bool, reviewed_rev: str | None, measured_hash: str | None) -> tuple[str, str]:
     if not generation_v2:
         require(reviewed_rev is None and measured_hash is None, "V2 build pins require explicit --generation-v2")
@@ -586,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--station-autoproof", action="store_true", help="Actual native fresh V2 Solo startup proof only; requires QA, prepared 500k stage, observed exit")
     ap.add_argument("--v2-build-rev", help="Full reviewed V2 integrated source commit")
     ap.add_argument("--v2-exe-sha256", help="Measured SHA256 of the actual new V2 native executable")
+    ap.add_argument("--adaptive-snow", action="store_true", help="Opt-in reviewed adaptive-grid-8 interior visual geometry; Medium interactive V2 final-art QA only, not a release approval")
     ap.add_argument("--budget500k", action="store_true", help="Use explicitly prepared isolated 500k test stage")
     ap.add_argument("--prepare-budget", action="store_true", help="Verify then change only a dedicated new stage whose name contains 500k")
     ap.add_argument("--launch", action="store_true", help="Start exactly one real native local Solo candidate after preflight")
@@ -594,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--detach", dest="wait", action="store_false", help="Spawn only; window/game readiness and eventual exit not verified")
     args = ap.parse_args(argv)
     try:
+        require(not args.adaptive_snow or args.size == "medium" and args.generation_v2 and args.station_qa and args.station_final_art_preview and args.budget500k and not args.station_autoproof and not args.wait and not args.prepare_budget and not args.station_save_create and not args.station_save_restore,
+                "Adaptive snow requires explicit Medium V2 interactive final-art QA with dedicated 500k")
         require(not (args.station_save_create and args.station_save_restore),"Fresh and cold save proof modes are mutually exclusive")
         require(not(args.station_save_create or args.station_save_restore) or args.station_final_art_stage and args.station_autoproof and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
                 "Save proof requires observed exact final-art V2 Solo QA autoproof")
@@ -609,6 +630,8 @@ def main(argv: list[str] | None = None) -> int:
                 "Native startup proof requires explicit Station QA V2 Solo, complete verified 500k stage, and --wait")
         repo, exe, root = [p.resolve() for p in (args.repo, args.exe, args.assets)]
         rev, exe_hash = build_pin(repo, exe, args.generation_v2, args.v2_build_rev, args.v2_exe_sha256)
+        if args.adaptive_snow:
+            verify_adaptive_snow_source(repo, rev)
         stage_rev = FINAL_ART_STAGE_REV if args.station_final_art_stage or args.station_final_art_preview else ART_STAGE_REV if args.station_art_stage else FULL_STAGE_REV if args.station_full_stage else REV
         if args.station_full_stage or args.station_art_stage or args.station_final_art_stage or args.station_final_art_preview:
             require(subprocess.run(["git","-C",str(repo),"merge-base","--is-ancestor",stage_rev,rev],
@@ -636,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
                     "Reviewed source has no actual fresh Save/Leave and cold Continue proof driver")
         run = (proof_restore_run_path if args.station_save_restore else private_run_path)(args.run_dir, root)
         checkpoint,snapshot=proof_restore_receipts(run,args.size,rev,exe_hash) if args.station_save_restore else (None,None)
-        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage, args.station_final_art_stage, args.station_final_art_preview,args.station_save_create,args.station_save_restore,checkpoint,snapshot)
+        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage, args.station_final_art_stage, args.station_final_art_preview,args.station_save_create,args.station_save_restore,checkpoint,snapshot,args.adaptive_snow,args.budget500k)
         bad = optical_audit(repo, rev)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
@@ -681,6 +704,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.station_final_art_preview:
                 selected["station_final_art_preview"] = True
                 selected["canonical_release_approved"] = False
+        if args.adaptive_snow:
+            selected["adaptive_snow"] = True
         if args.station_save_create:
             selected["station_save_create"]=True
         if args.station_save_restore:
