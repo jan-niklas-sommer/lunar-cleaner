@@ -21,6 +21,9 @@ use crate::{
 use bevy::{math::DVec3, prelude::*};
 #[path="configured_heat_reach.rs"]
 mod reach_contract;
+#[path="global_thaw_async.rs"]
+mod thaw_async;
+pub(crate) use thaw_async::{GroundThawCandidate,GroundThawCompletion,GroundThawStamp,GroundThawWorker};
 
 // E353: narrow Chrome Trace CPU spans distinguish exact terrain traversal,
 // scene arbitration and canonical receipt writes. Ordinary builds have no
@@ -288,6 +291,129 @@ pub(crate) fn dispatch_due_configured_heat(
     dispatch_validated_pulse(world,scene,terrain,frost,economy,marks,aim,thickness,pulse,Some(observed_effect_path_m))
 }
 
+/// A private, real current scene ground authorization. Only the exact
+/// configured/direct contact query below can make this value; the worker
+/// receives it but has no World, scene, marks or economy access.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct ValidatedGroundThaw {
+    contact:GroundContact,
+    pulse:HeatPulse,
+    ground_reach:GroundReachWitness,
+    tool_index:usize,
+}
+impl ValidatedGroundThaw {
+    pub(crate) fn contact(self)->GroundContact{self.contact}
+    pub(crate) fn same_command(&self,other:&Self)->bool{
+        self.tool_index==other.tool_index
+            &&self.contact.point.to_array().map(f64::to_bits)==other.contact.point.to_array().map(f64::to_bits)
+            &&self.contact.direction.to_array().map(f64::to_bits)==other.contact.direction.to_array().map(f64::to_bits)
+            &&self.contact.distance_m.to_bits()==other.contact.distance_m.to_bits()
+            &&same_pulse(self.pulse,other.pulse)
+            &&self.ground_reach.validates(self.pulse,self.contact)
+            &&other.ground_reach.validates(other.pulse,other.contact)
+    }
+}
+fn same_pulse(a:HeatPulse,b:HeatPulse)->bool{
+    a.budget_m2.to_bits()==b.budget_m2.to_bits()&&a.reach_m.to_bits()==b.reach_m.to_bits()
+        &&a.radius_m.to_bits()==b.radius_m.to_bits()
+}
+#[allow(clippy::large_enum_variant)]
+enum NonGroundAction {
+    Object{frame:LocalFrame,ray:AimRay,witness:GroundWitness,pulse:HeatPulse},
+    NoChange(HeatTarget),
+}
+pub(crate) struct ValidatedNonGroundHeat(NonGroundAction);
+pub(crate) enum PreparedConfiguredHeat {
+    Ground(ValidatedGroundThaw),
+    NonGround(ValidatedNonGroundHeat),
+}
+/// Real due owner scene validation, before any detached work. The accepted
+/// configured token and ownership/epoch are still checked by the owner.
+pub(crate) fn prepare_due_configured_heat(
+    world:&World,scene:&SceneContactQuery<'_, '_>,terrain:&ForestTerrain,
+    frost:&FrostSurface,economy:&ForestEconomy,aim:BodyHeatAim,
+    thickness:f64,pulse:HeatPulse,observed_effect_path_m:f64,
+)->Result<PreparedConfiguredHeat,ObjectHeatError>{
+    prepare_validated_pulse(world,scene,terrain,frost,economy,aim,thickness,pulse,Some(observed_effect_path_m))
+}
+fn prepare_validated_pulse(
+    world:&World,scene:&SceneContactQuery<'_, '_>,terrain:&ForestTerrain,
+    frost:&FrostSurface,economy:&ForestEconomy,aim:BodyHeatAim,
+    thickness:f64,pulse:HeatPulse,observed_effect_path_m:Option<f64>,
+)->Result<PreparedConfiguredHeat,ObjectHeatError>{
+    let tool = economy.selected();
+    let valid = heat_trace!("forest_heat_validate_pulse",if observed_effect_path_m.is_some() {
+        economy.server_configured_profile(economy.selected_index()).is_some_and(|(p,_)|same_pulse(p,pulse))
+    } else { pulse_matches(economy,pulse) });
+    if !valid { return Err(ObjectHeatError::InvalidPulse); }
+    let resolved = heat_trace!("forest_heat_dispatch_resolve",resolve(world, scene, terrain, frost, tool, aim, thickness,f64::from(pulse.radius_m)))?;
+    if let Some(path) = observed_effect_path_m {
+        if !path.is_finite() || path<=0. || path>f64::from(pulse.reach_m) {
+            return Err(ObjectHeatError::InvalidPulse);
+        }
+        // A fresh first-contact query, never the pre-event hint.
+        let distance = match resolved.target {
+            HeatTarget::Ground(g) => g.distance_m,
+            HeatTarget::Object(o) => f64::from(o.distance_m),
+            other => return Ok(PreparedConfiguredHeat::NonGround(ValidatedNonGroundHeat(NonGroundAction::NoChange(other)))),
+        };
+        if !distance.is_finite() || distance<=0. || distance>path+0.001 {
+            return Ok(PreparedConfiguredHeat::NonGround(ValidatedNonGroundHeat(NonGroundAction::NoChange(HeatTarget::Miss))));
+        }
+    }
+    let prepared=match resolved.target {
+        HeatTarget::Ground(contact) => {
+            let ground_reach = heat_trace!("forest_heat_ground_reach_witness",GroundReachWitness::for_contact(
+                &tool.id,pulse,contact,Some(aim.eye_height_m),aim.origin,aim.forward,
+            )).ok_or(ObjectHeatError::InvalidGround)?;
+            return Ok(PreparedConfiguredHeat::Ground(ValidatedGroundThaw{contact,pulse,ground_reach,tool_index:economy.selected_index()}));
+        }
+        HeatTarget::Object(hit) => {
+            let base=f64::from(pulse.reach_m);
+            let Some(reach)=object_reach_for_contact(&tool.id,aim.eye_height_m,aim.origin,aim.forward,hit.live_body_point,base)
+                else{return Ok(PreparedConfiguredHeat::NonGround(ValidatedNonGroundHeat(NonGroundAction::NoChange(HeatTarget::Blocked{distance_m:f64::from(hit.distance_m)}))));};
+            let ray=ray_for(aim,reach)?;
+            let witness=resolved.ground.filter(|g|g.distance_m<=reach).map_or(GroundWitness::Miss,|g|GroundWitness::Hit{distance_m:g.distance_m,body_point:g.point});
+            NonGroundAction::Object{frame:aim.frame,ray,witness,pulse}
+        }
+        other=>NonGroundAction::NoChange(other),
+    };
+    Ok(PreparedConfiguredHeat::NonGround(ValidatedNonGroundHeat(prepared)))
+}
+/// Non-ground outcomes remain synchronous in the same actual owner scene.
+/// Never hold an object witness across a detached ground job or frame.
+pub(crate) fn dispatch_prepared_non_ground(world:&World,scene:&SceneContactQuery<'_, '_>,
+    marks:&mut GlobalObjectMarks,prepared:ValidatedNonGroundHeat)->Result<PulseOutcome,ObjectHeatError>{
+    match prepared.0{
+        NonGroundAction::Object{frame,ray,witness,pulse}=>{
+            let result=heat_trace!("forest_heat_confirm_object",marks.confirm_reachable(world,scene,frame,ray,witness,pulse.radius_m,pulse.budget_m2))
+                .map_err(ObjectHeatError::Object)?;
+            Ok(PulseOutcome::Object(result))
+        }
+        NonGroundAction::NoChange(target)=>Ok(PulseOutcome::NoChange(target)),
+    }
+}
+fn credit_ground_receipt(economy:&mut ForestEconomy,command:ValidatedGroundThaw,
+    delta:crate::thaw::ThawDelta,before:crate::thaw::BeforeTiles)->GlobalHeatReceipt{
+    let before_balance=economy.balance();
+    heat_trace!("forest_heat_credit_area",economy.record_area(delta.newly_thawed_m2));
+    GlobalHeatReceipt{contact:command.contact,pulse:command.pulse,ground_reach:command.ground_reach,delta,before,
+        tool_index:command.tool_index,paid_after_m2:economy.area(),credited_euros:economy.balance()-before_balance}
+}
+/// Owner-only commit after a fresh real ground validation and matching
+/// live world/source/accepted event stamp. No worker can mutate the live
+/// FrostSurface, wallet, story or receipt frontier directly. All rejection
+/// happens before swapping the exact candidate and crediting the receipt.
+pub(crate) fn commit_prepared_ground(candidate:GroundThawCandidate,current_stamp:GroundThawStamp,
+    fresh_ground:ValidatedGroundThaw,frost:&mut FrostSurface,economy:&mut ForestEconomy)->Result<GlobalHeatReceipt,ObjectHeatError>{
+    if economy.selected_index()!=fresh_ground.tool_index||!economy.server_configured_profile(economy.selected_index())
+        .is_some_and(|(p,_)|same_pulse(p,fresh_ground.pulse)){
+        return Err(ObjectHeatError::InvalidPulse);
+    }
+    let (next,delta,before)=candidate.into_exact_successor(current_stamp,fresh_ground,frost).map_err(ObjectHeatError::Ground)?;
+    *frost=next;
+    Ok(credit_ground_receipt(economy,fresh_ground,delta,before))
+}
 fn dispatch_validated_pulse(
     world: &World,
     scene: &SceneContactQuery<'_, '_>,
@@ -302,89 +428,13 @@ fn dispatch_validated_pulse(
 ) -> Result<PulseOutcome, ObjectHeatError> {
     #[cfg(feature="perf-chrome-trace")]
     let _dispatch_span=bevy::log::info_span!("forest_heat_dispatch_validated").entered();
-    let tool = economy.selected();
-    let valid = heat_trace!("forest_heat_validate_pulse",if observed_effect_path_m.is_some() {
-        economy.server_configured_profile(economy.selected_index()).is_some_and(|(p,_)|
-            p.budget_m2.to_bits()==pulse.budget_m2.to_bits()
-                && p.reach_m.to_bits()==pulse.reach_m.to_bits()
-                && p.radius_m.to_bits()==pulse.radius_m.to_bits())
-    } else { pulse_matches(economy,pulse) });
-    if !valid { return Err(ObjectHeatError::InvalidPulse); }
-    let resolved = heat_trace!("forest_heat_dispatch_resolve",resolve(world, scene, terrain, frost, tool, aim, thickness,f64::from(pulse.radius_m)))?;
-    if let Some(path) = observed_effect_path_m {
-        if !path.is_finite() || path<=0. || path>f64::from(pulse.reach_m) {
-            return Err(ObjectHeatError::InvalidPulse);
-        }
-        // This is a new first-contact query, not the pre-event hint. No
-        // geometry beyond the accepted fictional visual path may receive heat.
-        let distance = match resolved.target {
-            HeatTarget::Ground(g) => g.distance_m,
-            HeatTarget::Object(o) => f64::from(o.distance_m),
-            other => return Ok(PulseOutcome::NoChange(other)),
-        };
-        if !distance.is_finite() || distance<=0. || distance>path+0.001 {
-            return Ok(PulseOutcome::NoChange(HeatTarget::Miss));
-        }
-    }
-    match resolved.target {
-        HeatTarget::Ground(contact) => {
-            let ground_reach = heat_trace!("forest_heat_ground_reach_witness",GroundReachWitness::for_contact(
-                &tool.id,
-                pulse,
-                contact,
-                Some(aim.eye_height_m),
-                aim.origin,
-                aim.forward,
-            ))
-            .ok_or(ObjectHeatError::InvalidGround)?;
-            let (delta, before) = heat_trace!("forest_heat_apply_budgeted_disc",frost
-                .apply_budgeted_disc_with_before(
-                    contact.direction,
-                    f64::from(pulse.radius_m),
-                    pulse.budget_m2,
-                ))
+    match prepare_validated_pulse(world,scene,terrain,frost,economy,aim,thickness,pulse,observed_effect_path_m)?{
+        PreparedConfiguredHeat::Ground(command)=>{
+            let (delta,before)=heat_trace!("forest_heat_apply_budgeted_disc",frost.apply_budgeted_disc_with_before(
+                command.contact.direction,f64::from(command.pulse.radius_m),command.pulse.budget_m2))
                 .map_err(ObjectHeatError::Ground)?;
-            let before_balance=economy.balance();
-            heat_trace!("forest_heat_credit_area",economy.record_area(delta.newly_thawed_m2));
-            Ok(PulseOutcome::Ground(GlobalHeatReceipt {
-                contact,
-                pulse,
-                ground_reach,
-                delta,
-                before,
-                tool_index:economy.selected_index(),
-                paid_after_m2:economy.area(),
-                credited_euros:economy.balance()-before_balance,
-            }))
+            Ok(PulseOutcome::Ground(credit_ground_receipt(economy,command,delta,before)))
         }
-        HeatTarget::Object(hit) => {
-            // Revalidate the actual selected contact with the same permitted
-            // sweep. A nominal contact still uses strict base reach.
-            let base = f64::from(pulse.reach_m);
-            let Some(reach)=object_reach_for_contact(&tool.id,aim.eye_height_m,aim.origin,aim.forward,hit.live_body_point,base)
-                else{return Ok(PulseOutcome::NoChange(HeatTarget::Blocked{distance_m:f64::from(hit.distance_m)}));};
-            let ray = ray_for(aim, reach)?;
-            let witness =
-                resolved
-                    .ground
-                    .filter(|g| g.distance_m <= reach)
-                    .map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
-                        distance_m: g.distance_m,
-                        body_point: g.point,
-                    });
-            let result = heat_trace!("forest_heat_confirm_object",marks
-                .confirm_reachable(
-                    world,
-                    scene,
-                    aim.frame,
-                    ray,
-                    witness,
-                    pulse.radius_m,
-                    pulse.budget_m2,
-                ))
-                .map_err(ObjectHeatError::Object)?;
-            Ok(PulseOutcome::Object(result))
-        }
-        other => Ok(PulseOutcome::NoChange(other)),
+        PreparedConfiguredHeat::NonGround(prepared)=>dispatch_prepared_non_ground(world,scene,marks,prepared),
     }
 }
