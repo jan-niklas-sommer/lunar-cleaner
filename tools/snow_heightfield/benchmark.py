@@ -141,9 +141,57 @@ def one(manifest:Path)->dict:
     return {'manifest':str(manifest),'renderer':m['renderer'],'revision':m['revision'],'binary_sha256':m['binary_sha256'],'match':match,'app':a,'present':p,'native':n,
             'status':'representative_measurement' if n['representative_window_certified'] else 'diagnostic_only_uncertified_survey_window'}
 
+def matched_visual(directory:Path)->dict:
+    # Native exact same camera, swatches and lights. Do not equate any optical
+    # comparison to canonical authority or product-art acceptance.
+    import numpy as np
+    from PIL import Image,ImageFilter
+    from collections import Counter
+    def erode(mask,r):
+        return np.asarray(Image.fromarray((mask*255).astype('uint8')).filter(ImageFilter.MinFilter(2*r+1)))>0
+    def load(pose,name):
+        file=directory/f'matched-{pose}-{name}.png';need(file.is_file(),f'missing native capture {file.name}')
+        return np.asarray(Image.open(file).convert('RGB')).astype('int16'),sha(file)
+    results=[]
+    for pose in range(2):
+        names=['earth-shadow','zero-shadow','mixed-shadow','mixed-no-shadow','frozen-shadow','earth-no-shadow','earth-shadow-repeat']
+        loaded={n:load(pose,n) for n in names};images={n:loaded[n][0] for n in names}
+        e,z,m,mn,f,en,repeat=[images[n] for n in names]
+        need(len({v.shape for v in images.values()})==1,'unmatched native image dimensions')
+        # All empty background pixels have the exact native clear color.
+        # Determine it from the reference border, not the candidate geometry.
+        border=np.concatenate((e[0], e[-1],e[:,0],e[:,-1]),axis=0)
+        bg,count=Counter(map(tuple,border.tolist())).most_common(1)[0]
+        need(count>=len(border)*.1,'no reliable finite-fixture clear color')
+        def sky(a):return np.max(np.abs(a-np.array(bg)),axis=2)<=2
+        def green(a):return (a[:,:,1]>a[:,:,0]+12)&(a[:,:,1]>a[:,:,2]+12)
+        def diff(a,b):return np.max(np.abs(a-b),axis=2)
+        support=erode(~sky(e),4);need(support.sum()>10000,'insufficient actual interior Earth support')
+        baseline=diff(e,repeat); zero=diff(e,z); zero_bad=(zero>np.maximum(3,baseline+2))&support
+        # Any candidate background inside eroded Earth is a true through-slit,
+        # not a finite outer edge. No assumption about cleared mask silhouette.
+        slits=sky(m)&support; frozen_slits=sky(f)&support
+        # Deep green core identified independently in both shadow conditions;
+        # erode 12 screen pixels to remove possible real nearby-shell shadows.
+        # Compare *incremental* shadow difference against Earth self-shadow.
+        core=erode(green(m)&green(mn)&green(e)&green(en)&support,12)
+        need(core.sum()>1000,'no representative exposed core in matched capture')
+        extra=(mn.astype('float32')-m).mean(axis=2)-(en.astype('float32')-e).mean(axis=2)
+        extra_dark=(extra>8)&core
+        # Also report positive/frozen coverage visibly remaining. This catches
+        # a non-drawing shader falsely appearing to have perfect zero behavior.
+        frozen_white=(np.max(f,axis=2)-np.min(f,axis=2)<25)&(f.mean(axis=2)>100)&support
+        mixed_white=(np.max(m,axis=2)-np.min(m,axis=2)<25)&(m.mean(axis=2)>100)&support
+        need(frozen_white.sum()>1000 and mixed_white.sum()>300,'no meaningful visible positive shell')
+        results.append({'pose':pose,'support_pixels':int(support.sum()),'reference_repeat_diff_gt3':int(((baseline>3)&support).sum()),'all_zero_excess_difference_pixels':int(zero_bad.sum()),'all_zero_max_difference':int(zero[support].max()),'mixed_interior_sky_slits':int(slits.sum()),'frozen_interior_sky_slits':int(frozen_slits.sum()),'deep_green_core_pixels':int(core.sum()),'deep_core_extra_dark_pixels':int(extra_dark.sum()),'deep_core_extra_dark_p99':float(np.percentile(extra[core],99)),'frozen_white_pixels':int(frozen_white.sum()),'mixed_white_pixels':int(mixed_white.sum()),'capture_sha256':{n:loaded[n][1] for n in names}})
+    return {'matched_diagnostic':results,'release_acceptance':False,'note':'Uniform zero controls are synthetic shader inputs; mixed footprint is actual canonical fixture. All-zero excess difference and true interior sky slits should be near zero. Mixed extra shadow is diagnostic, not geometrically conclusive: remaining adjacent shell can cast real shadows. Inspect masks and edge silhouette before approval.'}
+
 def main()->int:
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('manifests',nargs='+',type=Path);args=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('manifests',nargs='*',type=Path);ap.add_argument('--visual',type=Path);args=ap.parse_args()
     try:
+        if args.visual:
+            need(not args.manifests,'visual mode is independent of performance manifests');print(json.dumps(matched_visual(args.visual),indent=2));return 0
+        need(args.manifests,'supply actual measurement manifests or --visual')
         runs=[one(p) for p in args.manifests]
         # Do not pool all frames or treat one run as an acceptance threshold.
         # Report each run and matching reproducibility groups, require >=3
