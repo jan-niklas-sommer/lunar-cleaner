@@ -4632,6 +4632,32 @@ impl GlobalFrostShell {
             triangles.push(t);
             selections.push(selected);
         }
+        // Caller-preserved edges are actual outer chunk chords, before
+        // internal certified-pristine neighbours add their own chord flags.
+        // Discover a genuine external NeedRefinedNeighbor early under the
+        // SAME chunk budget rather than after hundreds of interior retries.
+        // Do not infer demand merely from dirty selection; the real exact
+        // solver still validates every boundary and issues the only error.
+        // Stable partition retains original priority within each class.
+        let mut work_order = Vec::with_capacity(n);
+        work_order.extend(
+            (0..n).filter(
+                |&i| matches!(selections[i],Ok(Some(flags)) if flags.into_iter().any(|b|b)),
+            ),
+        );
+        let outer_count = work_order.len();
+        if outer_count == 0 || outer_count == n {
+            work_order.clear();
+            work_order.extend(0..n);
+        } else {
+            work_order.extend((0..n).filter(
+                |&i| !matches!(selections[i],Ok(Some(flags)) if flags.into_iter().any(|b|b)),
+            ));
+        }
+        let work_original = work_order
+            .iter()
+            .map(|&i| original_order[i])
+            .collect::<Vec<_>>();
         preserve_certified_coarse_edges(&earth.indices, &mut selections)?;
         #[cfg(feature = "perf-chrome-trace")]
         drop(select_span);
@@ -4645,7 +4671,9 @@ impl GlobalFrostShell {
         let mut deferred_exact_triangles = Vec::new();
         let mut remaining = MAX_CHUNK_REFINEMENT_CELLS;
         let (mut extra_vertices, mut extra_indices) = (0usize, 0usize);
-        for (index, (t, selection)) in triangles.iter().zip(selections.iter()).enumerate() {
+        for (work_index, &index) in work_order.iter().enumerate() {
+            let t = &triangles[index];
+            let selection = &selections[index];
             if remaining == 0 {
                 stats.refinement_budget_exhausted = true;
             }
@@ -4662,7 +4690,10 @@ impl GlobalFrostShell {
                     frost,
                     remaining.min(MAX_REFINEMENT_CELLS),
                     *preserve,
-                    &original_order[index + 1..],
+                    // Retain already solved externally constrained rows
+                    // ahead of later work even if their final draw index
+                    // is later. The same cache and mesh caps still apply.
+                    &work_original[work_index + 1..],
                 ),
                 Err(e) => Err(*e),
             };
@@ -4754,6 +4785,14 @@ impl GlobalFrostShell {
         }
         #[cfg(feature = "perf-chrome-trace")]
         drop(solve_span);
+        // The scheduling priority never becomes a draw/identity order.
+        // Restore the exact supplied Earth order before recording metadata
+        // or assembling a complete candidate.
+        if outer_count > 0 && outer_count < n {
+            ready.sort_unstable_by_key(|(i, _)| *i);
+            refined_triangles.sort_unstable();
+            deferred_exact_triangles.sort_unstable_by_key(|(i, _)| *i);
+        }
         let complete = stats.requested_exact_refinements == stats.refined_triangles
             && deferred_exact_triangles.is_empty();
         let (shell, deferred_mesh_counts) = if complete {
@@ -7825,6 +7864,189 @@ mod tests {
         );
     }
 
+
+
+    #[test]
+    fn native_external_edge_reports_actual_neighbor_before_interior_work_then_matches_opened_mesh()
+    {
+        let terrain = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let mut g = geometry(&terrain, grid, id, 32);
+        let count = g.earth.triangle_count();
+        let edge = ChunkEdge::VMin;
+        let edge_ids = g.edge(edge);
+        let middle = edge_ids.len() / 2;
+        let (a, b) = (edge_ids[middle - 1], edge_ids[middle]);
+        let target = g
+            .earth
+            .indices
+            .chunks_exact(3)
+            .position(|tri| tri.contains(&a) && tri.contains(&b))
+            .unwrap();
+        let aim = (g.earth.vertices[a as usize].body_position
+            + g.earth.vertices[b as usize].body_position)
+            .normalize();
+        // Actual neighbouring chunk edge heat. Put the genuinely pristine
+        // earlier retained source rows first and this actual outer triangle
+        // last in draw order, as in the trace where exterior discovery came
+        // only after hundreds of Work deferrals.
+        let forced = (0..count)
+            .filter(|&i| {
+                i != target
+                    && triangle_source(&g, i)
+                        .iter()
+                        .all(|v| v.direction.distance(aim) * RADIUS > 5.0)
+            })
+            .take(14)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(forced.len(), 14);
+        let mut order = forced.iter().copied().collect::<Vec<_>>();
+        order.extend((0..count).filter(|i| *i != target && !forced.contains(i)));
+        order.push(target);
+        let original = g.earth.indices.clone();
+        g.earth.indices = order
+            .iter()
+            .flat_map(|&i| original[i * 3..i * 3 + 3].iter().copied())
+            .collect();
+        let target_index = count - 1;
+        let mut frost = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        assert!(
+            frost
+                .apply_disc(aim, 0.18, FULL_FROST)
+                .unwrap()
+                .newly_thawed_m2
+                > 0.
+        );
+        let limits = crate::thaw::CompactFrostLimits {
+            clear_runs: 100_000,
+            mixed_tiles: 100_000,
+            mixed_bytes: 64 * 1024 * 1024,
+        };
+        let snapshot = frost.compact_snapshot(limits).unwrap();
+        let flags = |t: &RefinementTriangle, closed: bool| {
+            let ids = &g.earth.indices[t.triangle_index * 3..t.triangle_index * 3 + 3];
+            std::array::from_fn(|i| {
+                closed
+                    && t.triangle_index == target_index
+                    && ((ids[i] == a && ids[(i + 1) % 3] == b)
+                        || (ids[i] == b && ids[(i + 1) % 3] == a))
+            })
+        };
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let actual = RefinementTriangle::new(
+            id,
+            target_index,
+            face,
+            triangle_source(&g, target_index),
+            &frost,
+            NOMINAL,
+        )
+        .unwrap();
+        // This is a genuine existing exact kernel/chord error, not a dirty
+        // tile used to invent a seam or a manually injected deferral.
+        assert_eq!(
+            refine_exact(&actual, &frost, MAX_REFINEMENT_CELLS, flags(&actual, true)).unwrap_err(),
+            RefinementError::NeedRefinedNeighbor
+        );
+        let mut old_cache = ExactRefinementCache::default();
+        let mut new_cache = ExactRefinementCache::default();
+        let mut query = ResidentFrostLookup::new(&frost);
+        let old =
+            GlobalFrostShell::build_with_cached_refinement(
+                &g,
+                &terrain,
+                &frost,
+                NOMINAL,
+                &mut old_cache,
+                &order,
+                |t| {
+                    Ok((forced.contains(&order[t.triangle_index])
+                        || query.intersects_refinement(t)?)
+                    .then_some(flags(t, true)))
+                },
+            )
+            .unwrap();
+        assert!(
+            old.deferred_exact_triangles
+                .contains(&(target_index, ExactCandidateDeferral::Work))
+        );
+        let mut query = ResidentFrostLookup::new(&frost);
+        let early =
+            GlobalFrostShell::build_with_cached_refinement_deferred_assembly(
+                &g,
+                &terrain,
+                &frost,
+                NOMINAL,
+                &mut new_cache,
+                &order,
+                |t| {
+                    Ok((forced.contains(&order[t.triangle_index])
+                        || query.intersects_refinement(t)?)
+                    .then_some(flags(t, true)))
+                },
+            )
+            .unwrap();
+        assert!(
+            early
+                .deferred_exact_triangles
+                .contains(&(target_index, ExactCandidateDeferral::Neighbor))
+        );
+        assert!(!early.exact_candidate_complete() && early.shell.indices.is_empty());
+        assert!(early.stats.scanned_refinement_cells <= MAX_CHUNK_REFINEMENT_CELLS);
+        assert!(early.outer_seam_witness(&g, edge).is_err());
+        // Open the actual edge only for the independent final geometry
+        // comparison. The runtime still requires a reciprocal actual
+        // neighbour and atomic publication; this test grants no permit.
+        let finish = |cache: &mut ExactRefinementCache, native: bool| {
+            for _ in 0..32 {
+                let mut query = ResidentFrostLookup::new(&frost);
+                let mut select = |t: &RefinementTriangle| {
+                    Ok((forced.contains(&order[t.triangle_index])
+                        || query.intersects_refinement(t)?)
+                    .then_some(flags(t, false)))
+                };
+                let shell = if native {
+                    GlobalFrostShell::build_with_cached_refinement_deferred_assembly(
+                        &g,
+                        &terrain,
+                        &frost,
+                        NOMINAL,
+                        cache,
+                        &order,
+                        &mut select,
+                    )
+                    .unwrap()
+                } else {
+                    GlobalFrostShell::build_with_cached_refinement(
+                        &g,
+                        &terrain,
+                        &frost,
+                        NOMINAL,
+                        cache,
+                        &order,
+                        &mut select,
+                    )
+                    .unwrap()
+                };
+                assert!(shell.stats.scanned_refinement_cells <= MAX_CHUNK_REFINEMENT_CELLS);
+                if shell.exact_candidate_complete() {
+                    return shell;
+                }
+            }
+            panic!("real opened exact candidate must converge")
+        };
+        let old = finish(&mut old_cache, false);
+        let new = finish(&mut new_cache, true);
+        assert_eq!(old.refined_triangles, new.refined_triangles);
+        assert_eq!(old.shell, new.shell);
+        assert_eq!(old.candidate_mesh_counts(), new.candidate_mesh_counts());
+        assert_eq!(
+            old.stats.requested_exact_refinements,
+            new.stats.requested_exact_refinements
+        );
+        assert_eq!(snapshot, frost.compact_snapshot(limits).unwrap());
+    }
 
     #[test]
     fn native_deferred_assembly_matches_strict_reference_after_real_retry() {
