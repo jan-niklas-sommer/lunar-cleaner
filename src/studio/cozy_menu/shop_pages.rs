@@ -454,7 +454,7 @@ fn shop_row(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,item:&CatalogIte
     if selected{c.entity(e).insert(BrandedSelected);}
     buttons.push((key,e));
     let (icon_x,icon_y,icon_size)=if narrow{(6.,7.,36.)}else{(13.,6.,64.)};
-    art(c,e,server,catalog_art(item,96),icon_x,icon_y,icon_size,icon_size);
+    art(c,e,server,catalog_art(item,if narrow{96}else{128}),icon_x,icon_y,icon_size,icon_size);
     // One row title and one state/value, no repeated availability paragraph.
     // Existing semantic lock reason is carried by Name and shown on inspect.
     let content=c.spawn((ChildOf(e),Pickable::IGNORE,pos(0.,0.,w,h))).id();
@@ -511,8 +511,10 @@ fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,
 /// Current already-authored GLB catalogue illustrations are retained as a
 /// detail-sized candidate only for exact known identity, never an unknown ID.
 /// Individually approved art will replace it through the official alias map.
-fn shop_hero_art(item:&CatalogItem)->(String,bool){
-    if let Some(path)=brand::approved_icon_path(&item.id,192){return (path,true);}
+/// The wide hero covers 272 logical px, i.e. 360-650 physical px on real
+/// monitors; anything below the 512 px raster would be magnified and blurry.
+fn shop_hero_art(item:&CatalogItem,narrow:bool)->(String,bool){
+    if let Some(path)=brand::approved_icon_path(&item.id,if narrow{192}else{512}){return (path,true);}
     match item.id.as_str(){
         "atem"|"feuerstock"|"feuerzeug"|"sturmfeuerzeug"|"bunsenbrenner"|"unkrautbrenner"|"doppel_unkrautbrenner"
         |"flammenwerfer"|"grosser_flammenwerfer"|"lava_gun"|"lavawerfer"|"plasmapistole"|"plasmagewehr"|"plasmawerfer"|"jetpack"=>
@@ -542,7 +544,7 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
             // native units remain legible instead of converting to DPS.
             let configured=matches!(heat,CatalogHeat::Configured{..});
             let (vx,vw,size,icon_size)=if narrow&&configured{(left+21.,118.,16.,18.)}else{(left+tx,tw,fs,isize)};
-            art(c,p,server,catalog_art(row,96),left+ix,y+iy,icon_size,icon_size);
+            art(c,p,server,catalog_art(row,if narrow{64}else{96}),left+ix,y+iy,icon_size,icon_size);
             text(c,p,a,&val,vx,y+ty,vw,size,true,color);
             if let Some(f)=fraction{bar(c,p,left+if narrow{15.}else{tx},y+bary,barw,barh,f,color);}
             text(c,p,a,&heat_detail(heat,lang,narrow),left,y+details_y,if narrow{145.}else{310.},detail_size,false,brand::MUTED);
@@ -588,7 +590,7 @@ pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,st
     }
     // Large original item illustration; the highlighted left row already
     // identifies it, so no duplicate title, price or 'catalog view' label.
-    let (hero,square)=shop_hero_art(item);
+    let (hero,square)=shop_hero_art(item,narrow);
     if narrow{
         panel(c,p,server,314.,122.,294.,150.);
         if square{art(c,p,server,ALBUM,391.,126.,140.,140.);art(c,p,server,hero,401.,136.,120.,120.);}

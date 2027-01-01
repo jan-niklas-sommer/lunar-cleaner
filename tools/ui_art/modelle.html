@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type=module>
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {shoot,finish,say} from './studio.js';
+const V='/assets/models/waldflotte/',S='/art/claude-cozy/infrastructure/';
+const M={
+ g_klasse:[V+'front/gelaendewagen_lod0.glb',{dir:[-.75,.42,-.85]}],
+ unimog:[V+'front/unimog_lod0.glb',{dir:[-.75,.42,-.85]}],
+ hovercraft:[V+'front/hovercraft_lod0.glb',{dir:[-.75,.5,-.85]}],
+ cessna:[V+'front/buschflugzeug_lod0.glb',{dir:[-.6,.5,-.9],snow:.16}],
+ ufo:[V+'ufo/ufo_lod0.glb',{dir:[-.6,.46,-.9],snow:-.08,snowy:1}],
+ jetpack:[S+'equipment/jetpack_lod0.glb',{dir:[.6,.35,.9]}],
+ kleiner_roboter:['/assets/models/bots/arbeitsroboter/kleiner_roboter_lod0.glb',{dir:[-.7,.42,-.85]}],
+ grosser_roboter:['/assets/models/bots/arbeitsroboter/grosser_roboter_lod0.glb',{dir:[-.7,.42,-.85]}],
+ speicher:[S+'supply/speicher_lod0.glb',{}],
+ solarzelle:[S+'supply/solarzelle_lod0.glb',{dir:[.55,.5,.8],snow:-.25,snowy:1}],
+ gasanschluss:[S+'supply/gasanschluss_lod0.glb',{}],
+ pipeline:[S+'supply/pipeline_lod0.glb',{}],
+ gasgenerator:['/assets/models/supply/gasgenerator.glb',{}],
+};
+const q=new URLSearchParams(location.search).get('m')?.split(',')??Object.keys(M);
+for(const k of q){const g=await new GLTFLoader().loadAsync(M[k][0]);await shoot(k,g.scene,M[k][1]);}
+await finish();
+</script>

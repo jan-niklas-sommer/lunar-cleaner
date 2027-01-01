@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><script type=module>
+// Motiv -> Laufzeitgroessen. ?q=ordner&m=id,id&g=64,96&rand=0.9 (ohne rand: Ausschnitt des Masters behalten)
+import {lade,ausschnitt,kleiner,save,finish} from './bild.js';
+const p=new URLSearchParams(location.search),nur=p.get('einzeln');
+for(const id of p.get('m').split(',')){const b=await lade('/'+p.get('q')+'/'+id+'.png');
+  for(const n of p.get('g').split(',').map(Number)){await save(nur?id:id+'-'+n,kleiner(b,0,0,b.width,b.height,n,n))}}
+await finish();
+</script>

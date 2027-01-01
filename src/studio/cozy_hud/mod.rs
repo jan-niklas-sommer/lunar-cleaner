@@ -452,7 +452,7 @@ fn branded_icon_path(path:&str)->String{
     let id=path.strip_prefix("studio/cozy/icons/equipment/raster/")
         .or_else(||path.strip_prefix("studio/cozy/icons/status/raster/"))
         .and_then(|leaf|leaf.strip_suffix("-48.png"));
-    id.and_then(|id|brand::approved_icon_path(id,64)).unwrap_or_else(||path.to_owned())
+    id.and_then(|id|brand::approved_icon_path(id,96)).unwrap_or_else(||path.to_owned())
 }
 fn meter_step(current:f32,goal:f32,reduced:bool,dt:f32)->f32{
     let (current,goal)=(fraction(current),fraction(goal));
@@ -590,7 +590,7 @@ mod tests {
     fn original_icon_path_is_only_rekeyed_for_individually_approved_e346_icons(){
         for id in ["feuerzeug","ice-snow","raumschiff","other"]{
             let legacy=format!("studio/cozy/icons/equipment/raster/{id}-48.png");
-            let approved=brand::approved_icon_path(id,64);
+            let approved=brand::approved_icon_path(id,96);
             let actual=branded_icon_path(&legacy);
             assert_eq!(actual,approved.clone().unwrap_or(legacy));
             if let Some(path)=approved{assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(path).is_file());}

@@ -117,7 +117,7 @@ class BrandAssetsTests(unittest.TestCase):
         tree[BRAND_ICON_ALIASES] = "b"*40
         master = BRAND_ICON_MASTERS + "feuerzeug.png"
         tree[master] = "f"*40
-        for size in (64, 96, 192):
+        for size in (64, 96, 128, 192, 512):
             path = f"{BRAND_ICON_RASTERS}feuerzeug-{size}.png"
             rows[path]={"git_blob": "e"*40, "sha256":"d"*64,"bytes":42}
             tree[path]="e"*40

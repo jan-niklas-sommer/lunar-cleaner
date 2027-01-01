@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><script type=module>
+// Packt die Naturmotive in den Ladering-Atlas. ?q=pfad/zu/den/renderings
+import {save,finish} from './bild.js';
+const Q=new URLSearchParams(location.search).get('q');
+import {lade,ausschnitt,kleiner} from './bild.js';
+const C=document.createElement('canvas');C.width=576;C.height=440;const g=C.getContext('2d');
+// Zelle w*h, Motiv zwischen oben..unten, waagerecht mittig zum Anker ax (0..1 des Motivs)
+async function zelle(n,x,y,w,h,o,u,anker){const b=await lade('/'+Q+'/'+n+'.png'),[bx,by,bw,bh]=ausschnitt(b);let k=(u-o)/bh;if(bw*k>w-4)k=(w-4)/bw;
+  const W=bw*k,H=bh*k;let X=(w-W)/2,Y=anker=='unten'?u-H:anker=='mitte'?(h-H)/2:o;const s=kleiner(b,bx,by,bw,bh,Math.round(W),Math.round(H));g.drawImage(s,Math.round(x+X),Math.round(y+Y))}
+for(let i=0;i<9;i++)await zelle('eis'+i,i*64,0,64,192,5,189,'oben');
+for(let i=0;i<3;i++)await zelle('gras'+i,i*192,192,192,120,3,112.5,'unten');
+for(let i=0;i<4;i++)await zelle('blatt'+i,i*128,312,128,128,5,123,'mitte');
+await save('loading-nature',C);await finish();
+</script>

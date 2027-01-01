@@ -760,7 +760,7 @@ impl GlobalMapUi {
         let bold: Handle<Font> = assets.load(brand::FONT_HEAD);
         let regular: Handle<Font> = assets.load(brand::FONT_BODY);
         let icons: [Handle<Image>; 3] = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID]
-            .map(|id| assets.load(format!("studio/cozy/icons/status/raster/{id}-48.png")));
+            .map(|id| assets.load(format!("ui/alw/icons/raster/{id}-64.png")));
         let texture = Image::new(
             Extent3d {
                 width: W,
@@ -901,7 +901,7 @@ impl GlobalMapUi {
                 Some(LoadState::Loaded) if server.is_loaded_with_dependencies(h.id()) => {
                     if images
                         .get(h)
-                        .is_none_or(|image| image.size() != UVec2::splat(48))
+                        .is_none_or(|image| image.size() != UVec2::splat(64))
                     {
                         return MapUiAssetState::Failed;
                     }
@@ -1196,7 +1196,7 @@ mod map_ui_tests {
             assert_eq!(pos.top, px(layout.icon_y(i.0)));
             assert_eq!(pos.width, px(24.));
             assert_eq!(pos.height, px(24.));
-            let rel = format!("studio/cozy/icons/status/raster/{id}-48.png");
+            let rel = format!("ui/alw/icons/raster/{id}-64.png");
             assert_eq!(
                 node.image.path().unwrap().path(),
                 std::path::Path::new(&rel)
@@ -1209,21 +1209,21 @@ mod map_ui_tests {
                 .resource::<Assets<Image>>()
                 .get(&node.image)
                 .expect("actual decoded PNG exists");
-            assert_eq!(image.size(), UVec2::splat(48));
+            assert_eq!(image.size(), UVec2::splat(64));
             assert_eq!(
                 image.texture_descriptor.format,
                 TextureFormat::Rgba8UnormSrgb
             );
             let pixels = image.data.as_ref().unwrap();
-            assert_eq!(pixels.len(), 48 * 48 * 4);
+            assert_eq!(pixels.len(), 64 * 64 * 4);
             // Fixed independent standard-library PNG decode of verified stage bytes.
             assert_eq!(
                 pixel_fingerprint(pixels),
-                [0xa9c92b99c37e170d, 0xb23c142f91497636, 0xb99bb73e5e423bdf][i.0]
+                [0x92c91f29268f88d5, 0xbd4d0ba41142f13b, 0x65b420138be5c5a6][i.0]
             );
             assert_eq!(
                 pixels.chunks_exact(4).filter(|p| p[3] > 0).count(),
-                [1182, 1093, 1097][i.0]
+                [2199, 2055, 1538][i.0]
             );
             assert!(pixels.chunks_exact(4).any(|p| p[3] == 0));
             icon_entities.push(e);
