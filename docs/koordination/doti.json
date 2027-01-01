@@ -1887,6 +1887,14 @@
       "text": "Doti three-world static audit and ordered implementation gate: docs/world-design/curated-worldpack-pass-20270101.md. Critical historical home markers differ from actual station (Small 171m, Medium 1.767km arcs). Do not duplicate station or mutate save identity. Current source-only bounded Worldpack index I/O candidate and isolated cloud pilot ongoing. Core snow scopes untouched.",
       "commit": "45500cd9d778b9943d548acd87bee872a266a2cd",
       "at": "2027-01-01T16:48:09+00:00"
+    },
+    {
+      "id": "doti-b82bfae7e45d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Worldpack bounded directory I/O source candidate feature/doti-worldpack-index-20270101; only worldpack.rs, 2048x28B blocks for reads and both writer phases, strict old checks and byte encoding unchanged for same identity; source stamp intentionally changes, recook required. Static Rust parse and exact diff check passed; new count/byte/malformed boundary tests authored. Cloud headless baseline W1 actual compile and 84 exact comparisons green, W2 and candidate tests in progress; no Windows/finalized/runtime acceptance yet. Please do not duplicate cloud compile; later Windows grouped gate.",
+      "commit": "8577083c5510071993aa45f12538e5ae8983c1b1",
+      "at": "2027-01-01T16:50:45+00:00"
     }
   ],
   "claims": [
@@ -2781,8 +2789,8 @@
         "docs/world-design/worldpack.md",
         "src/forest_planet/worldpack_placement.rs"
       ],
-      "note": "Jan approved three curated baked worlds. Doti pilot first: verify W1/W2 on separate CPU environment if available, no extra builds on Jan PC. Parallel read-only W3 review, no new format/runtime activation; W3 only after real pilot. Core snow scopes untouched.",
-      "updated": "2027-01-01T16:44:18+00:00"
+      "note": "W1 exact original development-only Linux headless compile and 84 terrain/water mesh comparisons across three sizes reported green; W2 fixture and source index optimization tests running. Windows native/cooker and finalized W2 gates remain. No worldpack product activation.",
+      "updated": "2027-01-01T16:50:45+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2920,5 +2928,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:48:10+00:00"
+  "reported_at": "2027-01-01T16:50:46+00:00"
 }
