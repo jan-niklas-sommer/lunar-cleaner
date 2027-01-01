@@ -3186,35 +3186,35 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_configured_heat.rs"
       ],
-      "note": "Solo configured snow authority worker integration/ordered in-flight token, save/rank/seat/lifetime guards; opt-in only, no direct/host changed.",
-      "updated": "2027-01-01T15:56:31+00:00"
+      "note": "Opt-in authority code 0e2b16f9 merged, actual compile check passed. Native and cancellation/Koop/save remain.",
+      "updated": "2027-01-01T16:20:10+00:00"
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_object_heat.rs",
         "src/forest_planet/global_thaw_async.rs"
       ],
-      "note": "Pure immutable COW exact ground candidate worker and fresh contact/receipt split, no scene/world in workers; opt-in handshake.",
-      "updated": "2027-01-01T15:56:34+00:00"
+      "note": "Worker c85d143a merged; exact COW guard fixture pass, real compile check passed. Native authority proof pending.",
+      "updated": "2027-01-01T16:20:14+00:00"
     },
     {
       "task": "SNOW-GPU-DATA-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_snow_heightfield.rs"
       ],
-      "note": "Canonical sparse page projection, exact zero coverage and fixed near grid, bounded CPU upload generation, no authority changes.",
-      "updated": "2027-01-01T15:56:36+00:00"
+      "note": "Data 6465be1d merged; actual 3 data CPU and 799.9897m² paired CPU proof passed. Native presentation pending.",
+      "updated": "2027-01-01T16:20:17+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
@@ -3231,16 +3231,16 @@
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_snow_heightfield_cpu.rs",
         "examples/forest_snow_heightfield_probe.rs",
         "examples/support/forest_snow_heightfield_proof.rs",
         "tools/snow_heightfield/benchmark.py"
       ],
-      "note": "Separate genuine zero/mixed-edge/low camera and shadows QA, actual frame measurements and immutable canonical parity. Separate tools path, no overlap with general benchmarking.",
-      "updated": "2027-01-01T15:57:01+00:00"
+      "note": "Proof 696e6b60 merged; actual 799.9897m² fixed 4096 triangles, native first shader compiler failure corrected; real pixel rerun pending.",
+      "updated": "2027-01-01T16:20:21+00:00"
     },
     {
       "task": "SNOW-GPU-SHADER-CORE",
@@ -3492,5 +3492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:00:49.765024+00:00"
+  "reported_at": "2027-01-01T16:20:23+00:00"
 }
