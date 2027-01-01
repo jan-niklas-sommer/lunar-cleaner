@@ -720,7 +720,7 @@ fn live_candidate(world:&World,foot:ChunkId,dir:DVec3,start:DVec3,rejected:&std:
 const ROAD_REGRESSION_PAIR:[ChunkId;2]=[ChunkId(18241),ChunkId(18242)];
 #[derive(Default)]
 struct RoadRegression{
-    approach:Option<usize>,seam:Option<DVec3>,anchors:Vec<DVec3>,press:Option<Instant>,
+    approach:Option<usize>,seam:Option<DVec3>,anchors:Vec<DVec3>,press:Option<Instant>,offered_mask:u16,receipt_bins:[u32;10],first_receipt_ms:Option<u64>,last_receipt_ms:Option<u64>,
     start_body:Option<DVec3>,last_body:Option<DVec3>,walk_m:f64,
     last_sample:Option<(Instant,DVec3,DVec3,bool)>,max_gap_ms:f64,gaps_over100:u32,pending_frames:u32,both_pending_frames:u32,dirty_walk_m:f64,dirty_look_rad:f64,
     pair_receipts:u32,dirty_ids:std::collections::BTreeSet<ChunkId>,
@@ -750,14 +750,46 @@ fn road_regression_anchors(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,
     let camera=world.get_resource::<NativeSessionPlay>().ok_or("missing actual road camera")?.bridge.runtime().camera();
     let a=grid.center(ROAD_REGRESSION_PAIR[0]).ok_or("missing actual road pair center")?;let b=grid.center(ROAD_REGRESSION_PAIR[1]).ok_or("missing actual road pair center")?;
     let cross=(b-a).try_normalize().ok_or("invalid actual road seam")?;let along=seam.cross(cross).try_normalize().ok_or("invalid seam tangent")?;
-    let offsets:&[(f64,f64)]=if id=="plasmawerfer"{&[(0.,0.),(0.,8.),(0.,-8.)]}else{&[(0.,0.),(0.35,1.3),(-0.35,2.5),(0.35,3.8),(-0.35,5.),(0.35,6.2),(-0.35,7.4),(0.35,8.6)]};
     let mut anchors=Vec::new();
-    for &(side,along_m) in offsets{
-        let ray=(seam+(cross*side+along*along_m)/radius).try_normalize().ok_or("invalid road seam anchor")?;
-        let sample=view.terrain.sample(ray).ok_or("missing actual road seam terrain")?;
-        if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){continue;}
-        let target=sample.ground_position();let Some(aim)=(target-camera.origin_body).try_normalize()else{continue;};
-        if let Some(hit)=road_regression_ground(world,scene,id,aim,foot).filter(|h|h.point.distance(target)<1.&&ROAD_REGRESSION_PAIR.contains(&grid.cell_for(h.direction).unwrap_or(ChunkId(u32::MAX)))){anchors.push(hit.point);}
+    if id=="plasmawerfer"{
+        // Preserve the actual proven large Plasma route and targets exactly.
+        for (side,along_m) in [(0.,0.),(0.,8.),(0.,-8.)]{
+            let ray=(seam+(cross*side+along*along_m)/radius).try_normalize().ok_or("invalid road seam anchor")?;
+            let sample=view.terrain.sample(ray).ok_or("missing actual road seam terrain")?;
+            if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){continue;}
+            let target=sample.ground_position();let Some(aim)=(target-camera.origin_body).try_normalize()else{continue;};
+            if let Some(hit)=road_regression_ground(world,scene,id,aim,foot).filter(|h|h.point.distance(target)<1.&&ROAD_REGRESSION_PAIR.contains(&grid.cell_for(h.direction).unwrap_or(ChunkId(u32::MAX)))){anchors.push(hit.point);}
+        }
+    }else{
+        let owner=world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.economy()).ok_or("missing actual Lava catalog")?;
+        let (pulse,_)=owner.server_pulse_profile(owner.selected_index()).ok_or("missing actual Lava pulse")?;
+        let reach_radius=f64::from(pulse.radius_m);if !reach_radius.is_finite()||reach_radius<=0.{return Err("invalid actual Lava overlap radius".into());}
+        let spacing=(reach_radius*0.85).clamp(0.55,1.3);
+        let mut selected:Vec<(f64,DVec3)>=Vec::new();
+        // The failed native run offered only +along offsets. Plasma actually
+        // resolved only one opposite-direction anchor. Pre-screen both real
+        // sides of the same seam from the unchanged proven route position;
+        // select finite actual separated contacts, never move the player or
+        // invent a receipt. Keep all centres safely within the actual pulse
+        // radius of the shared boundary for overlapping dirty work.
+        for distance in [0.,1.25,-1.25,2.5,-2.5,3.75,-3.75,5.,-5.,6.25,-6.25,7.5,-7.5,8.75,-8.75,10.,-10.]{
+            for fraction in [0.,0.22,-0.22,0.44,-0.44]{
+                let side=reach_radius*fraction;let ray=(seam+(cross*side+along*distance)/radius).try_normalize().ok_or("invalid Lava seam hint")?;
+                let Some(sample)=view.terrain.sample(ray)else{continue;};
+                if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){println!("ROAD_PAIR_REGRESSION Lava_anchor_reject along={distance} side={side} reason=not_dry_walkable");continue;}
+                let target=sample.ground_position();let Some(aim)=(target-camera.origin_body).try_normalize()else{continue;};
+                let Some(hit)=road_regression_ground(world,scene,id,aim,foot)else{println!("ROAD_PAIR_REGRESSION Lava_anchor_reject along={distance} side={side} reason=actual_first_hit_obstructed");continue;};
+                let actual_side=(hit.direction-seam).dot(cross)*radius;let actual_along=(hit.direction-seam).dot(along)*radius;
+                let error=hit.point.distance(target);let separation=selected.iter().map(|(_,p)|p.distance(hit.point)).fold(f64::INFINITY,f64::min);
+                if actual_side.abs()>reach_radius*0.8||actual_along.abs()>12.||error>1.||separation<spacing{println!("ROAD_PAIR_REGRESSION Lava_anchor_reject along={distance} side={side} reason=actual_geometry actual_side={actual_side} actual_along={actual_along} aim_error={error} separation={separation} actual_hit={:?}",hit.point);continue;}
+                selected.push((actual_along,hit.point));break;
+            }
+            if selected.len()>=8{break;}
+        }
+        // Coherent sweep ordered by actual signed seam distance, rather than
+        // cutting back and forth between the pre-screen hint sides.
+        selected.sort_by(|a,b|a.0.total_cmp(&b.0));anchors=selected.into_iter().map(|(_,point)|point).collect();
+        println!("ROAD_PAIR_REGRESSION Lava_preflight actual_pulse_radius_m={reach_radius} minimum_separation_m={spacing} actual_anchors={} dwell_ms={}",anchors.len(),9_600/anchors.len().max(1));
     }
     if anchors.len()<if id=="plasmawerfer"{2}else{4}{return Err(format!("actual road pair preflight only {} genuine seam targets",anchors.len()));}
     println!("ROAD_PAIR_REGRESSION actual_seam={seam:?} actual_anchors={anchors:?} foot={foot:?}");Ok(anchors)
@@ -1334,8 +1366,12 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         }
         let mut candidate=None;
         let mut aligned=false;
-        let road_aim=if phase==HeatPhase::Burst{p.road_regression.as_ref().and_then(|r|{
-            let dwell=if p.tool=="plasmawerfer"{4_000}else{1_200};let index=r.press.map_or(0,|t|((t.elapsed().as_millis() as usize)/dwell).min(r.anchors.len().saturating_sub(1)));r.anchors.get(index).copied()
+        let large_road_plasma=p.tool=="plasmawerfer";
+        let road_aim=if phase==HeatPhase::Burst{p.road_regression.as_mut().and_then(|r|{
+            let dwell=if large_road_plasma{4_000}else{9_600/r.anchors.len().max(1)};let index=r.press.map_or(0,|t|((t.elapsed().as_millis() as usize)/dwell).min(r.anchors.len().saturating_sub(1)));
+            let target=r.anchors.get(index).copied()?;
+            if let Some(press)=r.press{if r.offered_mask&(1u16<<index)==0{println!("ROAD_PAIR_REGRESSION anchor_offer index={index} target={target:?} elapsed_ms={}",press.elapsed().as_millis());}r.offered_mask|=1u16<<index;}
+            Some(target)
         })}else{None};
         let fixed_bench_aim=if road_aim.is_some(){road_aim}else if phase==HeatPhase::Burst{
             p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|bench|{
@@ -1581,6 +1617,8 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
             let changed=global_frost_render::DirtyFrostTiles::from_delta(&receipt.delta)?;
             let actual_dirty=dirty_snow_chunks(&changed,stream.state().grid(),&ROAD_REGRESSION_PAIR)?;
             if actual_dirty.len()==2{road.pair_receipts+=1;}
+            let elapsed=road.press.ok_or("actual road receipt without genuine raw press")?.elapsed().as_millis() as u64;
+            road.first_receipt_ms.get_or_insert(elapsed);road.last_receipt_ms=Some(elapsed);road.receipt_bins[(elapsed/1000).min(9) as usize]+=1;
             road.dirty_ids.extend(actual_dirty.iter().copied());b.hits.extend(actual_dirty.iter().copied());
             println!("ROAD_PAIR_REGRESSION authoritative_receipt source={} area_delta={} actual_contact={:?} dirty_pair={actual_dirty:?}",row.sequence,receipt.delta.newly_thawed_m2,receipt.contact.point);
         }
@@ -1769,8 +1807,9 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     }
     let mut ok=ok;let mut timing_error=None;
     if let Some(road)=p.road_regression.as_ref(){
-        let pass=ok&&road.recovered&&road.road_cap_seen.into_iter().all(|v|v)&&road.pair_receipts>0&&ROAD_REGRESSION_PAIR.iter().all(|id|road.dirty_ids.contains(id))&&road.both_pending_frames>0&&road.dirty_walk_m>0.005&&road.dirty_look_rad>0.001&&road.max_gap_ms<1500.&&road.peak_vertices<=98_304&&road.peak_indices<=98_304&&live_capture_saved(&road.pre_capture)&&live_capture_saved(&road.post_capture)&&p.blank==0;
-        println!("ROAD_PAIR_REGRESSION RESULT pass={pass} pair={ROAD_REGRESSION_PAIR:?} actual_receipts={} actual_pair_receipts={} actual_dirty_ids={:?} pending_frames={} both_pending_frames={} dirty_walk_m={} dirty_look_rad={} actual_max_gap_ms={} gaps_over100={} actual_route_walk_m={} recovered_bounded_rows_exact_false={:?} actual_road_cap_pair={:?} actual_gpu_road_ack={:?} peak_published_vertices={} peak_published_indices={} blank_frames={} pre_capture={:?} post_capture={:?} pixels_review_required=true",p.impacts.len(),road.pair_receipts,road.dirty_ids,road.pending_frames,road.both_pending_frames,road.dirty_walk_m,road.dirty_look_rad,road.max_gap_ms,road.gaps_over100,road.walk_m,road.final_rows,road.road_cap_seen,road.gpu_road_ack,road.peak_vertices,road.peak_indices,p.blank,road.pre_capture,road.post_capture);
+        let sustained=if p.tool=="lava_gun"{road.offered_mask.count_ones()>=road.anchors.len().min(4) as u32&&road.receipt_bins.iter().filter(|&&n|n>0).count()>=3&&road.first_receipt_ms.zip(road.last_receipt_ms).is_some_and(|(first,last)|last.saturating_sub(first)>=3000)}else{true};
+        let pass=ok&&sustained&&road.recovered&&road.road_cap_seen.into_iter().all(|v|v)&&road.pair_receipts>0&&ROAD_REGRESSION_PAIR.iter().all(|id|road.dirty_ids.contains(id))&&road.both_pending_frames>0&&road.dirty_walk_m>0.005&&road.dirty_look_rad>0.001&&road.max_gap_ms<1500.&&road.peak_vertices<=98_304&&road.peak_indices<=98_304&&live_capture_saved(&road.pre_capture)&&live_capture_saved(&road.post_capture)&&p.blank==0;
+        println!("ROAD_PAIR_REGRESSION RESULT pass={pass} pair={ROAD_REGRESSION_PAIR:?} actual_receipts={} actual_pair_receipts={} sustained_receipt_gate={sustained} offered_anchor_mask={} actual_receipt_time_bins={:?} first_positive_ms={:?} last_positive_ms={:?} actual_dirty_ids={:?} pending_frames={} both_pending_frames={} dirty_walk_m={} dirty_look_rad={} actual_max_gap_ms={} gaps_over100={} actual_route_walk_m={} recovered_bounded_rows_exact_false={:?} actual_road_cap_pair={:?} actual_gpu_road_ack={:?} peak_published_vertices={} peak_published_indices={} blank_frames={} pre_capture={:?} post_capture={:?} pixels_review_required=true",p.impacts.len(),road.pair_receipts,road.offered_mask,road.receipt_bins,road.first_receipt_ms,road.last_receipt_ms,road.dirty_ids,road.pending_frames,road.both_pending_frames,road.dirty_walk_m,road.dirty_look_rad,road.max_gap_ms,road.gaps_over100,road.walk_m,road.final_rows,road.road_cap_seen,road.gpu_road_ack,road.peak_vertices,road.peak_indices,p.blank,road.pre_capture,road.post_capture);
         ok&=pass;
     }
     if let Some(live)=p.live_heightfield.as_ref(){
