@@ -1783,6 +1783,14 @@
       "text": "H5/B17 source d48b03c7ba1257390a3f8fbc5c368e0c97e2089f on sequential feature. Neutral Current→selected comparator, actual bars/cadence unchanged, hidden modern foot Fleet HUD skips unnecessary formatting/layout, active/legacy/viewport preserved. Two files, parse/diff green, authored comparisons/32 visibility combinations not actually run. H3 effective binding followup separate. Next disjoint H1 actual graphics status native page correct, no central camera/settings edits.",
       "commit": "d48b03c7ba1257390a3f8fbc5c368e0c97e2089f",
       "at": "2027-01-01T14:09:37+00:00"
+    },
+    {
+      "id": "doti-c47a6fcef732",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H1 81cca07d784934186a010dc536b02910751a5445 on sequential feature, graphics status producer reads actual active camera on Settings or Graphics, unchanged scene/device gates, never claims hidden SSAO/reflection installed, no stale readback. Two ECS fixture tests authored, parse/diff passed, native compile+readback pending. Next H2 LAN IPv4 D-pad focus in own E347 mod.rs only.",
+      "commit": "81cca07d784934186a010dc536b02910751a5445",
+      "at": "2027-01-01T14:13:02+00:00"
     }
   ],
   "claims": [
@@ -2570,8 +2578,8 @@
     },
     {
       "task": "E347-MENU",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/mod.rs",
         "src/studio/cozy_menu/loading.rs",
@@ -2579,8 +2587,8 @@
         "assets/ui/alw/menu/",
         "docs/abnahme/E347-doti.md"
       ],
-      "note": "Source candidate be12fd013b11d47e2123b89336399e6978cfde11 pushed, static QA complete, native integration and remaining gates in docs/abnahme/alw-ui-handoff-20261231.md. Not product acceptance.",
-      "updated": "2026-12-31T15:20:23+00:00"
+      "note": "Next serial H2 controller IPv4 focus on native LAN host page, only src/studio/cozy_menu/mod.rs. Preserve current approved layout and input/role validation.",
+      "updated": "2027-01-01T14:13:01+00:00"
     },
     {
       "task": "E346-ICONS",
@@ -2690,13 +2698,13 @@
     },
     {
       "task": "PERF-H1-GRAPHICS-STATUS-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_graphics_status.rs"
       ],
-      "note": "Fix actual native Graphics page readback status and last confirmed scene witness, no fake live confirmation. Only own unreserved file; no central camera/settings changes.",
-      "updated": "2027-01-01T14:09:36+00:00"
+      "note": "81cca07d actual readback on native Settings/Graphics page, unchanged world effects proof. Rustfmt parse+diff green, fixture tests authored, actual native tests pending.",
+      "updated": "2027-01-01T14:13:01+00:00"
     }
   ],
   "acks": [
@@ -2782,5 +2790,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:09:38+00:00"
+  "reported_at": "2027-01-01T14:13:02+00:00"
 }

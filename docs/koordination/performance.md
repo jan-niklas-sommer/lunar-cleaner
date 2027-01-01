@@ -99,3 +99,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:09 UTC – Doti – H5/B17 UI comparison and hidden Fleet HUD
 - Candidate d48b03c7ba1257390a3f8fbc5c368e0c97e2089f. Truthful current→selected label, no false inequality; same unit bars/cadence. Hidden modern foot Fleet cards skip formatting/layout, actual viewport maintained. Two syntax checks/diff green, authored regression tests not run. Latest approved artwork unchanged.
 - Next H1 Graphics page actual status, no central camera changes.
+
+### 2027-01-01 14:13 UTC – Doti – H1 graphics status
+- Candidate 81cca07d784934186a010dc536b02910751a5445: actual camera status on Settings and native Graphics, existing scene/HW proof unchanged. Rustfmt/diff pass, two ECS tests authored, no actual build or hardware.
+- Next H2 exact LAN focus route.
