@@ -1807,6 +1807,14 @@
       "text": "W2 1dfae4f565b2b0abab7ea96966912e574ac8277d on sequential feature: add exact vegetation pages to same sectioned Worldpack, 73B actual admitted rows, original ForestLayout generator, final source owner certificate canonical recipe digest + frozen Homebase plan bytes/exclusions, explicit nonshipping fixture, V1 terrain-only format/reader retained (older source stamps must recook), bounded reads, empty vs absent, exact Arc placement provenance. Independent QA and hardening, three parse+diff green, tests authored not executed. See candidate docs/world-design/worldpack.md for actual W1 pilot and W2 fixture/config; production adapter must use validated same source-prepared typed plan + canonical profile, no arbitrary digest; actual native integration held. Next B15 Split camera no redundant ECS writes in own E348 file. No core edits.",
       "commit": "1dfae4f565b2b0abab7ea96966912e574ac8277d",
       "at": "2027-01-01T14:30:12+00:00"
+    },
+    {
+      "id": "doti-c0169bbd8ea0",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B15 candidate a1f2d884addb1979ba67176969e00d99dbe277ad on sequential feature: P2 actual components compare before write, lower own logical viewport ratio, Ignore tags only when different, traversal kept live to preserve late children/leases/LOD. Authored ECS change/raster/foreign/restore tests, parse/diff green, no native measured. Next H3/H4 P2 display actual bindings and stable equipment locale, moved own split_input scope from ROUND4-RUNTIME to E348, added split.rs; no central interface.",
+      "commit": "a1f2d884addb1979ba67176969e00d99dbe277ad",
+      "at": "2027-01-01T14:36:37+00:00"
     }
   ],
   "claims": [
@@ -2576,10 +2584,9 @@
         "examples/support/forest_session_robot_audio.rs",
         "examples/support/forest_session_supply_audio.rs",
         "examples/support/forest_session_interface.rs",
-        "src/forest_planet/control_settings.rs",
-        "examples/support/forest_session_split_input.rs"
+        "src/forest_planet/control_settings.rs"
       ],
-      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.; exact split_input scope moved to own E348-HUD for next sequential UI fix, rest remains.",
       "updated": "2026-12-31T14:41:46+00:00"
     },
     {
@@ -2625,10 +2632,12 @@
         "src/studio/cozy_hud/mod.rs",
         "examples/support/forest_session_split_camera.rs",
         "assets/ui/alw/hud/",
-        "docs/abnahme/E348-doti.md"
+        "docs/abnahme/E348-doti.md",
+        "examples/support/forest_session_split.rs",
+        "examples/support/forest_session_split_input.rs"
       ],
-      "note": "Next serial B15 scope only examples/support/forest_session_split_camera.rs: eliminate provably redundant writes/hierarchy traversals without weakening actual entity/lease/visibility, input/pose/live graphics. Other HUD files unchanged.",
-      "updated": "2027-01-01T14:30:11+00:00"
+      "note": "B15 a1f2d884 ready candidate; next H3/H4 P2 actual control labels/EN stable tool localization and locale price, only split_camera.rs split.rs split_input.rs. Preserve input and authority, no central interface.",
+      "updated": "2027-01-01T14:36:36+00:00"
     },
     {
       "task": "E350-MAP-SETTINGS",
@@ -2807,5 +2816,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:30:12+00:00"
+  "reported_at": "2027-01-01T14:36:38+00:00"
 }
