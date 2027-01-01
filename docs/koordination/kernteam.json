@@ -2929,8 +2929,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2943,8 +2943,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "User actual plasma/heat white screen transient: book_visibility currently removes world layer while pending snow. Narrow render-only prior actual proven scene retention in exact local V2 HD solo; cooperate agent1, no authority changes or broad launcher work.",
-      "updated": "2026-12-31T23:41:20+00:00"
+      "note": "Main ed82aa96: adaptive-snow explicit verified Medium final-art local QA entry 36/36 Python, actual preflight Exit0; exact normal1c67b8dc two receipts+0 blank+motion native PASS. E250 other paid/save/Koop/other sizes open.",
+      "updated": "2027-01-01T00:50:43+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
@@ -3227,5 +3227,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T00:47:29+00:00"
+  "reported_at": "2027-01-01T00:50:45+00:00"
 }
