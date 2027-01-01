@@ -97,7 +97,7 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     }
     @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)
     out.world_normal=mesh_functions::mesh_normal_local_to_world(normal,v.instance_index);
-    @if(!PREPASS_PIPELINE && VERTEX_TANGENTS || PREPASS_PIPELINE && NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_TANGENTS)
+    @if(VERTEX_TANGENTS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
     out.world_tangent=mesh_functions::mesh_tangent_local_to_world(model,raw.tangent,v.instance_index);
     out.uv=raw.uv;
     out.uv_b=raw.uv_b;
