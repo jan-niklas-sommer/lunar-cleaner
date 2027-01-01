@@ -510,6 +510,10 @@ struct Address;
 struct Port;
 #[derive(Component)]
 struct ProductIpv4;
+/// Focus participation belongs to the fieldbook's actual edit widget, not
+/// to the current address/port/code validation marker installed on it.
+#[derive(Component)]
+struct FieldbookEdit;
 #[derive(Component)]
 struct Primary;
 #[derive(Component)]
@@ -1029,6 +1033,7 @@ fn edit(
         ChildOf(casing),
         Name::new(label.to_owned()),
         TextInput,
+        FieldbookEdit,
         EditableText {
             max_characters: Some(if code { 16 } else { 180 }),
             ..EditableText::new(val)
@@ -1114,7 +1119,7 @@ fn forest_gamepad_navigation(
     pads: Query<(Entity,&Gamepad)>,
     windows: Query<&Window,With<PrimaryWindow>>,
     candidates: Query<(Entity,&TabIndex,Has<Action>),
-        (Without<InteractionDisabled>,Or<(With<Action>,With<Address>,With<Code>,With<Port>)>)>,
+        (Without<InteractionDisabled>,Or<(With<Action>,With<FieldbookEdit>)>)>,
     disabled: Query<(),(With<Action>,With<InteractionDisabled>)>,
     mut focus: ResMut<InputFocus>,
     mut intents: MessageWriter<FieldIntent>,
@@ -2802,6 +2807,109 @@ mod tests {
         assert_eq!(controller_next(None,3,false),Some(2));
         assert_eq!(controller_next(Some(2),3,true),Some(0));
         assert_eq!(controller_next(Some(0),3,false),Some(2));
+    }
+    #[test]
+    fn trusted_lan_dpad_focus_visits_actual_edit_fields_and_respects_back(){
+        use bevy::ecs::world::CommandQueue;
+        #[derive(Resource,Default)]
+        struct SeenActivations(Vec<Entity>);
+        let mut app=App::new();
+        app.init_resource::<InputFocus>()
+            .init_resource::<FieldState>()
+            .init_resource::<ForestMenuPadRead>()
+            .init_resource::<SeenActivations>()
+            .insert_resource(ForestBookAccess{fresh_host:ForestFreshRole::Ready,..default()})
+            .add_message::<FieldIntent>()
+            .add_message::<ForestBookIntent>()
+            .add_observer(|ev:On<Activate>,mut seen:ResMut<SeenActivations>|{
+                seen.0.push(ev.entity);
+            })
+            .add_systems(Update,forest_gamepad_navigation);
+        let lan=ForestProductNetworkScope::TrustedLan;
+        let local=ForestProductNetworkScope::LocalOnly;
+        {
+            let world=app.world_mut();
+            world.spawn((Window{focused:true,..default()},PrimaryWindow));
+            let mut s=world.resource_mut::<FieldState>();
+            visit(&mut s,Page::Host,Action::Host);
+            s.product_scope=lan;
+            s.product_ipv4="192.168.1.12".into();
+        }
+        let parent=app.world_mut().spawn_empty().id();
+        // These are the existing approved tab positions. Use the actual
+        // edit() constructor so the production marker and subsequent change
+        // from Address to ProductIpv4/Port are exercised, with no GPU/art.
+        let art=Art{
+            imgs:["button-rest","focus-ring","error-ring"].into_iter().map(|k|(k,Handle::default())).collect(),
+            brand_buttons:default(),bold:default(),regular:default(),display:default(),action:default(),
+        };
+        let mut queue=CommandQueue::default();
+        let (scope,ip,port,back)={
+            let mut c=Commands::new(&mut queue,app.world_mut());
+            c.spawn((ChildOf(parent),Action::ProductScope(local),TabIndex(0)));
+            let scope=c.spawn((ChildOf(parent),Action::ProductScope(lan),TabIndex(1))).id();
+            let ip=edit(&mut c,parent,&art,"Private IPv4","192.168.1.12",336.,false);
+            c.entity(ip).remove::<Address>().insert((ProductIpv4,TabIndex(2)));
+            let port=edit(&mut c,parent,&art,"Port","0",428.,false);
+            c.entity(port).remove::<Address>().insert((Port,TabIndex(3)));
+            // A disabled start cannot intercept focus even if its TabIndex
+            // has not yet been removed during an authoritative update.
+            c.spawn((ChildOf(parent),Action::StartHost,TabIndex(4),InteractionDisabled));
+            let back=c.spawn((ChildOf(parent),Action::Back,TabIndex(5))).id();
+            // An unrelated editor must not enter this fieldbook's D-pad
+            // traversal merely because it has an actual text input and tab.
+            c.spawn((TextInput,EditableText::new("other owner"),TabIndex(4)));
+            (scope,ip,port,back)
+        };
+        queue.apply(app.world_mut());
+        assert!(app.world().get::<FieldbookEdit>(ip).is_some());
+        assert!(app.world().get::<FieldbookEdit>(port).is_some());
+        assert!(app.world().get::<Address>(ip).is_none());
+        assert!(app.world().get::<ProductIpv4>(ip).is_some());
+        assert!(app.world().get::<Port>(port).is_some());
+
+        let step=|app:&mut App,read:ForestMenuPadRead,expected:Entity|{
+            *app.world_mut().resource_mut::<ForestMenuPadRead>()=read;
+            app.update();
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(expected));
+        };
+        let down=ForestMenuPadRead{down:true,..default()};
+        let up=ForestMenuPadRead{up:true,..default()};
+        let activate=ForestMenuPadRead{activate:true,..default()};
+        app.world_mut().resource_mut::<InputFocus>().set(scope,FocusCause::Navigated);
+        step(&mut app,down,ip);
+        step(&mut app,activate,ip); // editing gets focus, never Action::Activate
+        step(&mut app,down,port);
+        step(&mut app,activate,port);
+        assert!(app.world().resource::<SeenActivations>().0.is_empty());
+        step(&mut app,down,back);
+        step(&mut app,activate,back); // the actual action event is still emitted
+        assert_eq!(app.world().resource::<SeenActivations>().0.as_slice(),&[back]);
+        step(&mut app,up,port);
+        step(&mut app,up,ip);
+        step(&mut app,up,scope);
+
+        // A non-admitted host removes the tab indices from both fields;
+        // retaining their typed widgets is not permission to focus them.
+        app.world_mut().entity_mut(ip).remove::<TabIndex>();
+        app.world_mut().entity_mut(port).remove::<TabIndex>();
+        step(&mut app,down,back);
+        app.world_mut().entity_mut(ip).insert(TabIndex(2));
+        app.world_mut().entity_mut(port).insert(TabIndex(3));
+        step(&mut app,up,port);
+        step(&mut app,up,ip);
+        // Back retains precedence even while the actual IPv4 edit has focus;
+        // the same real go_back path clears the private LAN draft.
+        *app.world_mut().resource_mut::<ForestMenuPadRead>()=ForestMenuPadRead{
+            back:true,activate:true,..default()
+        };
+        app.update();
+        let s=app.world().resource::<FieldState>();
+        assert_eq!(s.page,Page::Home);
+        assert_eq!(s.restore,Some(Action::Host));
+        assert_eq!(s.product_scope,local);
+        assert!(s.product_ipv4.is_empty());
+        assert_eq!(app.world().resource::<SeenActivations>().0.as_slice(),&[back]);
     }
     #[test]
     fn forest_visibility_returns_only_after_owner_presents_page() {
