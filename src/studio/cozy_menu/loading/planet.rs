@@ -137,6 +137,7 @@ struct RingSample {
     angle: f32,
     radius: f32,
     shade: f32,
+    gloss: f32,
 }
 
 impl RingSample {
@@ -150,12 +151,19 @@ impl RingSample {
         if distance > RING_HALF_WIDTH + 1.5 {
             return None;
         }
-        let rim = smooth((distance / RING_HALF_WIDTH - 0.58) / 0.42);
+        let rim = smooth((distance / RING_HALF_WIDTH - 0.62) / 0.3);
+        // A rounded enamel tube, lit from the upper left like the logo. `side`
+        // is the signed position across the ribbon as seen by that light.
+        let (nx, ny) = (dx / radius, dy / radius);
+        let across = (radius - RING_RADIUS) / RING_HALF_WIDTH;
+        let side = across * (nx * -0.53 + ny * -0.85);
+        let ridge = (-((across.abs() - 0.42) / 0.17).powi(2)).exp();
         let angle = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
         Some(Self {
             angle,
             radius,
-            shade: 1. - 0.22 * rim,
+            shade: (1. + 0.17 * side) * (1. - 0.6 * rim),
+            gloss: 0.5 * ridge * smooth(side * 2.6) * (1. - rim),
         })
     }
 
@@ -173,10 +181,13 @@ impl RingSample {
         };
         let season = stroke_rgb(((self.angle - ARC_START) / ARC_SWEEP).clamp(0., 1.));
         let rgb = mix_rgb(TRACK, season, coverage);
+        // The empty groove stays matt; only confirmed progress gets the shine.
+        let gloss = self.gloss * (0.25 + 0.75 * coverage);
+        let rgb = mix_rgb(rgb.map(|c| c * self.shade), [255., 250., 236.], gloss);
         [
-            (rgb[0] * self.shade).round() as u8,
-            (rgb[1] * self.shade).round() as u8,
-            (rgb[2] * self.shade).round() as u8,
+            rgb[0].round() as u8,
+            rgb[1].round() as u8,
+            rgb[2].round() as u8,
             (255. * track).round() as u8,
         ]
     }
@@ -261,7 +272,11 @@ fn snow_pixel(x: f32, y: f32, step: usize) -> [u8; 4] {
         return [0; 4];
     }
     let crown = smooth((d - inner) / (height + 1.6).max(0.1));
-    let base = mix_rgb([126., 181., 207.], [246., 249., 248.], crown);
+    // Drift flanks facing the upper-left light stay bright, the lee sides and
+    // the contact line on the ribbon fall into cool blue shadow.
+    let slope = (angle * 19. + 0.7).cos() * 0.7 + (angle * 44. + 1.2).cos() * 0.5;
+    let lit = (crown * 0.78 + 0.16 + 0.24 * slope * crown).clamp(0., 1.);
+    let base = mix_rgb([104., 164., 201.], [252., 253., 255.], lit);
     let soft = 0.035 * (angle * 31. + d * 0.42).sin();
     let rgb = mix_rgb(base, [218., 238., 244.], (0.11 + soft).clamp(0., 1.));
     [
@@ -302,15 +317,32 @@ fn snow_atlas() -> Image {
     image
 }
 
-// Small independent, shaded alpha silhouettes, not marks on the progress
-// texture. They are composited as foreground UI objects at actual arc roots.
-const NATURE_SIZE: usize = 80;
+// Individually modelled icicles, grass tufts and autumn leaves, rendered once by
+// tools/ui_art/natur.html and packed into one small atlas. They are composited as
+// foreground UI objects at actual arc roots.
+const NATURE_ATLAS: &str = "ui/alw/menu/loading-nature.png";
+const NATURE_ATLAS_SIZE: Vec2 = Vec2::new(576., 440.);
+const ICE_VARIANTS: u8 = 9;
+const GRASS_VARIANTS: u8 = 3;
+const LEAF_VARIANTS: u8 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NatureKind {
     Snow,
     Ice(u8),
-    Grass,
-    Leaf,
+    Grass(u8),
+    Leaf(u8),
+}
+fn nature_cell(kind: NatureKind) -> Option<Rect> {
+    let cell = |id: u8, count: u8, y: f32, w: f32, h: f32| {
+        let x = f32::from(id % count) * w;
+        Rect::new(x, y, x + w, y + h)
+    };
+    match kind {
+        NatureKind::Snow => None, // Snow uses the separate cold-arc atlas.
+        NatureKind::Ice(id) => Some(cell(id, ICE_VARIANTS, 0., 64., 192.)),
+        NatureKind::Grass(id) => Some(cell(id, GRASS_VARIANTS, 192., 192., 120.)),
+        NatureKind::Leaf(id) => Some(cell(id, LEAF_VARIANTS, 312., 128., 128.)),
+    }
 }
 #[derive(Component)]
 pub(super) struct NatureDecoration {
@@ -327,301 +359,9 @@ pub(super) struct NatureMotion {
     elapsed: f32,
 }
 
-fn polygon_alpha(x: f32, y: f32, points: &[(f32, f32)]) -> f32 {
-    let mut inside = false;
-    let mut distance = f32::INFINITY;
-    for i in 0..points.len() {
-        let (a, b) = (points[i], points[(i + 1) % points.len()]);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
-            inside = !inside;
-        }
-        let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-8)).clamp(0., 1.);
-        distance = distance.min((x - a.0 - t * dx).hypot(y - a.1 - t * dy));
-    }
-    (0.5 + if inside { distance } else { -distance }).clamp(0., 1.)
-}
-fn line_alpha(x: f32, y: f32, a: (f32, f32), b: (f32, f32), width: f32) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-8)).clamp(0., 1.);
-    (width + 0.5 - (x - a.0 - t * dx).hypot(y - a.1 - t * dy)).clamp(0., 1.)
-}
-fn over(pixel: &mut [f32; 4], rgb: [f32; 3], alpha: f32) {
-    let a = alpha.clamp(0., 1.);
-    let old = pixel[3] * (1. - a);
-    let total = a + old;
-    if total > 0. {
-        for i in 0..3 {
-            pixel[i] = (rgb[i] * a + pixel[i] * old) / total;
-        }
-        pixel[3] = total;
-    }
-}
+// Authored anchor lines inside a cell, in eightieths of the cell height: icicle
+// necks sit in their snow collar, grass blades stand on the lower line.
 const ICICLE_ROOT_Y: f32 = 10.;
-const ICICLE_OUTLINES: [&[(f32, f32)]; 9] = [
-    &[
-        (18., 4.),
-        (33., 2.),
-        (60., 5.),
-        (65., 12.),
-        (52., 29.),
-        (49., 47.),
-        (36., 76.),
-        (29., 53.),
-        (23., 31.),
-        (15., 14.),
-    ],
-    &[
-        (24., 3.),
-        (48., 2.),
-        (68., 7.),
-        (58., 19.),
-        (57., 39.),
-        (50., 56.),
-        (43., 78.),
-        (38., 55.),
-        (27., 35.),
-        (24., 21.),
-        (17., 8.),
-    ],
-    &[
-        (13., 5.),
-        (27., 2.),
-        (52., 3.),
-        (69., 8.),
-        (62., 18.),
-        (57., 38.),
-        (48., 51.),
-        (44., 78.),
-        (38., 61.),
-        (31., 46.),
-        (26., 23.),
-        (17., 16.),
-    ],
-    &[
-        (22., 3.),
-        (54., 5.),
-        (66., 8.),
-        (61., 22.),
-        (52., 32.),
-        (50., 51.),
-        (57., 73.),
-        (44., 62.),
-        (33., 47.),
-        (25., 27.),
-        (18., 12.),
-    ],
-    &[
-        (19., 5.),
-        (37., 2.),
-        (65., 6.),
-        (57., 14.),
-        (48., 26.),
-        (47., 39.),
-        (39., 63.),
-        (32., 74.),
-        (30., 54.),
-        (24., 37.),
-        (18., 17.),
-    ],
-    &[
-        (15., 4.),
-        (39., 2.),
-        (66., 5.),
-        (70., 11.),
-        (59., 23.),
-        (61., 39.),
-        (50., 47.),
-        (45., 64.),
-        (39., 78.),
-        (32., 61.),
-        (29., 42.),
-        (20., 29.),
-        (16., 13.),
-    ],
-    &[
-        (25., 4.),
-        (51., 2.),
-        (63., 7.),
-        (66., 16.),
-        (56., 29.),
-        (52., 50.),
-        (34., 72.),
-        (31., 57.),
-        (32., 42.),
-        (22., 20.),
-        (19., 9.),
-    ],
-    &[
-        (17., 4.),
-        (35., 2.),
-        (64., 3.),
-        (68., 10.),
-        (59., 20.),
-        (50., 42.),
-        (55., 58.),
-        (49., 76.),
-        (38., 63.),
-        (29., 42.),
-        (27., 22.),
-        (17., 15.),
-    ],
-    &[
-        (27., 4.),
-        (43., 2.),
-        (66., 6.),
-        (60., 18.),
-        (63., 32.),
-        (48., 52.),
-        (42., 77.),
-        (34., 58.),
-        (30., 36.),
-        (22., 22.),
-        (19., 10.),
-    ],
-];
-
-fn nature_pixel(kind: NatureKind, x: f32, y: f32) -> [u8; 4] {
-    let mut p = [0.; 4];
-    match kind {
-        NatureKind::Snow => {} // Snow uses the separate cold-arc atlas.
-        NatureKind::Ice(id) => {
-            // Every individual has an authored, different irregular silhouette.
-            // No common shelf, repeated rows, or scaled copies of one outline.
-            let shape = ICICLE_OUTLINES[id as usize % ICICLE_OUTLINES.len()];
-            let mask = polygon_alpha(x, y, shape);
-            let tip = shape
-                .iter()
-                .copied()
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .unwrap();
-            let t = ((y - 8.) / (tip.1 - 8.).max(1.)).clamp(0., 1.);
-            let spine = 40. + (tip.0 - 40.) * t;
-            let facet = smooth((x - spine + 23.) / 46.);
-            let cold = mix_rgb([204., 238., 246.], [57., 129., 169.], facet);
-            let frost = (1. - smooth((y - 8.) / 19.)) * (0.78 + 0.16 * (x * 0.49 + y * 0.25).sin());
-            let tinted = mix_rgb(cold, [237., 249., 249.], frost);
-            over(&mut p, tinted, mask * 0.97);
-            // An uneven bright facet follows the individual leaning tip; the
-            // translucent-looking edge and frosted neck remain one connected shape.
-            let glint = line_alpha(
-                x,
-                y,
-                (29. + (id % 3) as f32, 9.),
-                (tip.0 - 1.6, tip.1 - 3.),
-                1.05,
-            );
-            over(&mut p, [228., 250., 255.], glint * mask * 0.63);
-            let shadow = line_alpha(x, y, (54., 12.), (tip.0 + 1.3, tip.1 - 5.), 0.8);
-            over(&mut p, [35., 94., 145.], shadow * mask * 0.26);
-        }
-        NatureKind::Grass => {
-            // Layer broad and fine tapering curved blades with asymmetric
-            // silhouette, dark roots and sunlit tips. No flat glyph surface.
-            for (root, tip, h, w, shade) in [
-                (16., 3., 46., 6., 0.15),
-                (26., 12., 65., 7., 0.32),
-                (36., 31., 71., 7., 0.46),
-                (47., 57., 60., 8., 0.24),
-                (59., 75., 48., 6., 0.42),
-                (31., 18., 39., 5., 0.65),
-                (44., 48., 76., 7., 0.72),
-                (54., 68., 36., 5., 0.61),
-                (39., 25., 53., 6., 0.56),
-            ] {
-                let mut pts = [(0., 0.); 14];
-                for j in 0..=6 {
-                    let t = j as f32 / 6.;
-                    let xx = root + (tip - root) * t * t;
-                    let yy = 75. - h * t;
-                    pts[j] = (xx - w * (1. - t).powf(0.7) * 0.5, yy);
-                }
-                for j in (0..=6).rev() {
-                    let t = j as f32 / 6.;
-                    let xx = root + (tip - root) * t * t;
-                    let yy = 75. - h * t;
-                    pts[13 - j] = (xx + w * (1. - t).powf(0.7) * 0.5, yy);
-                }
-                let m = polygon_alpha(x, y, &pts);
-                let t = ((75. - y) / h).clamp(0., 1.);
-                let dark = mix_rgb([27., 77., 47.], [69., 124., 49.], shade);
-                let light = mix_rgb([90., 166., 65.], [176., 214., 99.], shade);
-                over(&mut p, mix_rgb(dark, light, smooth(t)), m);
-            }
-        }
-        NatureKind::Leaf => {
-            let leaf = [
-                (8., 45.),
-                (13., 31.),
-                (23., 23.),
-                (32., 18.),
-                (45., 15.),
-                (60., 9.),
-                (72., 8.),
-                (70., 24.),
-                (65., 35.),
-                (59., 47.),
-                (48., 56.),
-                (35., 62.),
-                (23., 60.),
-                (12., 53.),
-            ];
-            let m = polygon_alpha(x, y, &leaf);
-            let diagonal = ((x + y - 55.) / 45.).clamp(0., 1.);
-            let base = mix_rgb([236., 157., 47.], [158., 65., 30.], smooth(diagonal));
-            over(&mut p, base, m);
-            // Midrib and lateral veins inhabit the actual leaf silhouette.
-            let vein = line_alpha(x, y, (13., 50.), (69., 12.), 0.9);
-            over(&mut p, [252., 203., 98.], vein * m * 0.85);
-            for (a, b) in [
-                ((28., 40.), (22., 27.)),
-                ((37., 34.), (34., 19.)),
-                ((45., 28.), (48., 15.)),
-                ((28., 40.), (34., 57.)),
-                ((40., 32.), (49., 49.)),
-                ((51., 24.), (59., 36.)),
-            ] {
-                over(
-                    &mut p,
-                    [243., 185., 83.],
-                    line_alpha(x, y, a, b, 0.55) * m * 0.65,
-                );
-            }
-            over(
-                &mut p,
-                [141., 79., 41.],
-                line_alpha(x, y, (3., 65.), (19., 47.), 1.25),
-            );
-        }
-    }
-    [
-        (p[0].round() as u8),
-        (p[1].round() as u8),
-        (p[2].round() as u8),
-        (p[3] * 255.).round() as u8,
-    ]
-}
-fn nature_image(kind: NatureKind) -> Image {
-    let mut pixels = Vec::with_capacity(NATURE_SIZE * NATURE_SIZE * 4);
-    for y in 0..NATURE_SIZE {
-        for x in 0..NATURE_SIZE {
-            pixels.extend(nature_pixel(kind, x as f32 + 0.5, y as f32 + 0.5));
-        }
-    }
-    let mut image = Image::new(
-        Extent3d {
-            width: NATURE_SIZE as u32,
-            height: NATURE_SIZE as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        pixels,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.sampler = ImageSampler::linear();
-    image
-}
 fn decor_step(degrees: f32) -> usize {
     (((degrees - 15.) / 330.).clamp(0., 1.) * RING_STEPS as f32).ceil() as usize
 }
@@ -672,11 +412,11 @@ fn nature_placements() -> Vec<NaturePlacement> {
     // Five individually shaped icicles from the true rounded start cap. Short
     // asymmetrical neighbours frame one longer icicle; no horizontal bridge.
     for (id, offset, width, height) in [
-        (0, -9.0, 5.1, 14.),
-        (1, -4.3, 6.0, 21.),
-        (2, 1.1, 8.0, 30.),
-        (3, 6.4, 6.0, 18.),
-        (4, 10.1, 4.9, 11.5),
+        (0, -9.6, 8.7, 26.),
+        (1, -4.8, 11.3, 34.),
+        (2, 1.0, 16.0, 48.),
+        (3, 6.6, 10.7, 32.),
+        (4, 10.6, 7.3, 22.),
     ] {
         out.push(NaturePlacement {
             kind: NatureKind::Ice(id),
@@ -692,10 +432,10 @@ fn nature_placements() -> Vec<NaturePlacement> {
     }
     // Restrained, irregular single drops on the cold arc's lower contour.
     for (id, degree, width, height) in [
-        (5, 31.7, 7.5, 24.),
-        (6, 42.4, 5.4, 13.5),
-        (7, 53.8, 6.6, 19.),
-        (8, 63.4, 4.6, 10.5),
+        (5, 31.7, 13.3, 40.),
+        (6, 42.4, 8.3, 25.),
+        (7, 53.8, 11.3, 34.),
+        (8, 63.4, 7.0, 21.),
     ] {
         out.push(NaturePlacement {
             kind: NatureKind::Ice(id),
@@ -709,20 +449,20 @@ fn nature_placements() -> Vec<NaturePlacement> {
             tip: false,
         });
     }
-    for (degree, width, height, phase, tint) in [
-        (139., 19., 15., 0.4, [208, 233, 196]),
-        (149., 25., 19., 1.3, [224, 244, 204]),
-        (159., 32., 24., 2.2, [255, 255, 255]),
-        (168., 37., 29., 0.6, [241, 255, 222]),
-        (177., 40., 34., 1.7, [255, 255, 255]),
-        (185., 35., 31., 2.7, [233, 255, 218]),
-        (194., 37., 28., 3.7, [255, 248, 203]),
-        (203., 30., 23., 4.7, [244, 235, 174]),
-        (213., 25., 18., 5.7, [230, 218, 153]),
-        (223., 16., 12., 6.4, [212, 191, 126]),
+    for (id, degree, width, height, phase, tint) in [
+        (0, 131., 35., 22., 0.4, [214, 238, 206]),
+        (2, 142., 45., 28., 1.3, [228, 246, 214]),
+        (0, 153., 54., 34., 2.2, [255, 255, 255]),
+        (1, 165., 62., 39., 0.6, [255, 255, 255]),
+        (0, 177., 69., 43., 1.7, [255, 255, 255]),
+        (2, 189., 66., 41., 2.7, [255, 255, 255]),
+        (1, 201., 61., 38., 3.7, [255, 252, 232]),
+        (0, 212., 53., 33., 4.7, [252, 242, 196]),
+        (2, 222., 43., 27., 5.7, [244, 226, 168]),
+        (0, 231., 32., 20., 6.4, [230, 204, 140]),
     ] {
         out.push(NaturePlacement {
-            kind: NatureKind::Grass,
+            kind: NatureKind::Grass(id),
             degree,
             offset: 0.,
             width,
@@ -733,25 +473,27 @@ fn nature_placements() -> Vec<NaturePlacement> {
             tip: false,
         });
     }
-    for (degree, offset, width, height, phase, tilt, tint) in [
-        (265., 24., 17., 15., 0.4, -0.6, [252, 218, 148]),
-        (280., 25., 26., 22., 1.8, 0.4, [255, 245, 197]),
-        (289., -22., 20., 17., 2.7, 1.3, [255, 213, 167]),
-        (300., 30., 24., 21., 3.7, -1.1, [255, 226, 160]),
-        (309., -25., 18., 16., 4.9, 0.6, [240, 215, 132]),
-        (319., 26., 25., 21., 0.9, -0.3, [255, 189, 145]),
-        (326., -23., 17., 15., 2.3, 1.4, [255, 238, 172]),
-        (335., 17., 15., 14., 5.1, -0.9, [255, 203, 144]),
+    for (id, degree, offset, size, phase, tilt) in [
+        (2, 256., 20., 27., 0.4, -0.6),
+        (0, 268., 27., 42., 1.8, 0.4),
+        (3, 279., -21., 31., 2.7, 1.3),
+        (1, 289., 28., 38., 3.7, -1.1),
+        (2, 299., -24., 30., 4.9, 0.6),
+        (0, 308., 26., 44., 0.9, -0.3),
+        (3, 317., -23., 30., 2.3, 1.4),
+        (1, 326., 25., 35., 5.1, -0.9),
+        (2, 334., -19., 24., 3.1, 0.9),
+        (0, 341., 21., 30., 4.2, 0.5),
     ] {
         out.push(NaturePlacement {
-            kind: NatureKind::Leaf,
+            kind: NatureKind::Leaf(id),
             degree,
             offset,
-            width,
-            height,
+            width: size,
+            height: size,
             phase,
             tilt,
-            tint,
+            tint: [255; 3],
             tip: false,
         });
     }
@@ -760,12 +502,12 @@ fn nature_placements() -> Vec<NaturePlacement> {
 fn placement_rect(d: NaturePlacement) -> (f32, f32) {
     let (x, y) = match d.kind {
         NatureKind::Ice(_) => ice_root(d.degree, d.tip, d.offset),
-        NatureKind::Grass => grass_root(d.degree),
+        NatureKind::Grass(_) => grass_root(d.degree),
         _ => ring_root(d.degree, d.offset),
     };
     let top = y - match d.kind {
         NatureKind::Ice(_) => d.height * ICICLE_ROOT_Y / 80.,
-        NatureKind::Grass => d.height * 75. / 80.,
+        NatureKind::Grass(_) => d.height * 75. / 80.,
         _ => d.height * 0.5,
     };
     (x - d.width * 0.5, top)
@@ -781,20 +523,22 @@ fn ice_reveal_step(d: NaturePlacement) -> usize {
         .find(|step| arc_coverage(angle, radius, *step as f32 / RING_STEPS as f32) > 0.8)
         .unwrap_or(RING_STEPS)
 }
-// Icicle textures are authored in an 80x80 atlas cell, then intentionally
-// stretched to the individual tall placement rectangle (as in the approved
-// CPU preview). Auto would fit the square instead of the full rectangle.
-fn nature_image_node(kind: NatureKind, handle: Handle<Image>) -> ImageNode {
-    if matches!(kind, NatureKind::Ice(_)) {
-        ImageNode::new(handle).with_mode(NodeImageMode::Stretch)
-    } else {
-        ImageNode::new(handle)
+// Every cell fills its placement rectangle exactly; the packed cells already have
+// the aspect ratio of the placement, so nothing gets distorted.
+fn nature_image_node(kind: NatureKind, atlas: Handle<Image>) -> ImageNode {
+    ImageNode {
+        rect: nature_cell(kind),
+        ..ImageNode::new(atlas).with_mode(NodeImageMode::Stretch)
     }
 }
 
-fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Image>) {
-    let grass = images.add(nature_image(NatureKind::Grass));
-    let leaf = images.add(nature_image(NatureKind::Leaf));
+fn spawn_nature(
+    commands: &mut Commands,
+    parent: Entity,
+    server: &AssetServer,
+    images: &mut Assets<Image>,
+) {
+    let atlas: Handle<Image> = server.load(NATURE_ATLAS);
     let snow = images.add(snow_atlas());
     let scale = RING_UI_SIZE / RING_SIZE as f32;
     let mut node = pos(
@@ -824,12 +568,6 @@ fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Ima
         node,
     ));
     for d in nature_placements() {
-        let handle = match d.kind {
-            NatureKind::Ice(_) => images.add(nature_image(d.kind)),
-            NatureKind::Grass => grass.clone(),
-            NatureKind::Leaf => leaf.clone(),
-            NatureKind::Snow => continue,
-        };
         let (left, top) = placement_rect(d);
         let mut node = pos(left, top, d.width, d.height);
         node.display = Display::None;
@@ -850,7 +588,7 @@ fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Ima
                 tint,
             },
             Pickable::IGNORE,
-            nature_image_node(d.kind, handle),
+            nature_image_node(d.kind, atlas.clone()),
             UiTransform::IDENTITY,
             node,
         ));
@@ -860,7 +598,7 @@ fn nature_pose(d: &NatureDecoration, step: usize, elapsed: f32, quiet: bool) -> 
     let t = elapsed * 0.85 + d.phase;
     match d.kind {
         NatureKind::Snow | NatureKind::Ice(_) => UiTransform::IDENTITY,
-        NatureKind::Grass => {
+        NatureKind::Grass(_) => {
             let grow =
                 (0.45 + 0.55 * (step.saturating_sub(d.after) as f32 / 3.).clamp(0., 1.)).min(1.);
             let angle = d.tilt + if quiet { 0. } else { t.sin() * 0.025 };
@@ -874,7 +612,7 @@ fn nature_pose(d: &NatureDecoration, step: usize, elapsed: f32, quiet: bool) -> 
                 rotation: Rot2::radians(angle),
             }
         }
-        NatureKind::Leaf => UiTransform {
+        NatureKind::Leaf(_) => UiTransform {
             translation: if quiet {
                 Val2::ZERO
             } else {
@@ -1144,7 +882,7 @@ pub(super) fn spawn(
         },
         pos(208., 125., 184., 184.),
     ));
-    spawn_nature(&mut commands, parent, &mut images);
+    spawn_nature(&mut commands, parent, &server, &mut images);
 }
 
 pub(super) fn rotate(
@@ -1309,22 +1047,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn individual_icicles_stretch_but_other_nature_keeps_auto() {
-        let mut ice_count = 0;
-        for placement in nature_placements() {
-            let node = nature_image_node(placement.kind, Handle::default());
-            if matches!(placement.kind, NatureKind::Ice(_)) {
-                assert_eq!(node.image_mode, NodeImageMode::Stretch);
-                ice_count += 1;
-            } else {
-                assert_eq!(node.image_mode, NodeImageMode::Auto);
-            }
+    fn nature_cells_keep_their_aspect_and_stay_inside_the_shipped_atlas() {
+        let image = nature_atlas();
+        assert_eq!(image.size().as_vec2(), NATURE_ATLAS_SIZE);
+        for d in nature_placements() {
+            let node = nature_image_node(d.kind, Handle::default());
+            assert_eq!(node.image_mode, NodeImageMode::Stretch);
+            let cell = node.rect.unwrap();
+            assert!(cell.max.cmple(NATURE_ATLAS_SIZE).all());
+            let (cell, node) = (cell.width() / cell.height(), d.width / d.height);
+            assert!((cell / node - 1.).abs() < 0.03, "{:?} distorted", d.kind);
         }
-        assert_eq!(ice_count, 9);
-        assert_eq!(
-            nature_image_node(NatureKind::Snow, Handle::default()).image_mode,
-            NodeImageMode::Auto
-        );
+        assert_eq!(nature_cell(NatureKind::Snow), None);
+    }
+
+    fn nature_atlas() -> Image {
+        Image::from_buffer(
+            include_bytes!("../../../../assets/ui/alw/menu/loading-nature.png"),
+            bevy::image::ImageType::Extension("png"),
+            bevy::image::CompressedImageFormats::NONE,
+            true,
+            ImageSampler::linear(),
+            RenderAssetUsages::MAIN_WORLD,
+        )
+        .unwrap()
+    }
+    /// Alpha of one cell, sampled from the real shipped artwork.
+    fn cell_alpha(atlas: &Image, kind: NatureKind) -> (usize, usize, Vec<u8>) {
+        let cell = nature_cell(kind).unwrap();
+        let (x, y) = (cell.min.x as usize, cell.min.y as usize);
+        let (w, h) = (cell.width() as usize, cell.height() as usize);
+        let data = atlas.data.as_ref().unwrap();
+        let alpha = (0..h)
+            .flat_map(|yy| (0..w).map(move |xx| (xx, yy)))
+            .map(|(xx, yy)| data[((y + yy) * NATURE_ATLAS_SIZE.x as usize + x + xx) * 4 + 3])
+            .collect();
+        (w, h, alpha)
     }
 
     #[test]
@@ -1348,6 +1106,7 @@ mod tests {
             angle: ARC_START + turn * ARC_SWEEP,
             radius: RING_RADIUS,
             shade: 1.,
+            gloss: 0.,
         }
     }
 
@@ -1480,17 +1239,19 @@ mod tests {
 
     #[test]
     fn organic_silhouettes_are_separate_and_require_real_arc() {
-        for k in [NatureKind::Ice(2), NatureKind::Grass, NatureKind::Leaf] {
-            assert_eq!(nature_pixel(k, 0.5, 0.5)[3], 0);
-            let mut opaque = 0;
-            for y in 0..80 {
-                for x in 0..80 {
-                    if nature_pixel(k, x as f32 + 0.5, y as f32 + 0.5)[3] > 180 {
-                        opaque += 1;
-                    }
-                }
-            }
-            assert!(opaque > 150 && opaque < 5000, "{k:?} occupied {opaque}");
+        let atlas = nature_atlas();
+        for k in [
+            NatureKind::Ice(2),
+            NatureKind::Grass(1),
+            NatureKind::Leaf(0),
+        ] {
+            let (w, h, alpha) = cell_alpha(&atlas, k);
+            assert_eq!(alpha[0], 0);
+            let opaque = alpha.iter().filter(|&&a| a > 180).count();
+            assert!(
+                opaque * 8 > w * h && opaque * 4 < w * h * 3,
+                "{k:?} occupied {opaque}"
+            );
         }
         assert!(decor_step(32.) < decor_step(169.) && decor_step(169.) < decor_step(307.));
         assert_eq!(decor_step(345.), RING_STEPS);
@@ -1548,7 +1309,7 @@ mod tests {
         let mut grass_count = 0;
         let mut leaf_count = 0;
         for d in placements {
-            if d.kind == NatureKind::Grass {
+            if matches!(d.kind, NatureKind::Grass(_)) {
                 let (x, y) = grass_root(d.degree);
                 let (left, top) = placement_rect(d);
                 assert!(
@@ -1564,7 +1325,7 @@ mod tests {
                     assert!(top > CENTER_Y + 173.58);
                 }
                 grass_count += 1;
-            } else if d.kind == NatureKind::Leaf {
+            } else if matches!(d.kind, NatureKind::Leaf(_)) {
                 leaf_count += 1;
             }
         }
@@ -1580,6 +1341,7 @@ mod tests {
 
     #[test]
     fn individual_icicles_have_distinct_connected_necks_and_confirmed_physical_anchors() {
+        let atlas = nature_atlas();
         let mut masks = std::collections::BTreeSet::new();
         let mut cap = 0;
         let mut scattered = 0;
@@ -1588,7 +1350,9 @@ mod tests {
                 continue;
             };
             assert_eq!(d.tilt, 0.); // screen gravity, never radial rotation
-            assert!(nature_pixel(d.kind, 40., ICICLE_ROOT_Y)[3] > 220);
+            let (w, h, alpha) = cell_alpha(&atlas, d.kind);
+            let neck = (h as f32 * ICICLE_ROOT_Y / 80.) as usize;
+            assert!(alpha[neck * w + w / 2] > 220);
             let (x, y) = ice_root(d.degree, d.tip, d.offset);
             let (left, top) = placement_rect(d);
             assert!(
@@ -1610,29 +1374,17 @@ mod tests {
             } else {
                 scattered += 1;
             }
-            let mut mask = Vec::new();
-            for yy in 0..80 {
-                for xx in 0..80 {
-                    mask.push(nature_pixel(d.kind, xx as f32 + 0.5, yy as f32 + 0.5)[3] > 127);
-                }
-            }
+            let mask: Vec<bool> = alpha.iter().map(|&a| a > 127).collect();
             assert!(masks.insert(mask.clone()), "duplicate silhouette {id}");
-            // All occupied rows describe one silhouette, not the old separate
-            // shelf/row of dangling pieces. This includes the frosted neck.
-            let mut occupied = false;
-            let mut ended = false;
-            for row in mask.chunks_exact(80) {
-                let count = row.iter().filter(|&&b| b).count();
-                if count > 0 {
-                    assert!(!ended, "detached vertical part {id}");
-                    occupied = true;
-                    let a = row.iter().position(|&b| b).unwrap();
-                    let b = row.iter().rposition(|&b| b).unwrap();
-                    assert_eq!(count, b - a + 1, "split single shape {id}");
-                } else if occupied {
-                    ended = true;
-                }
-            }
+            // One continuous frozen body from the snow collar to the tip.
+            let rows: Vec<bool> = mask.chunks_exact(w).map(|r| r.contains(&true)).collect();
+            let first = rows.iter().position(|&b| b).unwrap();
+            let last = rows.iter().rposition(|&b| b).unwrap();
+            assert!(
+                rows[first..=last].iter().all(|&b| b),
+                "detached vertical part {id}"
+            );
+            assert!(first < neck && last > h * 9 / 10);
         }
         assert_eq!((cap, scattered, masks.len()), (5, 4, 9));
     }

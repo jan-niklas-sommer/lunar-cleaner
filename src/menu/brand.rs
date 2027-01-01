@@ -101,7 +101,7 @@ pub const LOGO:&str="ui/alw/foundation/logo.png";
 /// independently verifies each exact local file. Unapproved IDs use the
 /// caller's real existing icon, never a fabricated or guessed replacement.
 pub fn approved_icon_path(id: &str, size: u32) -> Option<String> {
-    if !matches!(size, 64|96|192) { return None; }
+    if !matches!(size, 64|96|128|192|512) { return None; }
     let approved=include_str!("../../assets/ui/alw/icons/approved-aliases.txt");
     let canonical=approved.lines().map(str::trim)
         .filter(|line|!line.is_empty()&&!line.starts_with('#'))

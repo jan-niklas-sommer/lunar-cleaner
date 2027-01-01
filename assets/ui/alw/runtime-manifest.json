@@ -446,10 +446,20 @@
       "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
       "bytes": 791
     },
+    "assets/ui/alw/icons/raster/atem-128.png": {
+      "git_blob": "954bd360af32d241c5baa032c7ee4805e9185c89",
+      "sha256": "3488cdcfd72ce9814d6d3a15cfd6baf00791200db5d5a964e11296760ab1cc20",
+      "bytes": 29980
+    },
     "assets/ui/alw/icons/raster/atem-192.png": {
       "git_blob": "aff720abf7388789ae98ef15d39140a3eff9d905",
       "sha256": "dd28ee6a9ed92f86a944c95812218973774cf9bb70f2d3603e5024b5cf80622b",
       "bytes": 58960
+    },
+    "assets/ui/alw/icons/raster/atem-512.png": {
+      "git_blob": "ff0c5dbd894c13c586e6aba9865f5367d45075b3",
+      "sha256": "9ead9b1698a15cd1a42f235908fb116a94ab277aadf246e60e8a697ad45366b1",
+      "bytes": 379808
     },
     "assets/ui/alw/icons/raster/atem-64.png": {
       "git_blob": "9f7a9890a13ec082d11de1d24e6b12951f312fba",
@@ -461,10 +471,20 @@
       "sha256": "0bd1adb8e7edacdb4fdb2c2cf771ebeeee1ed71a61bb9fee3d04e279932f71ff",
       "bytes": 17427
     },
+    "assets/ui/alw/icons/raster/bunsenbrenner-128.png": {
+      "git_blob": "4a4dfb77b4510a63e237caebe158ff7952a9a550",
+      "sha256": "adf47ed39343eb92f348d669ed22cc347235398dcebde9bb310f7cd67822f550",
+      "bytes": 23915
+    },
     "assets/ui/alw/icons/raster/bunsenbrenner-192.png": {
       "git_blob": "d186f64541fc3984b4971c27f39ee55ea186b6cc",
       "sha256": "219a376fc866ade36c5d45b5577aad47c82eafa9cdb2a4a24970d68fcc45f4eb",
       "bytes": 46240
+    },
+    "assets/ui/alw/icons/raster/bunsenbrenner-512.png": {
+      "git_blob": "a05d426380bc58d5070d78413f343b6c9cdb694a",
+      "sha256": "6f5661f2a37864c01def0eadc169d1b360ed250d9611aa702f15bd9c1952e025",
+      "bytes": 305843
     },
     "assets/ui/alw/icons/raster/bunsenbrenner-64.png": {
       "git_blob": "80d577dbc9dc27f8f92fabd2d3cfd170b01584b4",
@@ -476,10 +496,45 @@
       "sha256": "7143584536c2e2f243e4d16cb74c38d4b30860a07d5a8d2a11b146f495a87181",
       "bytes": 14251
     },
+    "assets/ui/alw/icons/raster/cessna-128.png": {
+      "git_blob": "c3c98155e0deb3d468d35df1451b37fc7f54f9cb",
+      "sha256": "b44539bd44ead1b8c6d5d345f202dd267403149b11f4ec2fd803955112c5d7c7",
+      "bytes": 10817
+    },
+    "assets/ui/alw/icons/raster/cessna-192.png": {
+      "git_blob": "d8b22a6bed6b55b6f09cb79f5b6f6831452965d0",
+      "sha256": "7613f79a99f31b931a56a4c30c7fc04bf1ed095aab38f55d47b9544d143423ef",
+      "bytes": 21236
+    },
+    "assets/ui/alw/icons/raster/cessna-512.png": {
+      "git_blob": "faa2026ccbdb81149aa40bfc7422f0e83da8930d",
+      "sha256": "ced4de1af3f637a4e78cbff0fc414e716e01f6257c87a5e7230b216e8be5cea1",
+      "bytes": 103724
+    },
+    "assets/ui/alw/icons/raster/cessna-64.png": {
+      "git_blob": "eadbff27453c90bda8544d96594394eb2330e13e",
+      "sha256": "1b96e277d4737f1869d826c8a69847fa91786cc6e4c4113a9974190d7245bdbb",
+      "bytes": 3600
+    },
+    "assets/ui/alw/icons/raster/cessna-96.png": {
+      "git_blob": "442826ed0b05ce2247a2ee6b48ac20c678514c07",
+      "sha256": "dbf49e25629c499df99d5e24031ff9a78a2d4ef0b28ba0faaa805dcd03c7a9f2",
+      "bytes": 6838
+    },
+    "assets/ui/alw/icons/raster/doppel_unkrautbrenner-128.png": {
+      "git_blob": "625e4bd2d8207a9323dfe69983834ab69a3a6f4f",
+      "sha256": "e334ca02ac802327f853c2378d2faee465c29dabf6030c54200e9e25fe522f3d",
+      "bytes": 18711
+    },
     "assets/ui/alw/icons/raster/doppel_unkrautbrenner-192.png": {
       "git_blob": "9dda5881e8544f88b7fb1bc0079a81cbcc551588",
       "sha256": "19cdfd0049b05293260ba605d2a6d096c72661c47d812b20c8bd38c5a1158006",
       "bytes": 37406
+    },
+    "assets/ui/alw/icons/raster/doppel_unkrautbrenner-512.png": {
+      "git_blob": "e7e1de97230fe9675fdc1391b24fac61eedfd538",
+      "sha256": "6ac8ea4c9d083c9d8204395996f14d74af5a97a67922bbc0f735a0dbf80946f4",
+      "bytes": 222935
     },
     "assets/ui/alw/icons/raster/doppel_unkrautbrenner-64.png": {
       "git_blob": "444c5ee0f37d533c4c47c02ff19b2dbe0bd6deb6",
@@ -491,10 +546,20 @@
       "sha256": "6e881b7512a77c4bafd3e84536b04d14d95299ca070c32aacd7fd4ab4387d7c4",
       "bytes": 11992
     },
+    "assets/ui/alw/icons/raster/feuerstock-128.png": {
+      "git_blob": "664b376282c45fea8dabc38784b74aa545a7b746",
+      "sha256": "4e21b08a2df037b86e5900031f54de8ee777f05b02fa374c70e661eddb3bec56",
+      "bytes": 23136
+    },
     "assets/ui/alw/icons/raster/feuerstock-192.png": {
       "git_blob": "e6b402389ed8e4a505b573a16e6820a721c1ea1f",
       "sha256": "a7d5e561a77f387028d10e17f7ff93ced0a487352d86f1dfd65a1cd7dbb3456d",
       "bytes": 45506
+    },
+    "assets/ui/alw/icons/raster/feuerstock-512.png": {
+      "git_blob": "49bcb1bf80a247d5e1a803b6b59bceeefff05d37",
+      "sha256": "8329f0e6f2c9ffce78b70130e66e44c76f73c9b118ee1d5b3ca8d9d320d45a9c",
+      "bytes": 290294
     },
     "assets/ui/alw/icons/raster/feuerstock-64.png": {
       "git_blob": "936a84445a4da1be238904d62bef1382504aab2f",
@@ -506,10 +571,20 @@
       "sha256": "1e14f99e27f5e617e7701481d750d3c312528492e3ee13fac79ca589bd6239a4",
       "bytes": 14273
     },
+    "assets/ui/alw/icons/raster/feuerzeug-128.png": {
+      "git_blob": "307540dab39cc49e8023c0964b4c092512ca8227",
+      "sha256": "3a6b057ead4dd7fd6aac31f8b63e5fe6d2ec5a77325e606f5e0d673cde5a8f23",
+      "bytes": 19740
+    },
     "assets/ui/alw/icons/raster/feuerzeug-192.png": {
       "git_blob": "f93a072ef02b58b8017f156c5db553858e1ca72b",
       "sha256": "df3a1ae2d2cceb78df8884d1b5d951cc5619429f3b14ef1f4d79ff4498082555",
       "bytes": 37020
+    },
+    "assets/ui/alw/icons/raster/feuerzeug-512.png": {
+      "git_blob": "c31aea7b09eff27dd645383d1c5ec921b032ddc2",
+      "sha256": "561c36066d5d1d61693b63218a0408432fc0e9e5829cabe9084126c20da1d56f",
+      "bytes": 250883
     },
     "assets/ui/alw/icons/raster/feuerzeug-64.png": {
       "git_blob": "e5f5255231582b4457f3592a96d2bf88d3cb5080",
@@ -521,10 +596,20 @@
       "sha256": "4d90212720ee6eba8a1ab4de49c1ddcae52abcc19486595750d32cfa7427152e",
       "bytes": 11249
     },
+    "assets/ui/alw/icons/raster/flammenwerfer-128.png": {
+      "git_blob": "8cce064efaa7fd05a2ee25da7991c4facce9453a",
+      "sha256": "2de8a9e1c5aad03b86de76f6d23fed492ecdd7a50cfb1c843b20562a053e263a",
+      "bytes": 19809
+    },
     "assets/ui/alw/icons/raster/flammenwerfer-192.png": {
       "git_blob": "c7db67269d034c1481b899ef9316203fed8ac30b",
       "sha256": "4e51683eedcd00f263c62c289a5accd125ae873e56aa4aea01241240b900d336",
       "bytes": 38603
+    },
+    "assets/ui/alw/icons/raster/flammenwerfer-512.png": {
+      "git_blob": "246ec351e8d5b00cb49073e5615d6159ce43ff98",
+      "sha256": "caac916bfe9671405debf02dc7dc8027614507fb88d8cfc67cb3ccec3ee2cd72",
+      "bytes": 247130
     },
     "assets/ui/alw/icons/raster/flammenwerfer-64.png": {
       "git_blob": "df3c32e3ba4fe77d7f56de6f0eadb4a428dc3b3a",
@@ -536,10 +621,120 @@
       "sha256": "b5490ff98ffe222413c8ad70e267a72b0e11a594fd443413d269a49fc30a51ec",
       "bytes": 12116
     },
+    "assets/ui/alw/icons/raster/g_klasse-128.png": {
+      "git_blob": "f6fb412b1ccc8efc998ac055825d9263a37a2fa2",
+      "sha256": "34efbb95a96f1e5412085d1b6305d59d83f46385d246afd699405d6ec12e633d",
+      "bytes": 23970
+    },
+    "assets/ui/alw/icons/raster/g_klasse-192.png": {
+      "git_blob": "7e7a37d0859818f68b3519ae56bfffb7bf114e7b",
+      "sha256": "8bbbd497411bdec9aa937bfddf33f51e0ae5cbf3ce215a0c32b167c0e5c5e52e",
+      "bytes": 49401
+    },
+    "assets/ui/alw/icons/raster/g_klasse-512.png": {
+      "git_blob": "e34ac95fbf8eece615a4c34057650ab487f9c9b4",
+      "sha256": "2a71c8d1b7f0bcc2ef2d21756634b1cf57330f82683cbc927ade4d0e1239cb4c",
+      "bytes": 265726
+    },
+    "assets/ui/alw/icons/raster/g_klasse-64.png": {
+      "git_blob": "bd6a95459a20dd70c042d2b82454b4fbe7fc5402",
+      "sha256": "a34689cbe3319edd7b6b7713f368566c712457e288dc8f72d701ba285fd82a19",
+      "bytes": 6963
+    },
+    "assets/ui/alw/icons/raster/g_klasse-96.png": {
+      "git_blob": "521b4015912f373a46eb294f9f0c563a93d9f998",
+      "sha256": "1b5ded81b1c17c1450f168f52c090be794168d6bf69d0e6ebd811fdc18f1ed6c",
+      "bytes": 14369
+    },
+    "assets/ui/alw/icons/raster/gasanschluss-128.png": {
+      "git_blob": "6a5b8c3fe4737d1cf3bc53944635a546cfab5a4d",
+      "sha256": "ac4597f64db493a95d967bbd74ceabdab550bf0507cf75694142cadb6c29e5c5",
+      "bytes": 13269
+    },
+    "assets/ui/alw/icons/raster/gasanschluss-192.png": {
+      "git_blob": "310ad40e6432e527bb5ede522572afb49540bbdf",
+      "sha256": "f70bb6b075243aeb454d8ee6d77e5c05e6d96a876e145e58a723f4ef06e38cb6",
+      "bytes": 26980
+    },
+    "assets/ui/alw/icons/raster/gasanschluss-512.png": {
+      "git_blob": "7d68c853573dda5bba340b781b4d356eb8bd0802",
+      "sha256": "889624b0c7599116172935c0fe12228c09525c6716f62fa8f81c885081911f39",
+      "bytes": 144611
+    },
+    "assets/ui/alw/icons/raster/gasanschluss-64.png": {
+      "git_blob": "504fcb317fe26d5dba51a0354bf4c0df951435f9",
+      "sha256": "af0df1c1b6df731ff87d2c6bf850bee141f83b17450e0b0d1b0bf3ee68e75daa",
+      "bytes": 4124
+    },
+    "assets/ui/alw/icons/raster/gasanschluss-96.png": {
+      "git_blob": "cc3f8a819d9b2e2c55d9bdf984480343bee0d6e2",
+      "sha256": "92c045eed8992a9f48804615ea30aca3bc3cebcde4e6e46501dbe98835296155",
+      "bytes": 8147
+    },
+    "assets/ui/alw/icons/raster/gasgenerator-128.png": {
+      "git_blob": "a524a695aafb449bbea5e86e09b45446f8e22e0a",
+      "sha256": "e9980eb0edebce99836f87eac0c54b3085cd04761b80b4152fb219e9d78bcf04",
+      "bytes": 20828
+    },
+    "assets/ui/alw/icons/raster/gasgenerator-192.png": {
+      "git_blob": "844d2337b180e1c2427a5a512958ac2ec681bffc",
+      "sha256": "f135cc08ca15c6580bc118f4114de5571baee8c565ec498be724b99a7a705fcf",
+      "bytes": 42062
+    },
+    "assets/ui/alw/icons/raster/gasgenerator-512.png": {
+      "git_blob": "86c3202191d487bfbf9316b3a56d17465fb79197",
+      "sha256": "003c6bd6877f5f450c3d551206b5ffd38234d35a74a78c646092f21d98947b00",
+      "bytes": 220607
+    },
+    "assets/ui/alw/icons/raster/gasgenerator-64.png": {
+      "git_blob": "9d11e390ee7d7215eebf7fd3ce17ed8ca607bb3b",
+      "sha256": "4f3e454800b8852e48957d4a7e7bd7ed9f62841a87335c317dbc1d9f37f2294a",
+      "bytes": 6214
+    },
+    "assets/ui/alw/icons/raster/gasgenerator-96.png": {
+      "git_blob": "d3c78b60dd0427be9e446fde06dc7b88c9c9f3f1",
+      "sha256": "b415156f82db03927d9a766fad8736b0117a317eb39dece9e300f9ee28680475",
+      "bytes": 12613
+    },
+    "assets/ui/alw/icons/raster/geologie-128.png": {
+      "git_blob": "a44eeec38640a5e0243f003ff4fdf834363e9a74",
+      "sha256": "8fdc6b9cf9efad3ec38c92660a304d2f82d25aa6cf40fea6feadb3e1de4af61f",
+      "bytes": 18315
+    },
+    "assets/ui/alw/icons/raster/geologie-192.png": {
+      "git_blob": "18fb61b35c6fde7dd69a209f4311c9b77447523d",
+      "sha256": "d60890cee3a8ed5b06d8d38dc8674576441a6ae5660527df097b3cc13eb88442",
+      "bytes": 35848
+    },
+    "assets/ui/alw/icons/raster/geologie-512.png": {
+      "git_blob": "1a78335466829675e41f27cf229dbc3ab4461480",
+      "sha256": "412ff313943aaaa7aced8d7a0152ef50b7468a622dd5e38c44b067f4aff0c6dc",
+      "bytes": 167951
+    },
+    "assets/ui/alw/icons/raster/geologie-64.png": {
+      "git_blob": "cf2b3578578713b8c4943b8631ba897a66d8f159",
+      "sha256": "b78ca65c94877bfc7505b098928cc0829697ad7a949d894fa08a740eb6d8395d",
+      "bytes": 5996
+    },
+    "assets/ui/alw/icons/raster/geologie-96.png": {
+      "git_blob": "552daac293093da893d03e483212ea0e1c10433c",
+      "sha256": "df89c0c7a69573eb39d6a642405b105ffeba707c434fccde8fbe1b6704c6df5c",
+      "bytes": 11561
+    },
+    "assets/ui/alw/icons/raster/grosser_flammenwerfer-128.png": {
+      "git_blob": "25f2cbff7c55ac9690fd1d09ea6142217dc220bb",
+      "sha256": "cc68d04edc16aa38732e87d74be27fb781620a59d569157d8498a0796b38d89f",
+      "bytes": 19313
+    },
     "assets/ui/alw/icons/raster/grosser_flammenwerfer-192.png": {
       "git_blob": "6377d39457433fe5484e5084944e60fc14cd9de0",
       "sha256": "3444fee3ffec60780cc490a3b365d932872e9533c7f55d81753201628a830d94",
       "bytes": 38534
+    },
+    "assets/ui/alw/icons/raster/grosser_flammenwerfer-512.png": {
+      "git_blob": "f310c50346eec381e6717c7e3312d63f861c72af",
+      "sha256": "a84bcc6163a9df6bbb907d86522dc307691dd3331e37bfb2fe589e87fd299773",
+      "bytes": 234236
     },
     "assets/ui/alw/icons/raster/grosser_flammenwerfer-64.png": {
       "git_blob": "021b888c1aaaa61e9602d90f3b37fab631311336",
@@ -551,10 +746,145 @@
       "sha256": "75b9d2cec1e87a727cc6700d1be9b296d5c2ae7e226491bc8c86536d59144e0b",
       "bytes": 12225
     },
+    "assets/ui/alw/icons/raster/grosser_roboter-128.png": {
+      "git_blob": "18cb205e134c93c49ab84d864a5f5a415ffd1c71",
+      "sha256": "f375ef263eadc027548c47222d20a3ba1f1b53d1faae80a0ca1e7f24de96f28e",
+      "bytes": 19463
+    },
+    "assets/ui/alw/icons/raster/grosser_roboter-192.png": {
+      "git_blob": "d29def21b8dfe423788924009a806f76c0e8065f",
+      "sha256": "5e4409cdb01384e75df33117c1e7afe3b3d31016500a2e7886ed576290609c50",
+      "bytes": 39887
+    },
+    "assets/ui/alw/icons/raster/grosser_roboter-512.png": {
+      "git_blob": "3314fddd3051d36e7f707b21d7fc174e6cbb4f9c",
+      "sha256": "1b85d2fd1fd1c59ffccaa32f3051e7522c4daf5679d3e8a16cc5cd8c65dd08ce",
+      "bytes": 213009
+    },
+    "assets/ui/alw/icons/raster/grosser_roboter-64.png": {
+      "git_blob": "629448a78400cb608aefeca9b7133ed09e8b34a4",
+      "sha256": "d37991f5d368248ad7c5cd323c9d7247a18323c6666bbe9b545f0d157b5317c1",
+      "bytes": 5793
+    },
+    "assets/ui/alw/icons/raster/grosser_roboter-96.png": {
+      "git_blob": "194eb1e295e51a6a8faf60de96b0d829f5464cb6",
+      "sha256": "39cb04541748b61fd4f0a3a09996e0a91949fd881e39df9ff7bf241ac524a8c5",
+      "bytes": 11851
+    },
+    "assets/ui/alw/icons/raster/hovercraft-128.png": {
+      "git_blob": "b68fb7d70b6890f753042f66a655a0805eea0e6d",
+      "sha256": "622ffa8a9779dd05958706094ddb494f193455d7b26f5566f819fe31f2e3108c",
+      "bytes": 25188
+    },
+    "assets/ui/alw/icons/raster/hovercraft-192.png": {
+      "git_blob": "868fa11dbdf3612c3fad1fa8629584e63853f4be",
+      "sha256": "956cc84fdecd9c0ddba0bab92d4646652e7fad70712202ae1d23ed5a35fb5617",
+      "bytes": 51903
+    },
+    "assets/ui/alw/icons/raster/hovercraft-512.png": {
+      "git_blob": "b805567b6881acf339f39753c590524c42023559",
+      "sha256": "0ccc70457d0bb9591613980f71a6e3ad7f25d64813b91e9a9b785af0160c0b77",
+      "bytes": 281183
+    },
+    "assets/ui/alw/icons/raster/hovercraft-64.png": {
+      "git_blob": "6b19189545b2b0bb95fb4d816f6352e5aea7265e",
+      "sha256": "4f8458f667fca5807d0d3cdfe6ab20f16b958ebe4ee527f50d79868c4c5d2404",
+      "bytes": 7396
+    },
+    "assets/ui/alw/icons/raster/hovercraft-96.png": {
+      "git_blob": "3b684ad446ae051441d8a35e9425a7de138b04b0",
+      "sha256": "95ea4502dea8ae4b098dc0096db978fa1c6cca757c2fea00319ac149b2b5636b",
+      "bytes": 15120
+    },
+    "assets/ui/alw/icons/raster/ice-snow-128.png": {
+      "git_blob": "8f386f610f7d5ccf581d2cedf90b067228cf7cd6",
+      "sha256": "dbe8db417da9513ea41b3e043493bc9e2b4ac5a90d9cfd85112a1b9acaff83e4",
+      "bytes": 13118
+    },
+    "assets/ui/alw/icons/raster/ice-snow-192.png": {
+      "git_blob": "8f99721c15d63450cec6bf27e994ed353675dbef",
+      "sha256": "bccb70ab7453712994fd1fab27c300c544b4a2c92f0b1d1eb114fc5409e1f3a6",
+      "bytes": 24823
+    },
+    "assets/ui/alw/icons/raster/ice-snow-512.png": {
+      "git_blob": "b603647244844e6c26056ccb62582e4403cfb93d",
+      "sha256": "7cafbd89966a7b21958f9eb2fa2f8d0aa7e23a65f1008ad653aaf3bd13f69ddd",
+      "bytes": 108179
+    },
+    "assets/ui/alw/icons/raster/ice-snow-64.png": {
+      "git_blob": "8d2b620f0ad9fb0eada845a5ad7e21f393936d83",
+      "sha256": "37b25785bcd02220e000be904f9215e4481a430769f9b15d82110fdc5c57b795",
+      "bytes": 4502
+    },
+    "assets/ui/alw/icons/raster/ice-snow-96.png": {
+      "git_blob": "014b465bf26de37402fb48a368f90bf5d4c8ebae",
+      "sha256": "ee0a1a037f6c06e2dc5459dd8c67ae7282dc309218f56a40bdfaf06b92cda4ba",
+      "bytes": 8428
+    },
+    "assets/ui/alw/icons/raster/jetpack-128.png": {
+      "git_blob": "a57aa6571e2e1f840e17733a056af2a4032d5b50",
+      "sha256": "efa64e0423bf6c4596f5edf50488e351565edd4c0b7fd6daafa6354ec0f628e8",
+      "bytes": 25250
+    },
+    "assets/ui/alw/icons/raster/jetpack-192.png": {
+      "git_blob": "1d6454a1a6553c45ff1da094b405027fb48ccf80",
+      "sha256": "f47053f6d30da58f4f2af542fbe5d4059ec9bfb39d4ec1eb0b56d5ef79ab41d9",
+      "bytes": 50007
+    },
+    "assets/ui/alw/icons/raster/jetpack-512.png": {
+      "git_blob": "7c41b934fc0b43a2968f3b4e501e8a9350b5954d",
+      "sha256": "856175cfff73c01852766606c2c9d75b095d96f3643be5d78dd02ab588a4f3b0",
+      "bytes": 243630
+    },
+    "assets/ui/alw/icons/raster/jetpack-64.png": {
+      "git_blob": "d42119e531b03041a735d8822e56a5f4a50b1034",
+      "sha256": "914f3819cef7f48568edc8314922202ace33473330918a9f046b8370af33008a",
+      "bytes": 7814
+    },
+    "assets/ui/alw/icons/raster/jetpack-96.png": {
+      "git_blob": "184c14e8e41449b5d7fd2b43ecb166cac8c1e3e0",
+      "sha256": "344809725f8bff02823ef6bde994b9af92f2452f1ba5486ed978c59997d2fb68",
+      "bytes": 15580
+    },
+    "assets/ui/alw/icons/raster/kleiner_roboter-128.png": {
+      "git_blob": "0f2fe751637cf13ba19983b42bce0535e085e491",
+      "sha256": "b84bfda880b4b2620c132afaf76439b20f3ae6db3b2c40c0476391077537c89e",
+      "bytes": 20585
+    },
+    "assets/ui/alw/icons/raster/kleiner_roboter-192.png": {
+      "git_blob": "d0e1d0b86161573d99589da30493583c218933cc",
+      "sha256": "cedd8b37b81e230ae81c9e9470ec95a8670b7468003cc1fca0d98b44a291dc9c",
+      "bytes": 41896
+    },
+    "assets/ui/alw/icons/raster/kleiner_roboter-512.png": {
+      "git_blob": "1873cd151528a1cd770ef6edd719ae5ad2f01721",
+      "sha256": "88c9e0b5c0f12d2e97a93a98fd1ed9e6c1362ef9cb3f09da3711cad7f1ea874d",
+      "bytes": 219205
+    },
+    "assets/ui/alw/icons/raster/kleiner_roboter-64.png": {
+      "git_blob": "0a6d615f9eebb15fc48a3c687a54db89971cc9ee",
+      "sha256": "953d1e3bd2377d10570d5bbd7d3ed2c76d64d48cce9b3bcef2458e7e2b13b80a",
+      "bytes": 6216
+    },
+    "assets/ui/alw/icons/raster/kleiner_roboter-96.png": {
+      "git_blob": "a5218bcaf9e95764b567d066a5253dbdb6add356",
+      "sha256": "a7cc5075a4406634f606e704ff51510adab2d5f6734aff8f9e08cf0786438990",
+      "bytes": 12543
+    },
+    "assets/ui/alw/icons/raster/lava_gun-128.png": {
+      "git_blob": "6c1b6ce48e3b4b4aa0a1a3a40957638e5abb7e5a",
+      "sha256": "1dfe05eb98b86158a26fe806d4025f3d23f1dc8fefed030b97149cd5cd3df360",
+      "bytes": 19377
+    },
     "assets/ui/alw/icons/raster/lava_gun-192.png": {
       "git_blob": "956e4d21ed3ffcb175f15133cccf02d7d284e710",
       "sha256": "c5fda651ebc262241ca39b9756e7fa87b3f619cdf22cb90858d5cb63ab78a840",
       "bytes": 38771
+    },
+    "assets/ui/alw/icons/raster/lava_gun-512.png": {
+      "git_blob": "6c171676c41b90b2e6ce7545307e542228d160c6",
+      "sha256": "ef30358f70519f48dd932db23222bb47fb6056f799f579093637b3732a27b00a",
+      "bytes": 235228
     },
     "assets/ui/alw/icons/raster/lava_gun-64.png": {
       "git_blob": "d52e021f77fce778de01f2c0433956dd8e3a1d57",
@@ -566,10 +896,20 @@
       "sha256": "812860cf896b7a118e1539556614493de78d2473bc1242c1211337db15263f25",
       "bytes": 12355
     },
+    "assets/ui/alw/icons/raster/lavawerfer-128.png": {
+      "git_blob": "b7c97c89af1439edb79903fd2d45400cf8705e02",
+      "sha256": "f5a0578a758d52a5a419be6982fa1fa74e6ecba1e22eca81f2867f306ace835e",
+      "bytes": 23263
+    },
     "assets/ui/alw/icons/raster/lavawerfer-192.png": {
       "git_blob": "563309c08662c0dcf5ac2c6180cdf4f29606e181",
       "sha256": "a9f8a6dadb5fda72a834f8b10070ee60054365da8c8ff5a43f6adabbcc4984c8",
       "bytes": 45198
+    },
+    "assets/ui/alw/icons/raster/lavawerfer-512.png": {
+      "git_blob": "4652b8b78cfd243ff57632fed9a80d09de2db3f6",
+      "sha256": "04ebd04c94a49233be0ba5a133a07237b095f9b89f76889a606543f2fcc7e104",
+      "bytes": 291789
     },
     "assets/ui/alw/icons/raster/lavawerfer-64.png": {
       "git_blob": "ea619d6bf5b3e7a6be895498bb7d8a2452454237",
@@ -581,10 +921,120 @@
       "sha256": "837e2328f44bcd78e855aa4ce5ad2e462660c25fddcad2ec570d7844beac9f0f",
       "bytes": 14096
     },
+    "assets/ui/alw/icons/raster/maschinenbau-128.png": {
+      "git_blob": "feffd37d2f26b3e782dbbeb852aabf49b593811f",
+      "sha256": "5f961f5cca5390741e0b56266577e41b8aac6530f0dea778e722a3336bf2a405",
+      "bytes": 22420
+    },
+    "assets/ui/alw/icons/raster/maschinenbau-192.png": {
+      "git_blob": "0aa4cf4ab6dc5564f1921f5739ae158af00c77aa",
+      "sha256": "955aab4d2c3878ecea05e2f6766a611c45b98c1f6dfbe028bfc17fcec5f893ea",
+      "bytes": 44723
+    },
+    "assets/ui/alw/icons/raster/maschinenbau-512.png": {
+      "git_blob": "56eb734eaa635a3dd941e6953a0fb9fd44c86c8d",
+      "sha256": "e5119269f8f382a9ab9a362111d187d44a1045c6f816fd3f28a3cbf8c2307617",
+      "bytes": 227706
+    },
+    "assets/ui/alw/icons/raster/maschinenbau-64.png": {
+      "git_blob": "f3a75565abb3b93dc8a0f36237fe6c7c440a991b",
+      "sha256": "a72f282158b5fde1d1c177f6196b659ea3c4a79366906bdd767d412abad97243",
+      "bytes": 7058
+    },
+    "assets/ui/alw/icons/raster/maschinenbau-96.png": {
+      "git_blob": "42de63c922477685e9d4b3c5ba62cccaf515b038",
+      "sha256": "e004d06fad03294eeb07c0ddb517935be71d3a8a406085f5e1b9b3c40fdfaa20",
+      "bytes": 13837
+    },
+    "assets/ui/alw/icons/raster/nav-homebase-128.png": {
+      "git_blob": "a98fb805be17cd2018f3c3d47c15680d9f219e4a",
+      "sha256": "652104188fc449008b90bab4996586320d653baba39a7f409af0f8a42348da71",
+      "bytes": 23750
+    },
+    "assets/ui/alw/icons/raster/nav-homebase-192.png": {
+      "git_blob": "a985c1b4eeba3db6dbab37fd25c4ab90cdfd1b1f",
+      "sha256": "a088482eac058d1fc14c6e7a35ad6da75b948848dd876f2c5b89bd83ff43436f",
+      "bytes": 47802
+    },
+    "assets/ui/alw/icons/raster/nav-homebase-512.png": {
+      "git_blob": "2545a8cc4314cc4636af7a30c93621ce146203c5",
+      "sha256": "e8b798301f053db941037d18481dc8c9c0efc82b50fc4e698bb9a22907126209",
+      "bytes": 244111
+    },
+    "assets/ui/alw/icons/raster/nav-homebase-64.png": {
+      "git_blob": "114dbddb3034a44af9859668e61be2891ca95cf2",
+      "sha256": "c995948bf9ee5c8bb68725eda322f3f4a1ed31815a338b35b9818f7271412303",
+      "bytes": 7274
+    },
+    "assets/ui/alw/icons/raster/nav-homebase-96.png": {
+      "git_blob": "374fe60179fea100578fa06d5ad8cf263c6e83b3",
+      "sha256": "72a048ad09a8c6172c69b7ee754107f1d4823d120f2ec6a5615bc4b113bda2cb",
+      "bytes": 14531
+    },
+    "assets/ui/alw/icons/raster/nav-map-128.png": {
+      "git_blob": "4e356e95432f2adb3b5c658925403085a75c72ef",
+      "sha256": "d36d3d37de116e651e43707bce00c0c6ee6321012b081adb96f600414ada726a",
+      "bytes": 19734
+    },
+    "assets/ui/alw/icons/raster/nav-map-192.png": {
+      "git_blob": "4881c170bca0943c528cca5f15c168b21ebb3774",
+      "sha256": "fbc28b236cecfa1aeab8e0bf97f5a26018d0db97b5ecb1a6cdbe4c7c6d23c952",
+      "bytes": 39598
+    },
+    "assets/ui/alw/icons/raster/nav-map-512.png": {
+      "git_blob": "607c93d704abccb9d27d42de71687010cc2860ef",
+      "sha256": "c89a5b825d3de6e9700f3ad42f07fdbfda26863672425df844613b5e8072e037",
+      "bytes": 196978
+    },
+    "assets/ui/alw/icons/raster/nav-map-64.png": {
+      "git_blob": "d931610da09312ef016260915fef23cccdf3e585",
+      "sha256": "550c609cc02d8212ff42a70d86880419e73eea83f14930cdeef8efa840cd7675",
+      "bytes": 6187
+    },
+    "assets/ui/alw/icons/raster/nav-map-96.png": {
+      "git_blob": "1d3c784d77595d4b490d3006b2e7e37fbaa47cdb",
+      "sha256": "6491be0f55af2f24be9fab0c107ae929c2067e08893b1d5f02138beef314a156",
+      "bytes": 12217
+    },
+    "assets/ui/alw/icons/raster/pipeline-128.png": {
+      "git_blob": "51b6238c8766de1397cb916fd551ff8d2b5e49e4",
+      "sha256": "e2e0c9cf10c55f4be223bb57fdcac4be1bc3518af768df93aeffac466a6c535a",
+      "bytes": 22019
+    },
+    "assets/ui/alw/icons/raster/pipeline-192.png": {
+      "git_blob": "3795069aed24e7c21377843c5f2bf9c1238f5eb9",
+      "sha256": "6062dfe03d11e29142209b247cab1aa54a245fb6ffdb82fef5e7c9887739d0b5",
+      "bytes": 44602
+    },
+    "assets/ui/alw/icons/raster/pipeline-512.png": {
+      "git_blob": "b514cec3ebdb18bd07edd21a33dc30ffb4c463bb",
+      "sha256": "4f2e4555eaf28476f55023c084db2918be5f60ce837d1f8e5899d0790db5ec5f",
+      "bytes": 243960
+    },
+    "assets/ui/alw/icons/raster/pipeline-64.png": {
+      "git_blob": "bf81be3313774d471f969fc12369618431c91316",
+      "sha256": "de81028ca0b71335725864ba5dfab1ec76052ad93d37c9f8d013116ef4abd78d",
+      "bytes": 6751
+    },
+    "assets/ui/alw/icons/raster/pipeline-96.png": {
+      "git_blob": "4444bdcf9a40b29c1ee771c217b8ba6f09ebc40e",
+      "sha256": "6d6ea3c4995dc3dc3ebee497b17306dadb6550a79efbbf5ffdf04bb50b02ec69",
+      "bytes": 13481
+    },
+    "assets/ui/alw/icons/raster/plasmagewehr-128.png": {
+      "git_blob": "35e511421b93ac808bccc18b032a5f586255f973",
+      "sha256": "1e3d597e7eb429eab8f64b22b19ba212343953308a12838cc07b9970753bfe76",
+      "bytes": 17813
+    },
     "assets/ui/alw/icons/raster/plasmagewehr-192.png": {
       "git_blob": "1da843d4e876f4c08c951e2d16f1879d33fee21e",
       "sha256": "645bbfdb681b0848f5a0025b87569f7f3a500291e7b8c37b7d49cd9dd0cfcbf7",
       "bytes": 36011
+    },
+    "assets/ui/alw/icons/raster/plasmagewehr-512.png": {
+      "git_blob": "6e59c68007df5e837547080c22563c76a7422621",
+      "sha256": "46c5b943ad14c96b4007b4a075576aa5b531f993a54dc6ce03a00f6351e8b05c",
+      "bytes": 219374
     },
     "assets/ui/alw/icons/raster/plasmagewehr-64.png": {
       "git_blob": "c43b6053153bbe3324f52e7235697ce21117b469",
@@ -596,10 +1046,20 @@
       "sha256": "6ae012d48d92dad5c4912abc804aef0d2a20bfd86c646f84db679735110fc035",
       "bytes": 10979
     },
+    "assets/ui/alw/icons/raster/plasmapistole-128.png": {
+      "git_blob": "1e237f2f2b671ab3f83522fbc55a129c6c2c5682",
+      "sha256": "447b9fd928409ff40845809d1a67906d9b9bae296aefd28aa30ef1953ce1e456",
+      "bytes": 21373
+    },
     "assets/ui/alw/icons/raster/plasmapistole-192.png": {
       "git_blob": "bb76a5e84a97d334f3b903cf7b6e8d434721689a",
       "sha256": "a3e29936ca7753f6a2aad5da910a9e1cba65fd7de4414bacdcfa0f685c733690",
       "bytes": 42440
+    },
+    "assets/ui/alw/icons/raster/plasmapistole-512.png": {
+      "git_blob": "4aaf4773f1110e75f2ded18be25f31dc0ae809af",
+      "sha256": "3d28c46438099413fa521b87fcc166fa97504d8ffad8786477999dcd860f1d48",
+      "bytes": 263796
     },
     "assets/ui/alw/icons/raster/plasmapistole-64.png": {
       "git_blob": "e4d80dccf24afd9b62fe540ceb757d7a26d47e9d",
@@ -611,10 +1071,45 @@
       "sha256": "f89d36d9987e9ff4352a337f8f603a7bc35d5ce6772fabf31a16d1260587aecc",
       "bytes": 13186
     },
+    "assets/ui/alw/icons/raster/plasmatechnologie-128.png": {
+      "git_blob": "c072bf445e94da3b6b8eefe4776c7b398cf7a3d0",
+      "sha256": "db277581ec10c87a01184d3e7e410d7df53251b569e8f4828e82812dfe9d15aa",
+      "bytes": 25561
+    },
+    "assets/ui/alw/icons/raster/plasmatechnologie-192.png": {
+      "git_blob": "5cf5a6f6ffec52ec13aafcf687f49e2105dbd6a8",
+      "sha256": "eba036e1ae7a6af320f9b83ae34625f06da37f284d170d8e5d7122bc4955cd1b",
+      "bytes": 50157
+    },
+    "assets/ui/alw/icons/raster/plasmatechnologie-512.png": {
+      "git_blob": "bdb84cfe1c215876289fd4eaa63abcab6252e556",
+      "sha256": "a440334297b6a051ba7caf31ed4668bef13ce0c2dc2372a3e73a14f1bdd68bb5",
+      "bytes": 246207
+    },
+    "assets/ui/alw/icons/raster/plasmatechnologie-64.png": {
+      "git_blob": "3be66f7b1d742952d89acfc71bd9be6d79df20bc",
+      "sha256": "75f573bb8c322433d8927642d39041056d233c2986b8362d6daab67fa98f85c3",
+      "bytes": 8079
+    },
+    "assets/ui/alw/icons/raster/plasmatechnologie-96.png": {
+      "git_blob": "ace5aae75d5a80d16048f3666019bb86026b32cc",
+      "sha256": "30ef646f93526cf87e0aac8aa87dafc42ea3635d778099a7fc284bcdc8193d84",
+      "bytes": 15936
+    },
+    "assets/ui/alw/icons/raster/plasmawerfer-128.png": {
+      "git_blob": "eb77c72965355a19784237916ffcceebf269221c",
+      "sha256": "884b65d10b95478d22fa3750adb24c5a150eddc238c1c1e4e256dd7963a3f996",
+      "bytes": 19872
+    },
     "assets/ui/alw/icons/raster/plasmawerfer-192.png": {
       "git_blob": "ade23694a8025fdd4275634a2bbd47abd75eca64",
       "sha256": "a188d07a10d2ff9fd045a8fc3141a7fd433320fa284c98ae6e59a8544052f8da",
       "bytes": 39846
+    },
+    "assets/ui/alw/icons/raster/plasmawerfer-512.png": {
+      "git_blob": "009d283f1171fd31286db1d72da99d5acbd1a064",
+      "sha256": "4a556cfa913b7d8894f8dbe44f152e21194f9b2b2b45f1a82d0a8b34ec09b9da",
+      "bytes": 242737
     },
     "assets/ui/alw/icons/raster/plasmawerfer-64.png": {
       "git_blob": "0fe03da925bea88ff2ed4851753087c6896652ef",
@@ -626,10 +1121,95 @@
       "sha256": "df85ee451300c5b9d99864e90da5490931979d4724bb74c1f522bdda2bdd6f89",
       "bytes": 12354
     },
+    "assets/ui/alw/icons/raster/robotik-128.png": {
+      "git_blob": "39ec3f5a2244b7ecf95fa24666432d577ab7619c",
+      "sha256": "57b2d41983dd535b9fc00e5cd9ec1c88b7a58c808486457fb4b203a5263b110f",
+      "bytes": 20721
+    },
+    "assets/ui/alw/icons/raster/robotik-192.png": {
+      "git_blob": "d3314c2b1b522976d2d5e9718de6dd00233b05e9",
+      "sha256": "3d290badddf9fc07abb1d25f053a8804cae531eb16729ab86cf111bd3c7911f5",
+      "bytes": 40660
+    },
+    "assets/ui/alw/icons/raster/robotik-512.png": {
+      "git_blob": "1a6614a2a9231222caeac63add042953f105eaed",
+      "sha256": "35d0b93557d874112e33bf7cf56e7ad0aa24eda06d22907c9771c41b8590e15b",
+      "bytes": 193189
+    },
+    "assets/ui/alw/icons/raster/robotik-64.png": {
+      "git_blob": "216f3a8e45912dfc8e1ee557e8fea818f9ba9cad",
+      "sha256": "cf5671ac74305969f7b0de82069ae250b066e70389e94d44421027bbc2f42e0d",
+      "bytes": 6616
+    },
+    "assets/ui/alw/icons/raster/robotik-96.png": {
+      "git_blob": "011c28c92d6830fb8dc07c4b1b045188c11d2e75",
+      "sha256": "d71f96c79cf7108e30857f8e01991af7df29b173744e73b3c1cf3fb7f880d6ab",
+      "bytes": 12983
+    },
+    "assets/ui/alw/icons/raster/solarzelle-128.png": {
+      "git_blob": "5b8024908177b8452b4bca29fd17fe67dea81bff",
+      "sha256": "455165a3b01dabddb86661bfdaccc2ea28d871528d0ae2b70951a2e4bfc90254",
+      "bytes": 21118
+    },
+    "assets/ui/alw/icons/raster/solarzelle-192.png": {
+      "git_blob": "27f7ad50f0b4a2a5b0189f6571c9eb73635f3ed9",
+      "sha256": "b7ef46b57dc71adc0b32ca709cc31c0f77304789a14777412176b1d21ea0fcbd",
+      "bytes": 43969
+    },
+    "assets/ui/alw/icons/raster/solarzelle-512.png": {
+      "git_blob": "aee4544af37c4a1d4b699bbf08c800545ffae507",
+      "sha256": "2376fd89fedeecb6e9d00aa90362452aadbea7610ac201539e3e2103b0c8fb6d",
+      "bytes": 254270
+    },
+    "assets/ui/alw/icons/raster/solarzelle-64.png": {
+      "git_blob": "479a09e26c6218a9aef4817c6e9bd51cfefc8bbe",
+      "sha256": "9657314ce007cd5515e50c32b67fb48100889bf48876ab5f8d4231f46426ade6",
+      "bytes": 6125
+    },
+    "assets/ui/alw/icons/raster/solarzelle-96.png": {
+      "git_blob": "6e9026f06c9ee91214b18906515cb66e6cdb7d45",
+      "sha256": "c6d81e83215e73230d1fcc59168a1e061595e5954165c75b4c89c88b111f92a7",
+      "bytes": 12610
+    },
+    "assets/ui/alw/icons/raster/speicher-128.png": {
+      "git_blob": "98c2d96aa1bb86dbddc8be7b92ffb0eb7f58a069",
+      "sha256": "0c2a56df7065413daeb527da1afbb730baea29196b0d15f5821c8007515259db",
+      "bytes": 26317
+    },
+    "assets/ui/alw/icons/raster/speicher-192.png": {
+      "git_blob": "d2444e8ffe0ca2901b5dca11c5478a404d263837",
+      "sha256": "70435ee84154c9b2be7e1a8e527d64d8d0915ea9f1460194ac1db62795bcfbca",
+      "bytes": 53850
+    },
+    "assets/ui/alw/icons/raster/speicher-512.png": {
+      "git_blob": "3f3248175b4bf08a1d88fe113477c0c3fd9a0205",
+      "sha256": "a44838f73a0743490be1bf92ecb2afa7f3d43a47a41b3185e6bdae1dbfcfe38d",
+      "bytes": 294264
+    },
+    "assets/ui/alw/icons/raster/speicher-64.png": {
+      "git_blob": "9b607625aed3f4568dbed80455cab0023758724d",
+      "sha256": "0c7f308222fc199808757d19e25e504476d7031eb7dae3fd53e84af6bcb460c1",
+      "bytes": 7880
+    },
+    "assets/ui/alw/icons/raster/speicher-96.png": {
+      "git_blob": "d3527820ef57ec0d2cbb40f5fb716731ce2c8c58",
+      "sha256": "34ab22f2aec9dfb1f4175e5600b7e008e55256b4dbf0aa65ab4b956314070e68",
+      "bytes": 15970
+    },
+    "assets/ui/alw/icons/raster/sturmfeuerzeug-128.png": {
+      "git_blob": "7e1e6a3494c5abd9cb3a5bffea43780d75584bea",
+      "sha256": "aa26703ff32f8c557e6e1ff7a76c8a9d282419394bc643d4ef2c7d0844927fa6",
+      "bytes": 16974
+    },
     "assets/ui/alw/icons/raster/sturmfeuerzeug-192.png": {
       "git_blob": "51be3a9c5826cd395343b6f974e328c3c991ea3e",
       "sha256": "baf2a9397b86e76a3d8649495d8e98532c53df14eef80d509f11cfc26bcf3ab1",
       "bytes": 32435
+    },
+    "assets/ui/alw/icons/raster/sturmfeuerzeug-512.png": {
+      "git_blob": "a050c4e3ecc942bd5c135d80e1ebecbd3292e6e0",
+      "sha256": "7ecf5d717af8c8501d050caebc765c99b7d1504282269080d7f3c67acb66b667",
+      "bytes": 214720
     },
     "assets/ui/alw/icons/raster/sturmfeuerzeug-64.png": {
       "git_blob": "b41563cea9252c6c9b0436eb7e0b973881576bcc",
@@ -641,10 +1221,95 @@
       "sha256": "65499711f8734ac7f261bdc910655b4d58c41d38e61c05f9a6a61e3e33216bd4",
       "bytes": 9913
     },
+    "assets/ui/alw/icons/raster/thermodynamik-128.png": {
+      "git_blob": "a7f3813444a23a96a06db80729c4f6cc6f9420fd",
+      "sha256": "45cb478b7a980421587f1854fb1b9a3d47ee136247a3df97a4700a0934e3aac0",
+      "bytes": 16778
+    },
+    "assets/ui/alw/icons/raster/thermodynamik-192.png": {
+      "git_blob": "38bbc21dfc57dc622f193fdffb0ba22d2be0b972",
+      "sha256": "ba12adf98b3da42d46a24104bb7e1809678a177ea4e01b5b467fb4f784748f0e",
+      "bytes": 32923
+    },
+    "assets/ui/alw/icons/raster/thermodynamik-512.png": {
+      "git_blob": "4cc2697e63e6391a9061bca87f65b26aea4755e6",
+      "sha256": "92c0e200a834604706c5e3b127dac394ef03878ecc775a9cba44e08e0c3229d1",
+      "bytes": 158166
+    },
+    "assets/ui/alw/icons/raster/thermodynamik-64.png": {
+      "git_blob": "21bf70af2aa2cc229cd3aacab13996909fc8b158",
+      "sha256": "b48ad75c37df5c0e724e4e50b232987441c5f5c59b77f6449f17a580244433ef",
+      "bytes": 5391
+    },
+    "assets/ui/alw/icons/raster/thermodynamik-96.png": {
+      "git_blob": "20f3f463f1f25c16b9584ef65d84c98e886f09d6",
+      "sha256": "addef9793cf85633855b6e2bafc4400b5486318820758053b4773491391e2b10",
+      "bytes": 10486
+    },
+    "assets/ui/alw/icons/raster/ufo-128.png": {
+      "git_blob": "ec9a754e36c33fb3006ce3a7ada47aa912226103",
+      "sha256": "a4cef00abe802df0b3afba21418e9ef81b752a56c7ea3f48d92cb9deb4e1029e",
+      "bytes": 17442
+    },
+    "assets/ui/alw/icons/raster/ufo-192.png": {
+      "git_blob": "d8544cf817f935b4ffd2636f8cc61c65ca7bdf92",
+      "sha256": "854f8791c08bc7cb65e1753026ae2838f1a0986d51f737dbafde62bfab56ca07",
+      "bytes": 35466
+    },
+    "assets/ui/alw/icons/raster/ufo-512.png": {
+      "git_blob": "61e6e4fd3a1eaa5d5ba948a43519409468c57024",
+      "sha256": "2b314864d1d546a6e0d5fad23f69337abb27edd9f767d6edde4c9ecdb7c496b3",
+      "bytes": 181692
+    },
+    "assets/ui/alw/icons/raster/ufo-64.png": {
+      "git_blob": "0dfeb687df4c03ccb34642dfdae72d423b8cbf97",
+      "sha256": "c332dafcca14cd2783344ab3278611cc77dbde2687617d428bb63988546ed9dd",
+      "bytes": 5192
+    },
+    "assets/ui/alw/icons/raster/ufo-96.png": {
+      "git_blob": "771391c6fc9c37db51a439f1956c64b6bc2e1aa0",
+      "sha256": "50a9183c29ae6cf0d28db32fb19bbc42628dddd84358a6e998e08ba87e13a4c3",
+      "bytes": 10582
+    },
+    "assets/ui/alw/icons/raster/unimog-128.png": {
+      "git_blob": "c55df90c0abf77b29728888c866e75f1d333c31f",
+      "sha256": "bfebbb2e6bbbb45d2465d03c3b3d67b6a37c95852dac78398a5f0742968aaa4a",
+      "bytes": 26336
+    },
+    "assets/ui/alw/icons/raster/unimog-192.png": {
+      "git_blob": "c26cb9f3cb8fc05003d3831b56d1ce3cb23a1d4b",
+      "sha256": "24b70d9539c2a50abec51184c50a169e690897a4ccf7b48a8df1e40702674a5f",
+      "bytes": 53818
+    },
+    "assets/ui/alw/icons/raster/unimog-512.png": {
+      "git_blob": "fd416fab962a7f9799f2419e3e8170b5095dacf1",
+      "sha256": "15af18b49703fb5361b9e89c07e6f1a7c836b626b8f0791ad065da9789cb8ffd",
+      "bytes": 285514
+    },
+    "assets/ui/alw/icons/raster/unimog-64.png": {
+      "git_blob": "6fcd71376e883a646aa95415c0e0309e3e8e0dbd",
+      "sha256": "8500fc405c297bfe5e660d6946550148c83798c8865b0b6d25e5852257982a4e",
+      "bytes": 7879
+    },
+    "assets/ui/alw/icons/raster/unimog-96.png": {
+      "git_blob": "bcd484f14de906c7f3f8e168569969b4124bb4f8",
+      "sha256": "dd88cc327f881476d75138cda2093f1b1e760cbdd9fa9fc0d051ebfbbaf07075",
+      "bytes": 15976
+    },
+    "assets/ui/alw/icons/raster/unkrautbrenner-128.png": {
+      "git_blob": "0e785eb72a5f92ebdad7982db86eeaaa9a8949a3",
+      "sha256": "27f314e810a6f8e633a1969dbc668f64e58b82ed4c04fa1a8f7f9d7ce5817905",
+      "bytes": 13673
+    },
     "assets/ui/alw/icons/raster/unkrautbrenner-192.png": {
       "git_blob": "375ba15da56689613300864e68b1508c8bb60f39",
       "sha256": "77157a627f90693659129e55741fed30216d4cee2a5ce37341cc47e36c15550d",
       "bytes": 26793
+    },
+    "assets/ui/alw/icons/raster/unkrautbrenner-512.png": {
+      "git_blob": "874e9ebbf424e5ec84f6ea9a6c6edce549169b99",
+      "sha256": "4fe1b6bdb8fb13aa241a59d63df4fbb90b26f5d0b3bbe9acdd9377f91ac8925a",
+      "bytes": 165892
     },
     "assets/ui/alw/icons/raster/unkrautbrenner-64.png": {
       "git_blob": "e483b9ebd59679d818fcd4f6cdcc53e6a4962aed",
@@ -662,64 +1327,89 @@
       "bytes": 242575
     },
     "assets/ui/alw/map_settings/setting-audio.png": {
-      "git_blob": "58b86abb941bd9a8f64c268b35790aa8fb426986",
-      "sha256": "6ead21de97c57f40a359374c387c636a38cacd5d3e978f479c7551775d63bc79",
-      "bytes": 11941
+      "git_blob": "f152fc2aa6709afa52ccc38a0b4fa6ded361316e",
+      "sha256": "05c5ad2bb55d5d5d8894b62298f585d4d5144572d0ddfb5ce89a263a8cc41d25",
+      "bytes": 19833
     },
     "assets/ui/alw/map_settings/setting-bindings.png": {
-      "git_blob": "721a65dd7bbf776d5b3ae1a0622d02af69adddc0",
-      "sha256": "26901d405252ddd1d19a3bba326a52267514a6ee7b5105ce884679c469825dea",
-      "bytes": 11667
+      "git_blob": "5c9e19bf46ea69e50acc23474d4b1e80108c8bfb",
+      "sha256": "555fb47ca284aff5e4519d2fbfd0f0ea279edb66a204dc45c7accb57a464fdf1",
+      "bytes": 19233
     },
     "assets/ui/alw/map_settings/setting-comfort.png": {
-      "git_blob": "242e51bd93b189c657b7170137ba9baa9264ef74",
-      "sha256": "315ec08f2683d549bf14ff7b54f50a98c3453bfb47a79f7f970c4e2d1b83d714",
-      "bytes": 12230
+      "git_blob": "d70e9d3c27a0f48119dc43714bb5ea970f0993e1",
+      "sha256": "0e5e22955df7406d4679cf5a9a0f8663150e2cffbadf2c6017c3e4b87f5a3e82",
+      "bytes": 14132
     },
     "assets/ui/alw/map_settings/setting-controls.png": {
-      "git_blob": "f561265c73fca90722cc0e029c26ae8f96303bd9",
-      "sha256": "25994dfadcd118860171396dbcd704e1c3413567d7744307ee6d724129d2e53e",
-      "bytes": 12189
+      "git_blob": "fe09f17bffee16c09400e63237b616f43bf68f7f",
+      "sha256": "606ba62baeaaf55ffe40c5b769e268b9c8757e613e66ea218c09affb2f3c6a87",
+      "bytes": 18839
     },
     "assets/ui/alw/map_settings/setting-display.png": {
-      "git_blob": "cd6f949dc5eb7fa71e43510b48010721f66f172f",
-      "sha256": "95e8304760fc261e51978460be0a16e9c2623484a28d42d194e6b587d302f5f7",
-      "bytes": 11230
+      "git_blob": "c43b9aebf604a87de85d9b851ca6f91d8fff640c",
+      "sha256": "19525decd77fa3b46f41f11df8da1be36f7e053a8266af96ef94d3db6ced4ab3",
+      "bytes": 22975
     },
     "assets/ui/alw/map_settings/setting-graphics.png": {
-      "git_blob": "903fc8626a9810b1feddab2c3f1daec180d0605b",
-      "sha256": "fb3948a2cb6fd7d9636398a4be3cf25a951af2d746b1e0bd10d5fea393855f81",
-      "bytes": 11885
+      "git_blob": "be8559db33bf4378b40250defeb858531d042292",
+      "sha256": "968eaeaebbf3dc6eb3d8399bf591baa9967df7a95871a38ea5de8a09ec7f3281",
+      "bytes": 26005
     },
     "assets/ui/alw/map_settings/setting-keyboard.png": {
-      "git_blob": "ad59c8e75c148f6ccb624ce7324af562b04cb9fb",
-      "sha256": "1538b43c979a4ddd957bd089132d2d2f96f2b437c9d818facbeaea3b549da188",
-      "bytes": 11614
+      "git_blob": "16d928e914f098c296f6bc208176cb855c9fd6f5",
+      "sha256": "3d367335e61ba7441d968796efc0a14b3064360a79ffa0c23b9d5de4e063fc77",
+      "bytes": 14512
     },
     "assets/ui/alw/map_settings/setting-mouse.png": {
-      "git_blob": "745e68ed15e50e91fbcdef4e26bc03fc36fad9f0",
-      "sha256": "3a887b3cd81fa31c2f6621b867f8b7b5994bea25e253e9a5bee932b90b5869cb",
-      "bytes": 12198
+      "git_blob": "2cb8fba186176ca9882f09f3cfb4e9ffd1770c62",
+      "sha256": "3b128d878714733a6c94b2dd95833f4930276c28af9f90718185a99b8f175d31",
+      "bytes": 12099
     },
     "assets/ui/alw/map_settings/setting-pad.png": {
-      "git_blob": "3b1743d7f7e624e8975b8ee6858b5abeb5ba6ecd",
-      "sha256": "51af8606c2a247445038c32ac88ecd7664586e0ee9423def6a91b2932124c5d6",
-      "bytes": 12534
+      "git_blob": "f7753fadf7aedfad9be030fa896f7ee124bd3498",
+      "sha256": "74e0c221c48eb50f0cbf3fde245e5b4053a45e401295112969db9f22a122ccd9",
+      "bytes": 15220
     },
     "assets/ui/alw/map_settings/setting-restore.png": {
-      "git_blob": "19ae5585bc9c534bb9e123c773e0864922b8e10f",
-      "sha256": "c6bf0b8fd7f7bc12e2cd0f8008fbbf63b7be0dfed12d53371fe87782a9f660c6",
-      "bytes": 12849
+      "git_blob": "b45847cd7f9fee207b2ddf7ccbacc91a8ac6f894",
+      "sha256": "84d67e88a513f455275467028352824c9e9b06a212a3dd73767eff7802928a68",
+      "bytes": 18410
+    },
+    "assets/ui/alw/menu/icon-back.png": {
+      "git_blob": "efc07f6c1c2987a63a056a086f40681a02cf0a7d",
+      "sha256": "fe6edbd4c267eeeca28c4be545fb3dc0f07583bc21c53536dcb8d746704f47a1",
+      "bytes": 12782
+    },
+    "assets/ui/alw/menu/icon-duo.png": {
+      "git_blob": "540b102e341b68f114d428196de74f38e6ed2d40",
+      "sha256": "e63a061d78f2472ec91823113d4ad4613b10957a955c1ff9f1bfa17dfc063e2a",
+      "bytes": 18633
+    },
+    "assets/ui/alw/menu/icon-settings.png": {
+      "git_blob": "20b1fab4829af2c2518f8c4b856a8e644bab1354",
+      "sha256": "8c007c83db36154565d921da951addb19203507597c7b53356c46280cf9cb3db",
+      "bytes": 20059
+    },
+    "assets/ui/alw/menu/icon-solo.png": {
+      "git_blob": "920b43e836203be60ab9bb0db418ebb3f2af2858",
+      "sha256": "4188af1c9b429631416f991b34e7bcee64526cc4dd7df6211378b1a15637f2a7",
+      "bytes": 24385
+    },
+    "assets/ui/alw/menu/loading-nature.png": {
+      "git_blob": "9d23c7bb42478e0ea868b888c070e355cb66527d",
+      "sha256": "df40fef942af7a80dfe6808fbec14dea06bdb31ddba7159c5abc8329cce8e69c",
+      "bytes": 241716
     },
     "assets/ui/alw/shop/equipment-stage.png": {
-      "git_blob": "b68ba5306c65d2d2c5304bfbcb51028d3fad9cde",
-      "sha256": "d7c92a22fe174736d8ad73d9fa855ed30e06c76cb500fe0661a72a6c6b2a9689",
-      "bytes": 40130
+      "git_blob": "e0459a2cd3266f24e48d309d090d5f18b514bc6d",
+      "sha256": "b90b55395156be1ebae390f72727a68eab98c6d3def718cb51a7d4c729237ef8",
+      "bytes": 285019
     },
     "assets/ui/alw/shop/industry-stage.png": {
-      "git_blob": "e27352fe214e7d5b72b509ccbe54ad98ca6d29dc",
-      "sha256": "e341c0a28e0298d9d0def2b9fc7e6580d371ba38c67cf9516668b83cddc0b5ca",
-      "bytes": 41289
+      "git_blob": "cf70463e6e65479790bd16b76e0d646563cc9119",
+      "sha256": "f35a5706619f4587697962b67852f263ba261895a29cb6716920cef8836b46fb",
+      "bytes": 254964
     },
     "assets/ui/catalog/atem.png": {
       "git_blob": "9bb0c0a872ebe64d700cdc660f22075dd2c01f35",

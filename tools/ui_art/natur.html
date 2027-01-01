@@ -1,0 +1,58 @@
+<!doctype html><meta charset=utf-8><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type=module>
+// Eiszapfen, Grasbueschel und Herbstblaetter fuer den Ladering.
+import {T,shoot,finish} from './studio.js';
+let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647},rr=(a,b)=>a+(b-a)*rnd();
+const col=c=>new T.Color(c),mixc=(a,b,t)=>col(a).lerp(col(b),Math.min(1,Math.max(0,t)));
+const geo=(p,c,ix)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(ix);g.computeVertexNormals();return g};
+// Ein Zapfen: kantig gefrorener, gewellter Kegel mit eigener Neigung.
+function zapfen(x,z,len,rad,lean,ph){const N=44,K=90,p=[],c=[],ix=[];for(let j=0;j<=K;j++){const t=j/K,y=-len*t,w=rad*(Math.pow(1-t,.78)*(1+.13*Math.sin(t*19+ph)*(1-t)+.07*Math.sin(t*43+ph*2)*(1-t))+.35*Math.exp(-t*16))+.004;
+  for(let i=0;i<=N;i++){const a=i/N*Math.PI*2,f=1+.1*Math.cos(a*5+ph+t*2.2)+.05*Math.cos(a*3-ph);p.push(x+lean*t*t*len+w*f*Math.sin(a),y,z+w*f*Math.cos(a));
+   const q=mixc(mixc('#eefaff','#8fd9f0',t*3.2),'#2f9cc8',(t-.3)*1.25),k=mixc(q,'#d9f8ff',t>.9?(t-.9)*7:0);const gl=Math.exp(-(((a>Math.PI?a-2*Math.PI:a)+.55)**2)*9);k.lerp(col('#ffffff'),gl*.8*(1-t*.55));const sh=Math.exp(-((a-.95)**2)*5);k.lerp(col('#1f7fb4'),sh*.5);c.push(k.r,k.g,k.b)}}
+  for(let j=0;j<K;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+N+1;ix.push(a,b,a+1,b,b+1,a+1)}return geo(p,c,ix)}
+const EIS=new T.MeshStandardMaterial({vertexColors:true,roughness:.08,metalness:.06,emissive:'#1b7fae',emissiveIntensity:.28});
+const SCHNEE=new T.MeshStandardMaterial({color:'#dcecf8',roughness:.9,emissive:'#3d86b0',emissiveIntensity:.16});
+const eis=(s,teile)=>{seed=s;const g=new T.Group();for(const[x,len,rad,lean]of teile)g.add(new T.Mesh(zapfen(x,rr(-.04,.04),len,rad,lean,rr(0,6)),EIS));
+ for(const[x,len,rad]of teile)for(let i=0;i<9;i++){const a=i/9*Math.PI*2+rnd(),b=new T.Mesh(new T.SphereGeometry(rad*rr(.5,.72),28,20),SCHNEE);b.position.set(x+rad*.72*Math.sin(a),rr(-.05,.1)*rad*3-.04,rad*.72*Math.cos(a));b.scale.set(1,rr(.7,.95),1);g.add(b)}return g};
+// Halm: gefaltetes, gebogenes Band mit heller Mittelrippe.
+function halm(x,z,h,w,bx,bz,c0,c1,c2){const K=26,p=[],c=[],ix=[];for(let j=0;j<=K;j++){const t=j/K,d=w*Math.pow(1-t,.62)*(.72+.5*Math.sin(Math.min(1,t*2.2)*Math.PI/2)),X=x+bx*t*t,Y=h*(t-.16*t*t*Math.hypot(bx,bz)/h),Z=z+bz*t*t;
+  for(const s of[-1,0,1]){p.push(X+s*d,Y,Z+(s?0:d*.55));const q=t<.5?mixc(c0,c1,t*2):mixc(c1,c2,t*2-1);if(!s)q.lerp(col('#f4ffc0'),.22*t+.05);c.push(q.r,q.g,q.b)}}
+  for(let j=0;j<K;j++)for(let i=0;i<2;i++){const a=j*3+i,b=a+3;ix.push(a,a+1,b,b,a+1,b+1)}return geo(p,c,ix)}
+const GRAS=new T.MeshStandardMaterial({vertexColors:true,roughness:.5,side:T.DoubleSide});
+const fest=(c,r=.5,x={})=>new T.MeshStandardMaterial({color:c,roughness:r,side:T.DoubleSide,...x});
+function gras(s,n,blume){seed=s;const g=new T.Group(),P=[['#0e4a2c','#2c8f3c','#a4d64e'],['#115238','#3aa548','#c9e861'],['#0c4331','#22804a','#7cc653'],['#1b5a2c','#5cae3a','#e3ea72']];
+  for(let i=0;i<n;i++){const u=(i+.5)/n*2-1,f=rnd(),h=(1.5-.75*Math.abs(u)**1.5)*rr(.68,1.08),k=P[Math.floor(rnd()*4)];g.add(new T.Mesh(halm(u*.62+rr(-.05,.05),(f-.5)*.5,h,rr(.055,.085),u*rr(.35,.85)+rr(-.16,.16),rr(-.1,.45),...k),GRAS))}
+  for(const[bx,by,c,neig]of blume){const k=new T.Group();k.add(new T.Mesh(new T.TubeGeometry(new T.QuadraticBezierCurve3(new T.Vector3(bx*.5,0,.2),new T.Vector3(bx*.6,by*.7,.25),new T.Vector3(bx,by,.34)),24,.022,8),fest('#4c9c3c')));
+   const b=new T.Group();for(let i=0;i<6;i++){const q=new T.Mesh(new T.SphereGeometry(.12,20,14),fest(c,.45));q.scale.set(.62,1.25,.3);const a=i/6*Math.PI*2;q.position.set(.105*Math.sin(a),.06,.105*Math.cos(a));q.rotation.set(.5*Math.cos(a),a,-.5*Math.sin(a),'YXZ');b.add(q)}const m=new T.Mesh(new T.SphereGeometry(.07,20,14),fest('#ffbe2e',.4,{emissive:'#c86a00',emissiveIntensity:.3}));m.position.y=.13;b.add(m);b.position.set(bx,by,.36);b.rotation.set(.75,0,neig);b.scale.setScalar(1.15);k.add(b);g.add(k)}return g}
+// Blatt: echte Kontur, gewoelbte Flaeche, erhabene Adern, Farbverlauf zum Rand.
+function blatt(rand,adern,farben,stiel){const s=new T.Shape(rand.map(q=>new T.Vector2(...q)));const base=new T.ShapeGeometry(s),inside=(x,y)=>{let k=false;for(let i=0,j=rand.length-1;i<rand.length;j=i++){const[a,b]=rand[i],[c,d]=rand[j];if((b>y)!=(d>y)&&x<(c-a)*(y-b)/(d-b)+a)k=!k}return k};
+  const biege=(x,y)=>.17*Math.sin(y*1.7+.4)-.20*x*x+.05*Math.sin(x*7+y*3)+.06*Math.abs(x);
+  // feines Gitter statt weniger Dreiecke, damit die Woelbung weich bleibt
+  const N=150,p=[],c=[],ix=[],id=new Map(),e=2.5/N;const seg=(x,y)=>{let d=9;for(let i=0;i<rand.length;i++){const[a,b]=rand[i],[u,v]=rand[(i+1)%rand.length],dx=u-a,dy=v-b,t=Math.min(1,Math.max(0,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy)));const q=[a+t*dx,b+t*dy],l=Math.hypot(x-q[0],y-q[1]);if(l<d){d=l;seg.q=q}}return d};
+  const ad=(x,y)=>{let d=9;for(const L of adern)for(let i=0;i<L.length-1;i++){const[a,b]=L[i],[u,v]=L[i+1],dx=u-a,dy=v-b,t=Math.min(1,Math.max(0,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy)));d=Math.min(d,Math.hypot(x-a-t*dx,y-b-t*dy))}return d};
+  const V=(i,j)=>{const k=i*1000+j;if(id.has(k))return id.get(k);let x=-1.25+i*e,y=-1.25+j*e;const inn=inside(x,y),d=seg(x,y);if(!inn){if(d>e*1.5)return null;[x,y]=seg.q}const a=ad(x,y),t=inn?d:0;
+   const n=p.length/3;p.push(x,y,biege(x,y)-.035*Math.min(1,a*9)+.012*Math.sin(x*31)*Math.sin(y*29));const q=mixc(farben[2],farben[1],t*7).lerp(col(farben[0]),Math.min(1,Math.max(0,.75-a*4))*.75);q.multiplyScalar(.93+.14*Math.sin(x*9+2)*Math.sin(y*8));if(a<.022)q.lerp(col(farben[3]),.75);c.push(q.r,q.g,q.b);id.set(k,n);return n};
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){const q=[V(i,j),V(i+1,j),V(i+1,j+1),V(i,j+1)];if(q.every(v=>v!==null)){const[x,y]=[-1.25+(i+.5)*e,-1.25+(j+.5)*e];if(inside(x,y)||seg(x,y)<e*.3)ix.push(q[0],q[1],q[2],q[0],q[2],q[3])}}
+  const g=new T.Group();g.add(new T.Mesh(geo(p,c,ix),new T.MeshStandardMaterial({vertexColors:true,roughness:.42,side:T.DoubleSide})));
+  g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(stiel.map(([x,y])=>new T.Vector3(x,y,biege(x,y)-.01))),30,.034,10),fest(farben[4],.5)));return g}
+const glatt=(p,n=10)=>new T.CatmullRomCurve3(p.map(q=>new T.Vector3(...q,0)),true,'centripetal').getPoints(p.length*n).slice(0,-1).map(v=>[v.x,v.y]);
+const spiegel=h=>[...h,...h.slice(1,-1).reverse().map(([x,y])=>[-x,y])];
+const ahorn=()=>{const h=[[0,1.08],[.13,.78],[.3,.84],[.24,.46],[.52,.72],[.6,.58],[.86,.62],[.78,.4],[1.06,.26],[.74,.08],[.8,-.1],[.42,-.22],[.5,-.42],[.14,-.44],[0,-.5]];return spiegel(h)};
+const eiche=()=>glatt(spiegel([[0,1.05],[.2,.98],[.26,.76],[.2,.64],[.44,.6],[.52,.36],[.3,.22],[.58,.1],[.56,-.16],[.28,-.22],[.44,-.42],[.32,-.62],[.12,-.72],[0,-.86]]),6);
+const birke=()=>{const h=[];for(let i=0;i<=26;i++){const t=i/26,w=.66*Math.pow(Math.sin(Math.PI*Math.pow(t,.62)),.85)*(1-.25*(1-t));h.push([w*(i%2?1.07:.95)*(i==0||i==26?0:1),1.05-1.85*t])}return spiegel(h)};
+const rippe=(n,y0,y1,w)=>[[[0,-.8],[0,y1]],...[...Array(n)].flatMap((_,i)=>{const y=y0+(y1-y0-.25)*i/(n-1),b=w*Math.sin(Math.PI*(.22+.62*i/(n-1)));return[[[0,y],[b*.6,y+.16],[b,y+.36]],[[0,y],[-b*.6,y+.16],[-b,y+.36]]]})];
+const B={dir:[-.12,.2,1],snow:0,sat:1.35},E={dir:[-.2,.06,1],snow:0,sat:1.25},R={dir:[0,.16,1],snow:0,sat:1.15};
+const K={
+ eis0:()=>[eis(3,[[0,2.6,.3,.05],[.3,1.1,.16,.1]]),E],eis1:()=>[eis(11,[[0,3.2,.3,-.04],[-.3,1.5,.17,-.04]]),E],eis2:()=>[eis(23,[[0,3.9,.36,.03],[.36,1.9,.2,.05],[-.34,1.2,.16,-.06]]),E],
+ eis3:()=>[eis(31,[[0,3,.29,.06],[-.28,1.3,.15,0]]),E],eis4:()=>[eis(43,[[0,2.3,.27,-.07]]),E],eis5:()=>[eis(53,[[0,3.6,.34,-.03],[.34,1.6,.19,.03]]),E],
+ eis6:()=>[eis(67,[[0,2.4,.28,.08],[.26,1.4,.15,.04]]),E],eis7:()=>[eis(71,[[0,3.1,.32,.02],[-.32,1.8,.18,-.05],[.28,.9,.13,.1]]),E],eis8:()=>[eis(89,[[0,2.1,.26,.05]]),E],
+ gras0:()=>[gras(5,34,[]),R],gras1:()=>[gras(17,38,[[-.34,1.05,'#f3f0ff',.25],[.42,.86,'#c79bf2',-.3]]),R],gras2:()=>[gras(29,30,[[.1,1.02,'#ffe9a8',-.1]]),R],
+ blatt0:()=>[blatt(ahorn(),[[[0,-.5],[0,.95]],[[0,-.42],[.48,.14],[.95,.27]],[[0,-.42],[-.48,.14],[-.95,.27]],[[0,-.44],[.3,-.3],[.66,-.1]],[[0,-.44],[-.3,-.3],[-.66,-.1]],[[0,-.1],[.3,.3],[.5,.62]],[[0,-.1],[-.3,.3],[-.5,.62]],[[.3,-.08],[.62,.32],[.8,.54]],[[-.3,-.08],[-.62,.32],[-.8,.54]],[[0,.35],[.2,.68]],[[0,.35],[-.2,.68]]],['#ff9a2a','#e8451c','#a81f12','#ffd27a','#8a2a16'],[[0,-.48],[.03,-.8],[.12,-1.12]]),B],
+ blatt1:()=>[blatt(eiche(),rippe(5,-.5,.95,.5),['#f6b640','#d27a22','#8e4318','#ffe29a','#7a4420'],[[0,-.8],[-.02,-1],[-.1,-1.2]]),B],
+ blatt2:()=>[blatt(birke(),rippe(7,-.6,.95,.58),['#ffe066','#f2b21f','#c57a10','#fff3b0','#93601c'],[[0,-.76],[.03,-1],[.1,-1.2]]),B],
+ blatt3:()=>[blatt(birke().map(([x,y])=>[x*.82+.1*Math.cos(y*1.6),y]),rippe(6,-.55,.9,.5).map(l=>l.map(([x,y])=>[x*.82+.1*Math.cos(y*1.6),y])),['#ff8a3c','#c9402a','#7c1f22','#ffc08a','#6b2a1e'],[[.06,-.76],[.02,-1],[-.08,-1.2]].map(([x,y])=>[x,y])),B],
+};
+const q=new URLSearchParams(location.search).get('m')?.split(',')??Object.keys(K);
+for(const k of q){const[g,o]=K[k]();await shoot(k,g,o);}
+await finish();
+</script>
