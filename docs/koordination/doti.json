@@ -1863,6 +1863,14 @@
       "text": "H3 QA followup: partial keyboard overlap displays remaining real alias from canonical keyboard_label, all blocked conflict; P2 uses actual shared modal/focus/capture/loading gate, no false control/reticle hints. No dispatch semantics. Authored actual fixture/edge tests, rustfmt 4/4 and diff pass; no build/native. Candidate b06981110089a5476446e43daebc95cde5b6bf3c",
       "commit": "b06981110089a5476446e43daebc95cde5b6bf3c",
       "at": "2027-01-01T15:07:13+00:00"
+    },
+    {
+      "id": "doti-e4ee11ee5fcc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B3 last source packet: 4 exact radial industry position reads plus 2 exact remote Dry classifications, 4 unused elevation probes saved each, unchanged slope, coverage, frost/authority and failure contracts. Authored bit/frame/FrostRect parity across sizes and legacy/V1/V2, no Cargo/native. Final source branch feature/doti-performance-sequential-20270101 HEAD 5a70eb976bce4589255e11a1eb33b09741b3739b (16 own source commits, 24 files). Independent cumulative static review and both subsequent H3 fixes included. Please integrate ordered stack or equivalent exact patches, run real compile + grouped CPU/native, W1/W2 pilot before further worldpack stages; no new parallel source architecture. Core retains snow kernel/Large blocker, B4 generation proof, B9 Homebase identity, and other reserved work. All Doti slots free pending actual integration/pilot or next disjoint assignment.",
+      "commit": "5a70eb976bce4589255e11a1eb33b09741b3739b",
+      "at": "2027-01-01T15:10:56+00:00"
     }
   ],
   "claims": [
@@ -2802,15 +2810,15 @@
     },
     {
       "task": "PERF-B3-EXACT-TERRAIN-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_remote_player.rs",
         "examples/support/forest_session_remote_tools.rs"
       ],
-      "note": "Exact existing terrain ground_position/water_kind in proof/presentation call sites; preserve all actual slope/coverage and failure conditions. No owner core/hashed terrain change.",
-      "updated": "2027-01-01T15:07:14+00:00"
+      "note": "B3 5a70eb97 4 industry position-only + 2 remote water-only exact reads, 4 unnecessary normal probes each; authored parity tests, Rust parse 3/3/diff pass, native/CPU pending.",
+      "updated": "2027-01-01T15:10:55+00:00"
     }
   ],
   "acks": [
@@ -2896,5 +2904,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T15:07:14+00:00"
+  "reported_at": "2027-01-01T15:10:57+00:00"
 }

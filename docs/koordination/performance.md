@@ -155,3 +155,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 15:07 UTC – Doti – H3 static QA correction
 - Candidate b06981110089a5476446e43daebc95cde5b6bf3c: exact surviving keyboard alternatives and true P2 shared input-lock hints/reticle; same sampler gate and canonical formatter, no input authority changes. Authored tests, parse 4/4 and diff pass, native/CPU pending.
 - Next B3 exact terrain queries in industry_scene and two remote presentation files, no hashed terrain/code owner edits.
+
+### 2027-01-01 15:10 UTC – Doti – B3 exact terrain refactor / final candidate stack
+- Candidate 5a70eb976bce4589255e11a1eb33b09741b3739b: four industry radial centers and two remote Dry checks use exact existing APIs; four unnecessary elevation probes per replaced full sample. All real slope/coverage/frost checks unchanged. Authored bit/frame/frost-read-set tests, parse 3/3/diff pass; actual tests not run.
+- Source stack feature/doti-performance-sequential-20270101 head 5a70eb976bce4589255e11a1eb33b09741b3739b, 16 source commits touching 24 files. Commit order: 061041cf V1, 934e67d3 B2, 84c0ae77 W1, b852ba27 B16, a5b9bd7c B8, d48b03c7 H5/B17, 81cca07d H1, 9d3fdde8 H2, 1dfae4f5 W2, a1f2d884 B15, 282ac053 P2, 031de809 P1, d4d58c81 B18, 991fc9b8 B13, b0698111 H3 QA, 5a70eb97 B3. 16 source-side candidate packages, not integrated/accepted. No build/GPU on Doti PC. Core compile/grouped tests/pilot requested, remaining architecture explicitly gated.
