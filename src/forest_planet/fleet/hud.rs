@@ -533,7 +533,7 @@ pub(super) fn paint(
     mut lines: Query<(&Label, &mut Text)>,
     mut progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
         Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-        Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>),
+        Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>,Option<Res<ControlSettings>>),
 ) {
     let (Some(f),Some(play)) = (f,play.view()) else {
         for (_, _, mut vis, _) in &mut cards { vis.set_if_neq(Visibility::Hidden); }
@@ -579,6 +579,11 @@ pub(super) fn paint(
     // current local language choice, not a Fleet-specific preference.
     let language=if play.legacy{None}else{progression.4.as_deref().map(|l|l.0)};
     let english=language==Some(Language::En);
+    // The historical controller calls control_authority with None even if a
+    // settings resource is present. The native controller actually reads the
+    // optional settings resource and gates the permitted device.
+    let hints=hud_locale::MappedHints::current(play.legacy,progression.6.as_deref(),
+        f.gamepad,language.unwrap_or_default());
     let refresh_static=f.menu&&(!progression.5.open||progression.5.language!=language);
     // A nonlegacy presentation without its optional actual language uses
     // German on the next real menu open as well. Historical layouts retain
@@ -594,7 +599,8 @@ pub(super) fn paint(
     let usable = size - 2. * margin;
     let zoom = (usable.x / 884.).min(usable.y / 665.).clamp(0.1, 1.65);
     let ready=f.ready && stream.observers_ready() && play.snow_ready;
-    let msg=if english{hud_locale::notice(&f,&play,&pilot,ready)}else{notice(&f,&play,&pilot,ready)};
+    let mapped_notice=hints.as_ref().and_then(|h|hud_locale::mapped_notice(&f,&play,&pilot,ready,h));
+    let msg=mapped_notice.unwrap_or_else(||if english{hud_locale::notice(&f,&play,&pilot,ready)}else{notice(&f,&play,&pilot,ready)});
     for (d, mut node, mut vis, mut transform) in &mut cards {
         let show=d.visible(play.legacy,f.driven,f.menu,play.shop,!msg.is_empty());
         vis.set_if_neq(if show {
@@ -699,7 +705,8 @@ pub(super) fn paint(
         if garage != f.menu {
             continue;
         }
-        let value=if english{
+        let mapped=hints.as_ref().and_then(|h|hud_locale::mapped_value(k,&f,&play,availability.as_ref(),h));
+        let value=if let Some(value)=mapped{value}else if english{
             hud_locale::value(k,&f,&play,availability.as_ref(),price_eta.as_deref(),fraction,&msg,english_choice.as_deref().unwrap_or(""),&wallet)
         }else{match k {
             Label::Wallet=>wallet.clone(),
