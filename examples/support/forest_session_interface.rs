@@ -35,6 +35,15 @@ struct HudCarryGate{local_lease:bool,modal_clear:bool,actual_row:bool,confirmed:
 impl HudCarryGate{
     fn admits(self)->bool{self.local_lease&&self.modal_clear&&self.actual_row&&self.confirmed}
 }
+/// Camera activity/layers observed during Update are intermediate state: the
+/// final native PostUpdate book visibility owner may renew the same current
+/// optical scene in this exact frame. The HUD adapter must never activate the
+/// camera itself, nor demand its future activity bit before content Update.
+#[derive(Clone,Copy,Debug,Default)]
+struct HudCameraWitness{exists:bool,fieldbook:bool,target:bool,pose:bool,pre_active:bool,pre_world_layer:bool}
+impl HudCameraWitness{
+    fn presentation_target_current(self)->bool{self.exists&&self.fieldbook&&self.target&&self.pose}
+}
 #[derive(Resource,Default)]
 pub(super) struct NativeMapFrame {
     decision:MapControlDecision,
@@ -315,24 +324,47 @@ fn hud_carry_read(world:&mut World){
     })().unwrap_or(false);
     // The primary camera is a genuine existing active camera, not a new HUD
     // render grant; focus loss must not extend the presentation-only path.
-    let focused=world.try_query_filtered::<&Window,With<PrimaryWindow>>().is_some_and(|mut q|q.single(world).is_ok_and(|w|w.focused));
-    let camera=world.try_query_filtered::<(&Camera,Option<&bevy::camera::visibility::RenderLayers>),With<GlobalCamera>>()
-        .is_some_and(|mut q|q.single(world).is_ok_and(|(c,l)|c.is_active&&l.is_none_or(|l|l.intersects(&bevy::camera::visibility::RenderLayers::layer(0)))));
-    world.resource_mut::<NativeMapFrame>().hud_carry_current=admitted&&focused&&camera;
-    if !(admitted&&focused&&camera){
-        if admitted{rejection=if !focused{"focus"}else{"camera_or_world_layer"};}
+    let primary=world.try_query_filtered::<(Entity,&Window),With<PrimaryWindow>>().and_then(|mut q|q.single(world).ok().map(|(e,w)|(e,w.focused)));
+    let focused=primary.is_some_and(|(_,focused)|focused);
+    let camera=hud_camera_witness(world,primary.map(|(e,_)|e));
+    let current_target=camera.presentation_target_current();
+    world.resource_mut::<NativeMapFrame>().hud_carry_current=admitted&&focused&&current_target;
+    if !(admitted&&focused&&current_target){
+        if admitted{rejection=if !focused{"focus"}else{"camera_target_or_current_pose"};}
         hud_carry_rejection(world,rejection,before,actual_pending_tick);
     }
+    if hud_carry_diagnostic()&&admitted&&focused&&(!camera.pre_active||!camera.pre_world_layer||!current_target){
+        println!("HEAT_HUD_CARRY camera_transition native_frame={:?} current_target={current_target} witness={camera:?}",world.get_resource::<bevy::diagnostic::FrameCount>().map(|v|v.0));
+    }
+}
+fn hud_camera_witness(world:&mut World,primary:Option<Entity>)->HudCameraWitness{
+    use bevy::camera::{NormalizedRenderTarget,RenderTarget,visibility::RenderLayers};
+    let expected=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<Pilot>()).map(|(p,pilot)|{
+        let pose=p.bridge.runtime().camera();
+        Transform::from_translation(pilot.frame.body_to_local(pose.origin_body).as_vec3())
+            .looking_to(pilot.frame.vector_to_local(pose.forward).as_vec3(),pilot.frame.vector_to_local(pose.up).as_vec3())
+    });
+    world.try_query_filtered::<(&Camera,&Transform,&RenderTarget,Option<&RenderLayers>,Option<&cozy_menu::FieldbookCamera>),With<GlobalCamera>>()
+        .and_then(|mut q|q.single(world).ok().map(|(c,transform,target,l,fieldbook)|HudCameraWitness{
+            exists:true,fieldbook:fieldbook.is_some(),
+            target:primary.is_some_and(|e|target.normalize(Some(e)).is_some_and(|t|matches!(t,NormalizedRenderTarget::Window(w) if w.entity()==e))),
+            pose:expected.is_some_and(|p|transform.translation.is_finite()&&transform.rotation.is_finite()
+                &&p.translation.distance_squared(transform.translation)<=1e-6&&p.rotation.dot(transform.rotation).abs()>=1.-1e-5),
+            pre_active:c.is_active,pre_world_layer:l.is_none_or(|l|l.intersects(&RenderLayers::layer(0))),
+        })).unwrap_or_default()
 }
 fn hud_carry_rejection(world:&World,reason:&str,before:Option<HudReadStamp>,actual_pending_tick:bool){
     // Only the explicit native diagnostic requests per-failure evidence.
-    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    if !*ENABLED.get_or_init(||std::env::var("FOREST_HEAT_HUD_PROOF").as_deref()==Ok("1")){return;}
+    if !hud_carry_diagnostic(){return;}
     let Some(p)=world.get_resource::<NativeSessionPlay>()else{return;};
     if p.bridge.role()!=SessionRole::Solo||p.normal_tree_tag.is_none()||!world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|s.is_hidden())
         ||!world.get_resource::<Pilot>().is_some_and(|p|p.captured)||native_loading::input_blocked(world){return;}
     println!("HEAT_HUD_CARRY rejection={reason} native_frame={:?} before={before:?} actual_pending_tick={actual_pending_tick} source={:?} snow_ready={} prior_present={} motion_stamp_present={}",
         world.get_resource::<bevy::diagnostic::FrameCount>().map(|v|v.0),p.bridge.source_sequence(),p.snow_ready,p.snow_motion_prior.is_some(),p.snow_motion_stamp.is_some());
+}
+fn hud_carry_diagnostic()->bool{
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ENABLED.get_or_init(||std::env::var("FOREST_HEAT_HUD_PROOF").as_deref()==Ok("1"))
 }
 fn guest_map_key(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
     if play.bridge.role()!=SessionRole::Guest||play.fatal_visual||play.bridge.fault().is_some(){return None;}
@@ -869,6 +901,16 @@ mod guest_map_pending_tests{
         }
         let m=NativeMapFrame{hud_carry_current:true,..default()};
         assert!(!m.coherent_before_tick);assert!(!m.decision.open&&!m.decision.block_local_input);
+    }
+    #[test]
+    fn hud_camera_targets_real_view_without_requiring_intermediate_activity_bits(){
+        let current=HudCameraWitness{exists:true,fieldbook:true,target:true,pose:true,pre_active:false,pre_world_layer:false};
+        assert!(current.presentation_target_current());
+        assert!(HudCameraWitness{pre_active:true,pre_world_layer:true,..current}.presentation_target_current());
+        assert!(!HudCameraWitness{exists:false,..current}.presentation_target_current());
+        assert!(!HudCameraWitness{target:false,..current}.presentation_target_current());
+        assert!(!HudCameraWitness{pose:false,..current}.presentation_target_current());
+        assert!(!HudCameraWitness{fieldbook:false,..current}.presentation_target_current());
     }
     #[test]
     fn pending_intent_never_carries_over_another_world_or_binding(){
