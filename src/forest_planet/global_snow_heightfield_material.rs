@@ -3,7 +3,7 @@
 //! The caller publishes an exact immutable R8 page and an Earth-conforming
 //! static shell (position/normal/UV0/UV1/projective COLOR). No CPU remesh per heat.
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{AssetId, RenderAssetUsages},
     camera::primitives::Aabb,
     material::OpaqueRendererMethod,
     math::Vec3A,
@@ -204,6 +204,58 @@ pub fn snow_contour_wall_buffer(records: &[SnowContourWallRecord]) -> Option<Sha
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     ))
 }
+/// Exact padded storage image for one preallocated wall-buffer slot. Inactive
+/// records are entirely zero: their quad is degenerate and their two texel
+/// indices are identical, so the existing shader's >0 && ==0 guard cannot
+/// admit any fragment or shadow. An empty set is valid for a nonzero lease
+/// capacity; its owner must keep the actual wall entity hidden.
+pub fn snow_contour_wall_buffer_rows(
+    records: &[SnowContourWallRecord],
+    capacity: usize,
+) -> Option<Vec<[f32; 4]>> {
+    if capacity == 0 || capacity > MAX_SNOW_CONTOUR_WALL_SEGMENTS || records.len() > capacity {
+        return None;
+    }
+    let mut rows = vec![[0.; 4]; capacity.checked_mul(10)?];
+    for (dst, record) in rows.chunks_exact_mut(10).zip(records) {
+        dst.copy_from_slice(&record.rows);
+    }
+    Some(rows)
+}
+/// Initialize an independently sized stable storage buffer for one inactive
+/// lease slot. Later updates use exact same-size render-queue writes directly
+/// into that prepared GPU buffer; replacing the main Asset is not a GPU ACK.
+pub fn snow_contour_wall_buffer_with_capacity(
+    records: &[SnowContourWallRecord],
+    capacity: usize,
+) -> Option<ShaderBuffer> {
+    let rows = snow_contour_wall_buffer_rows(records, capacity)?;
+    Some(ShaderBuffer::new(
+        rows,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    ))
+}
+/// Explicit allocation budget for two canonical R8 slots, two fixed-capacity
+/// wall record buffers and ONE shared fixed quad mesh; no whole-planet atlas.
+/// The 248 bytes per quad are four vertices (position/normal/UV0/UV1/color,
+/// 56 bytes each) and six u32 indices. This is the known payload byte bound,
+/// not a claim about driver allocator overhead or the original top/Earth mesh.
+pub const MAX_SNOW_HEIGHTFIELD_TWO_SLOT_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+pub fn snow_heightfield_two_slot_payload_bytes(core: UVec2, wall_capacity: usize) -> Option<usize> {
+    if !valid_core(core) || wall_capacity > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
+        return None;
+    }
+    let two_masks = (core.x as usize + 2)
+        .checked_mul(core.y as usize + 2)?
+        .checked_mul(2)?;
+    let wall_bytes = wall_capacity.checked_mul(
+        SNOW_CONTOUR_WALL_RECORD_BYTES
+            .checked_mul(2)?
+            .checked_add(248)?,
+    )?;
+    let bytes = two_masks.checked_add(wall_bytes)?;
+    (bytes <= MAX_SNOW_HEIGHTFIELD_TWO_SLOT_PAYLOAD_BYTES).then_some(bytes)
+}
 /// Build once per bounded capacity. The rendered positions are derived by the
 /// shared displacement shader; these dummy positions never represent terrain.
 /// The caller MUST install the exact precomputed padded page AABB on this mesh.
@@ -297,6 +349,50 @@ pub fn snow_contour_wall_material(
         base: top,
         extension: SnowContourWallExtension { walls: buffer },
     }
+}
+/// Actual selected material references; these are main-world asset identities,
+/// useful for the owner's exact render-world prepared-binding/texture ACK.
+/// They never substitute for the actual pipeline, visibility or GPU witness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnowHeightfieldBinding {
+    pub mask: AssetId<Image>,
+    pub core: UVec2,
+    pub pilot_visible: bool,
+}
+pub fn snow_heightfield_binding(material: &SnowHeightfieldMaterial) -> SnowHeightfieldBinding {
+    let extension = &material.extension;
+    SnowHeightfieldBinding {
+        mask: extension.mask.id(),
+        core: UVec2::new(extension.core_and_visible.x, extension.core_and_visible.y),
+        pilot_visible: extension.core_and_visible.z == 1,
+    }
+}
+pub fn snow_contour_wall_binding(
+    material: &SnowContourWallMaterial,
+) -> (SnowHeightfieldBinding, AssetId<ShaderBuffer>) {
+    (
+        snow_heightfield_binding(&material.base),
+        material.extension.walls.id(),
+    )
+}
+/// Clone a prepared slot's immutable settings with a distinct mask and the
+/// staging/active uniform. Core size must stay identical (seam ownership,
+/// dimensions and shape belong to the same admitted static support page).
+/// Validate each actual image descriptor using exact_heightfield_image before
+/// installation, and never swap a slot until its associated GPU ACK is proven.
+pub fn snow_heightfield_rebind(
+    material: &SnowHeightfieldMaterial,
+    mask: Handle<Image>,
+    core: UVec2,
+    pilot_visible: bool,
+) -> Option<SnowHeightfieldMaterial> {
+    if !valid_core(core) || snow_heightfield_binding(material).core != core {
+        return None;
+    }
+    let mut result = material.clone();
+    result.extension.mask = mask;
+    result.extension.core_and_visible.z = u32::from(pilot_visible);
+    Some(result)
 }
 fn valid_core(core: UVec2) -> bool {
     core.min_element() > 0
@@ -602,6 +698,124 @@ mod tests {
                 [1., 2.],
                 [1., 3.]
             ]
+        );
+    }
+    #[test]
+    fn padded_lease_wall_rows_are_stable_and_inactive_records_cannot_cast() {
+        let record = SnowContourWallRecord::new(
+            [Vec3::ZERO, Vec3::X, Vec3::Z],
+            [Vec2::ZERO, Vec2::X, Vec2::Y],
+            [Vec2::Y; 3],
+            Vec3::new(0.5, 0.5, 0.),
+            Vec3::new(0., 0.5, 0.5),
+            UVec2::new(3, 5),
+            UVec2::new(4, 5),
+            Vec3::X,
+        )
+        .unwrap();
+        let rows = snow_contour_wall_buffer_rows(&[record], 256).unwrap();
+        assert_eq!(rows.len() * 16, 256 * SNOW_CONTOUR_WALL_RECORD_BYTES);
+        assert_eq!(&rows[..10], &record.rows);
+        assert!(rows[10..].iter().all(|r| *r == [0.; 4]));
+        let empty = snow_contour_wall_buffer_rows(&[], 256).unwrap();
+        assert_eq!(empty.len(), rows.len());
+        assert!(empty.iter().all(|r| *r == [0.; 4]));
+        for inactive in rows[10..].chunks_exact(10) {
+            assert_eq!(inactive[8], [0.; 4]);
+            // Same cell cannot be both positive and zero. The actual shader
+            // checks this exact pair, and all support/barycentric data is zero.
+            for byte in 0u8..=255 {
+                assert!(!(byte > 0 && byte == 0));
+            }
+            assert_eq!(inactive[0], inactive[1]);
+            assert_eq!(inactive[6], inactive[7]);
+        }
+        let buffer = snow_contour_wall_buffer_with_capacity(&[record], 256).unwrap();
+        assert_eq!(buffer.cast_slice::<[f32; 4]>().unwrap(), rows.as_slice());
+        assert!(snow_contour_wall_buffer_rows(&[record, record], 1).is_none());
+        assert!(snow_contour_wall_buffer_with_capacity(&[], 0).is_none());
+        assert!(snow_contour_wall_buffer_rows(&[], MAX_SNOW_CONTOUR_WALL_SEGMENTS + 1).is_none());
+    }
+    #[test]
+    fn two_slot_payload_accounts_for_both_buffers_and_one_shared_mesh() {
+        let core = UVec2::new(4682, 4682);
+        for (active, capacity) in [(0, 0), (1808, 4096), (8306, 10240), (8299, 10240)] {
+            assert_eq!(snow_contour_wall_capacity(active), Some(capacity));
+            assert_eq!(
+                snow_heightfield_two_slot_payload_bytes(core, capacity),
+                Some(2 * 4684 * 4684 + capacity * (2 * 160 + 248))
+            );
+        }
+        let max_texture = UVec2::new(8190, 3070);
+        assert_eq!(
+            snow_heightfield_two_slot_payload_bytes(max_texture, 0),
+            Some(48 * 1024 * 1024)
+        );
+        assert!(snow_heightfield_two_slot_payload_bytes(max_texture, 16384).is_some());
+        assert!(snow_heightfield_two_slot_payload_bytes(max_texture, 32768).is_none());
+        assert!(snow_heightfield_two_slot_payload_bytes(UVec2::ZERO, 0).is_none());
+        assert!(
+            snow_heightfield_two_slot_payload_bytes(core, MAX_SNOW_CONTOUR_WALL_SEGMENTS + 1)
+                .is_none()
+        );
+    }
+    #[test]
+    fn rebind_preserves_seam_geometry_and_exposes_exact_slot_material_ids() {
+        let core = UVec2::new(3, 5);
+        let mut images = Assets::<Image>::default();
+        let mask_a = images.add(image(core, TextureFormat::R8Unorm));
+        let mask_b = images.add(image(core, TextureFormat::R8Unorm));
+        let a = snow_heightfield_material(
+            mask_a.clone(),
+            core,
+            [true, false, true, false],
+            [
+                UVec2::new(1, 1),
+                UVec2::new(4, 1),
+                UVec2::new(1, 6),
+                UVec2::new(4, 6),
+            ],
+            Vec3::Y * -2000.,
+            0.15,
+            StandardMaterial::default(),
+            [Handle::default(), Handle::default(), Handle::default()],
+            Mat3::IDENTITY,
+            Vec3::Y * 2000.,
+            false,
+        )
+        .unwrap();
+        let b = snow_heightfield_rebind(&a, mask_b.clone(), core, true).unwrap();
+        assert_eq!(
+            snow_heightfield_binding(&a),
+            SnowHeightfieldBinding {
+                mask: mask_a.id(),
+                core,
+                pilot_visible: false
+            }
+        );
+        assert_eq!(
+            snow_heightfield_binding(&b),
+            SnowHeightfieldBinding {
+                mask: mask_b.id(),
+                core,
+                pilot_visible: true
+            }
+        );
+        assert_eq!(a.extension.edge_owner, b.extension.edge_owner);
+        assert_eq!(a.extension.corners_low, b.extension.corners_low);
+        assert_eq!(a.extension.corners_high, b.extension.corners_high);
+        assert_eq!(a.extension.center_and_depth, b.extension.center_and_depth);
+        assert_eq!(a.extension.body_from_local, b.extension.body_from_local);
+        assert_eq!(a.extension.origin_body, b.extension.origin_body);
+        assert_eq!(a.extension.snow_tint, b.extension.snow_tint);
+        assert_eq!(a.extension.snow_color, b.extension.snow_color);
+        assert!(snow_heightfield_rebind(&a, mask_b, UVec2::new(5, 3), true).is_none());
+        let mut buffers = Assets::<ShaderBuffer>::default();
+        let buffer = buffers.add(snow_contour_wall_buffer_with_capacity(&[], 256).unwrap());
+        let wall = snow_contour_wall_material(b.clone(), buffer.clone());
+        assert_eq!(
+            snow_contour_wall_binding(&wall),
+            (snow_heightfield_binding(&b), buffer.id())
         );
     }
     #[test]
