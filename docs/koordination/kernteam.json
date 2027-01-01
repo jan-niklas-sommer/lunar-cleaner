@@ -2996,6 +2996,16 @@
       ],
       "note": "User actual first plasma receipt 49.998m², 0 blank of2686 but foot waits2589. Strict exact selected HD solo movement-only adapter reuses actual runtime sweep without advancing economy/heat/automation; no other authority changes. Compile/physical proof pending; central and fieldbook already reserved.",
       "updated": "2027-01-01T00:26:48+00:00"
+    },
+    {
+      "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_owner_trees.rs"
+      ],
+      "note": "Exact selected V2 Solo physically grounded optical pending: independently prepare current actual collision tree prefix without using stale snow presentation gate; strict existing source/LOD0/coverage proof remains; coordinate strict movement-only bridge, no action/heat/normal stamp relaxation.",
+      "updated": "2027-01-01T00:27:10+00:00"
     }
   ],
   "acks": [
@@ -3217,5 +3227,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T00:26:49+00:00"
+  "reported_at": "2027-01-01T00:27:11+00:00"
 }
