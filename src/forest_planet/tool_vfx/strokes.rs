@@ -219,7 +219,7 @@ pub(crate) struct NativeVisibleLocalStroke{
     pub object_receiver:bool,pub impact_receiver:bool,
 }
 #[derive(Component,Default)]
-struct LocalDrawRead(Option<(usize,NativeVisibleLocalStroke)>);
+pub(super) struct LocalDrawRead(Option<(usize,NativeVisibleLocalStroke)>);
 pub(crate) fn native_visible_local_strokes(world:&World)->[Option<NativeVisibleLocalStroke>;2]{
     let mut out=[None;2];
     let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return out;};
