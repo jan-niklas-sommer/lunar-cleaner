@@ -6,7 +6,7 @@ use crate::{
     thaw::{FULL_FROST, FrostCell, FrostFace, FrostSurface, FrostTileKey, FrostTileState},
 };
 use bevy::{
-    math::{DVec2, DVec3},
+    math::{DVec2, DVec3, Vec3},
     prelude::Mesh,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -719,6 +719,117 @@ impl SnowHeightfieldPage {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.chart_color.clone())
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, normals))
     }
+    /// CPU mirror of the actual fixed top shader's UV0 height sampling.
+    /// Only height is bilinear; canonical fragment zero remains exact and
+    /// unaffected. Border vertices use the same integer owner/corner texel.
+    fn simple_vertex_fraction(&self, uv: [f32; 2]) -> Option<f32> {
+        if uv.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let core = [self.rect.width as i32, self.rect.height as i32];
+        let lo = [uv[0] <= 0., uv[1] <= 0.];
+        let hi = [uv[0] >= 1., uv[1] >= 1.];
+        if (lo[0] || hi[0]) && (lo[1] || hi[1]) {
+            let p = self.corner_texels[usize::from(hi[0]) + 2 * usize::from(hi[1])];
+            return self.exact_texel(p[0], p[1]).map(|b| f32::from(b) / 255.);
+        }
+        if lo[0] || lo[1] || hi[0] || hi[1] {
+            let mut p = std::array::from_fn::<_, 2, _>(|i| {
+                (uv[i].clamp(0., 1.) * core[i] as f32).floor() as i32 + 1
+            });
+            for i in 0..2 {
+                if lo[i] {
+                    p[i] = i32::from(self.edge_owns_boundary[i * 2]);
+                }
+                if hi[i] {
+                    p[i] = core[i] + i32::from(!self.edge_owns_boundary[i * 2 + 1]);
+                }
+                p[i] = p[i].clamp(0, core[i] + 1);
+            }
+            return self
+                .exact_texel(p[0] as u32, p[1] as u32)
+                .map(|b| f32::from(b) / 255.);
+        }
+        let grid = std::array::from_fn::<_, 2, _>(|i| uv[i] * core[i] as f32 + 0.5);
+        let a = grid.map(|v| v.floor() as i32);
+        let t = std::array::from_fn::<_, 2, _>(|i| grid[i] - a[i] as f32);
+        let sample = |dx: i32, dy: i32| {
+            self.exact_texel(
+                (a[0] + dx).clamp(0, core[0] + 1) as u32,
+                (a[1] + dy).clamp(0, core[1] + 1) as u32,
+            )
+            .map(f32::from)
+        };
+        let mix = |a: f32, b: f32, t: f32| a * (1. - t) + b * t;
+        Some(
+            mix(
+                mix(sample(0, 0)?, sample(1, 0)?, t[0]),
+                mix(sample(0, 1)?, sample(1, 1)?, t[0]),
+                t[1],
+            ) / 255.,
+        )
+    }
+    /// Precompute only the fixed source top vertices, in the same local f32
+    /// frame, UV0 and signed oct normal representation as the uploaded mesh.
+    /// A simple wall's endpoints must interpolate THESE vertices rather
+    /// than re-sampling height/normal independently at the contour. Float
+    /// arithmetic follows the shader expression; backend FMA/normalization
+    /// rounding may differ by a few ULP, not by a whole snow cell/height.
+    pub fn simple_displaced_vertices(
+        &self,
+        frame: LocalFrame,
+        nominal: f32,
+    ) -> Result<Vec<Vec3>, String> {
+        if !nominal.is_finite() || nominal < 0. {
+            return Err("invalid simple top nominal depth".into());
+        }
+        self.mesh
+            .vertices
+            .iter()
+            .map(|v| {
+                let p = frame.body_to_local(v.body_position).as_vec3();
+                let n = frame.vector_to_local(v.body_normal);
+                let denom = n.abs().element_sum();
+                if !n.is_finite() || denom <= 0. || !p.is_finite() {
+                    return Err("invalid simple top support".into());
+                }
+                // Exactly the UV1 encoder from to_bevy_mesh; then the shader's
+                // f32 decoder, not a second high-precision normal sample.
+                let n = n / denom;
+                let sign64 = |v: f64| if v < 0. { -1. } else { 1. };
+                let oct = if n.z < 0. {
+                    [
+                        (1. - n.y.abs()) * sign64(n.x),
+                        (1. - n.x.abs()) * sign64(n.y),
+                    ]
+                } else {
+                    [n.x, n.y]
+                }
+                .map(|v| v as f32);
+                let mut normal = Vec3::new(oct[0], oct[1], 1. - oct[0].abs() - oct[1].abs());
+                if normal.z < 0. {
+                    let sign = |v: f32| if v < 0. { -1. } else { 1. };
+                    normal = Vec3::new(
+                        (1. - normal.y.abs()) * sign(normal.x),
+                        (1. - normal.x.abs()) * sign(normal.y),
+                        normal.z,
+                    );
+                }
+                let normal = normal
+                    .try_normalize()
+                    .ok_or("invalid decoded simple top normal")?;
+                let fraction = self
+                    .simple_vertex_fraction(v.uv0)
+                    .ok_or("unrepresented simple top height sample")?;
+                let depth = 0.003_f32.max(nominal * fraction);
+                let result = p + normal * depth;
+                if !result.is_finite() {
+                    return Err("invalid displaced simple top vertex".into());
+                }
+                Ok(result)
+            })
+            .collect()
+    }
     pub fn pair_fits(a: SnowHeightfieldRect, b: SnowHeightfieldRect) -> bool {
         a.byte_len()
             .ok()
@@ -1362,7 +1473,35 @@ pub struct SnowSimpleContourRun {
     /// tangent texel from this coordinate, not from length*t alone.
     pub uv_a: [f32; 2],
     pub uv_b: [f32; 2],
+    /// Original fixed Earth triangle supports and physical interpolation
+    /// weights at the two ends; source triangles may differ. The simple
+    /// chord stays unsplit, but its top endpoints can now close precisely
+    /// against the actual displaced fixed top, not an independent mask
+    /// sample at the boundary point.
+    pub support_a: [u32; 3],
+    pub weights_a: [f32; 3],
+    pub support_b: [u32; 3],
+    pub weights_b: [f32; 3],
 }
+impl SnowSimpleContourRun {
+    /// The caller must pass the actual same immutable page revision's fixed
+    /// displaced vertex array. Re-evaluate retained runs after any new
+    /// canonical revision, even if a run's local owner tile did not change.
+    pub fn interpolated_tops(&self, vertices: &[Vec3]) -> Option<[Vec3; 2]> {
+        let point = |ids: [u32; 3], w: [f32; 3]| {
+            let a = *vertices.get(ids[0] as usize)?;
+            let b = *vertices.get(ids[1] as usize)?;
+            let c = *vertices.get(ids[2] as usize)?;
+            let p = a * w[0] + b * w[1] + c * w[2];
+            p.is_finite().then_some(p)
+        };
+        Some([
+            point(self.support_a, self.weights_a)?,
+            point(self.support_b, self.weights_b)?,
+        ])
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SnowSimpleContourExtraction {
     pub rebuilt_tiles: Vec<FrostTileKey>,
@@ -1376,52 +1515,56 @@ impl WallSupportIndex {
         &self,
         page: &SnowHeightfieldPage,
         p: DVec2,
-    ) -> Result<(DVec3, DVec3, [f32; 2]), String> {
+    ) -> Result<(DVec3, DVec3, [f32; 2], [u32; 3], [f32; 3]), String> {
         let (lo, hi) = (
             self.bin(p - DVec2::splat(CONTOUR_EPS)),
             self.bin(p + DVec2::splat(CONTOUR_EPS)),
         );
-        let mut candidates = Vec::new();
+        // Same smallest valid immutable source triangle as the old sorted
+        // candidate search, without allocating/sorting a vector per endpoint.
+        let mut best: Option<(usize, [f64; 3])> = None;
         for y in lo[1]..=hi[1] {
             for x in lo[0]..=hi[0] {
-                candidates.extend_from_slice(&self.bins[(y * self.side + x) as usize]);
+                for &id in &self.bins[(y * self.side + x) as usize] {
+                    if best.is_some_and(|(old, _)| id >= old) {
+                        continue;
+                    }
+                    let t = &self.tris[id];
+                    let Some(q) = t.chart_weights(p) else {
+                        continue;
+                    };
+                    if q.iter().any(|&v| !v.is_finite() || v < -1e-8) {
+                        continue;
+                    }
+                    let mut w = std::array::from_fn::<_, 3, _>(|i| q[i].max(0.) / t.major[i]);
+                    let sum = w.iter().sum::<f64>();
+                    if !sum.is_finite() || sum <= 0. {
+                        continue;
+                    }
+                    for value in &mut w {
+                        *value /= sum;
+                    }
+                    best = Some((id, w));
+                }
             }
         }
-        candidates.sort_unstable();
-        candidates.dedup();
-        for id in candidates {
-            let t = &self.tris[id];
-            let Some(q) = t.chart_weights(p) else {
-                continue;
-            };
-            if q.iter().any(|&v| !v.is_finite() || v < -1e-8) {
-                continue;
-            }
-            let mut w = std::array::from_fn::<_, 3, _>(|i| q[i].max(0.) / t.major[i]);
-            let sum = w.iter().sum::<f64>();
-            if !sum.is_finite() || sum <= 0. {
-                continue;
-            }
-            for value in &mut w {
-                *value /= sum;
-            }
-            let [a, b, c] = t.ids.map(|i| page.mesh.vertices[i as usize]);
-            let body = a.body_position
-                + (b.body_position - a.body_position) * w[1]
-                + (c.body_position - a.body_position) * w[2];
-            let normal = (a.body_normal * w[0] + b.body_normal * w[1] + c.body_normal * w[2])
-                .try_normalize()
-                .ok_or("invalid simple contour normal")?;
-            let uv = [
-                (p.x / f64::from(page.rect.width)).clamp(0., 1.) as f32,
-                (p.y / f64::from(page.rect.height)).clamp(0., 1.) as f32,
-            ];
-            if !body.is_finite() {
-                return Err("invalid simple contour endpoint".into());
-            }
-            return Ok((body, normal, uv));
+        let (id, w) = best.ok_or("unrepresented simple contour endpoint")?;
+        let ids = self.tris[id].ids;
+        let [a, b, c] = ids.map(|i| page.mesh.vertices[i as usize]);
+        let body = a.body_position
+            + (b.body_position - a.body_position) * w[1]
+            + (c.body_position - a.body_position) * w[2];
+        let normal = (a.body_normal * w[0] + b.body_normal * w[1] + c.body_normal * w[2])
+            .try_normalize()
+            .ok_or("invalid simple contour normal")?;
+        let uv = [
+            (p.x / f64::from(page.rect.width)).clamp(0., 1.) as f32,
+            (p.y / f64::from(page.rect.height)).clamp(0., 1.) as f32,
+        ];
+        if !body.is_finite() {
+            return Err("invalid simple contour endpoint".into());
         }
-        Err("unrepresented simple contour endpoint".into())
+        Ok((body, normal, uv, ids, w.map(|v| v as f32)))
     }
     fn simple_run(
         &self,
@@ -1491,8 +1634,8 @@ impl WallSupportIndex {
         } else {
             (upper, lower)
         };
-        let (body_a, normal_a, uv_a) = self.simple_endpoint(page, a)?;
-        let (body_b, normal_b, uv_b) = self.simple_endpoint(page, b)?;
+        let (body_a, normal_a, uv_a, support_a, weights_a) = self.simple_endpoint(page, a)?;
+        let (body_b, normal_b, uv_b, support_b, weights_b) = self.simple_endpoint(page, b)?;
         if body_a.distance_squared(body_b) <= 1e-16 {
             return Err("degenerate simple contour run".into());
         }
@@ -1512,6 +1655,10 @@ impl WallSupportIndex {
             normal_b,
             uv_a,
             uv_b,
+            support_a,
+            weights_a,
+            support_b,
+            weights_b,
         });
         Ok(())
     }
@@ -2019,6 +2166,60 @@ mod tests {
             .collect::<Vec<_>>();
         rebuilt.extend(local.records);
         assert_eq!(rebuilt, full.records);
+    }
+
+    #[test]
+    fn simple_wall_top_uses_fixed_displaced_support_not_independent_boundary_sample() {
+        let terrain = ForestTerrain::new(72, 2000.).unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let g = geometry(&terrain, grid, grid.cell_for(DVec3::Z).unwrap());
+        let mut frost = FrostSurface::new_compact(2000., 4096).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(g.spec, frost.face_resolution()).unwrap();
+        let c = FrostCell {
+            face: rect.face,
+            x: rect.x0 + rect.width / 2 + 2,
+            y: rect.y0 + rect.height / 2 + 2,
+        };
+        frost
+            .apply_disc(frost.cell_direction(c).unwrap(), 0.001, FULL_FROST)
+            .unwrap();
+        let page = SnowHeightfieldPage::build_full_chunk(&g, &frost, 1).unwrap();
+        let frame =
+            LocalFrame::from_axes(g.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z).unwrap();
+        let vertices = page.simple_displaced_vertices(frame, 0.15).unwrap();
+        let runs = page
+            .extract_simple_edges(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        assert!(!runs.records.is_empty());
+        let c_uv = [
+            (f64::from(c.x - rect.x0) + 0.5) / f64::from(rect.width),
+            (f64::from(c.y - rect.y0) + 0.5) / f64::from(rect.height),
+        ]
+        .map(|v| v as f32);
+        assert!(page.simple_vertex_fraction(c_uv).unwrap() < 1e-4);
+        let mut corrected = false;
+        for r in runs.records {
+            let tops = r.interpolated_tops(&vertices).unwrap();
+            // Actual supported fixed vertex interpolation differs from the
+            // old direct boundary-height sample on this thin local opening.
+            let direct = (r.body_a - g.chunk_origin_body).as_vec3()
+                + r.normal_a.as_vec3()
+                    * 0.003_f32.max(0.15 * page.simple_vertex_fraction(r.uv_a).unwrap());
+            corrected |= tops[0].distance(direct) > 0.01;
+            let weights = r.weights_a;
+            assert!((weights.iter().sum::<f32>() - 1.).abs() < 1e-6);
+            let ids = r.support_a;
+            assert_eq!(
+                tops[0],
+                vertices[ids[0] as usize] * weights[0]
+                    + vertices[ids[1] as usize] * weights[1]
+                    + vertices[ids[2] as usize] * weights[2]
+            );
+        }
+        assert!(
+            corrected,
+            "fixture must expose the old mismatched local wall top"
+        );
     }
 
     #[test]
