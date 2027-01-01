@@ -31,6 +31,14 @@ import bevy_pbr::decal::clustered::apply_decals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var<uniform> origin_body: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var<uniform> snow_tint: vec4<f32>;
 const SHELL_BIAS_M: f32 = 0.003;
+@if(SNOW_CONTOUR_WALL)
+struct ContourWallRecord {
+    support0:vec4<f32>, support1:vec4<f32>, support2:vec4<f32>,
+    uv_oct0:vec4<f32>, uv_oct1:vec4<f32>, uv_oct2:vec4<f32>,
+    bary_a:vec4<f32>, bary_b:vec4<f32>, edge_texels:vec4<f32>, outward:vec4<f32>,
+}
+@if(SNOW_CONTOUR_WALL)
+@group(constants::MATERIAL_BIND_GROUP) @binding(115) var<storage,read> contour_walls:array<ContourWallRecord>;
 
 fn frost_byte(texel: vec2<i32>) -> u32 {
     // Unorm R8 round-trip is exact for all 256 distinct byte values. No linear
@@ -82,10 +90,65 @@ fn displaced(p:vec3<f32>,uv:vec2<f32>,normal:vec3<f32>)->vec3<f32> {
     let depth=max(SHELL_BIAS_M, center_and_depth.w*vertex_fraction(uv));
     return p+normal*depth;
 }
+@if(SNOW_CONTOUR_WALL)
+struct ContourVertex { position:vec3<f32>, normal:vec3<f32>, id:f32, }
+@if(SNOW_CONTOUR_WALL)
+fn wall_texels_live(record:ContourWallRecord)->bool {
+    // Record contains exact positive/zero neighboring texels (may be gutters)
+    // from the same immutable texture frontier. Old/stale records must never
+    // create inactive or phantom shadow walls.
+    let pair=vec4<i32>(record.edge_texels);
+    let upper=vec2<i32>(core_and_visible.xy)+vec2<i32>(1);
+    if any(pair.xy<vec2<i32>(0)) || any(pair.zw<vec2<i32>(0)) {return false;}
+    if any(pair.xy>upper) || any(pair.zw>upper) {return false;}
+    return frost_byte(pair.xy)>0u && frost_byte(pair.zw)==0u;
+}
+@if(SNOW_CONTOUR_WALL)
+fn wall_vertex(slot:vec2<f32>)->ContourVertex {
+    let index=u32(slot.x);
+    if index>=arrayLength(&contour_walls) {
+        return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x);
+    }
+    let record=contour_walls[index];
+    let p0=record.support0.xyz;let p1=record.support1.xyz;let p2=record.support2.xyz;
+    // DO NOT evaluate a new height at the boundary point: the actual top is
+    // a rasterized triangle of the THREE displaced shared source vertices.
+    // Barycentric interpolation of those same vertices is exactly its line.
+    let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw));
+    let t1=displaced(p1,record.uv_oct1.xy,decode_normal(record.uv_oct1.zw));
+    let t2=displaced(p2,record.uv_oct2.xy,decode_normal(record.uv_oct2.zw));
+    let a=record.bary_a.xyz;let b=record.bary_b.xyz;
+    let bottom_a=p0*a.x+p1*a.y+p2*a.z;
+    let bottom_b=p0*b.x+p1*b.y+p2*b.z;
+    let top_a=t0*a.x+t1*a.y+t2*a.z;
+    let top_b=t0*b.x+t1*b.y+t2*b.z;
+    let along=bottom_b-bottom_a;
+    let rise=(top_a-bottom_a)+(top_b-bottom_b);
+    let cross_n=cross(along,rise);
+    var n=record.outward.xyz;
+    if dot(cross_n,cross_n)>1e-14 {
+        n=normalize(cross_n);
+        if dot(n,record.outward.xyz)<0.0 {n=-n;}
+    }
+    let corner=u32(slot.y);
+    var point=bottom_a;
+    if corner==1u {point=bottom_b;}
+    if corner==2u {point=top_a;}
+    if corner==3u {point=top_b;}
+    return ContourVertex(point,n,slot.x);
+}
 @vertex
 fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     let raw=pass_io::decompress_vertex(v,v.instance_index);
+    @if(SNOW_CONTOUR_WALL)
+    let wall=wall_vertex(raw.uv);
+    @if(SNOW_CONTOUR_WALL)
+    let normal=wall.normal;
+    @if(SNOW_CONTOUR_WALL)
+    let p=wall.position;
+    @if(!SNOW_CONTOUR_WALL)
     let normal=decode_normal(raw.uv_b);
+    @if(!SNOW_CONTOUR_WALL)
     let p=displaced(raw.position,raw.uv,normal);
     let model=mesh_functions::get_world_from_local(v.instance_index);
     var out:pass_io::VertexOutput;
@@ -101,6 +164,9 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     out.world_tangent=mesh_functions::mesh_tangent_local_to_world(model,raw.tangent,v.instance_index);
     out.uv=raw.uv;
     out.uv_b=raw.uv_b;
+    @if(SNOW_CONTOUR_WALL)
+    out.color=vec4<f32>(wall.id,0.0,1.0,1.0);
+    @if(!SNOW_CONTOUR_WALL)
     out.color=raw.color;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index=v.instance_index;
@@ -116,14 +182,18 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
 }
 fn require_visible_frost(projective:vec4<f32>) {
     if core_and_visible.z == 0u || projective.z<=0.0 {discard;}
-    let uv=projective.xy/projective.z;
-    // The true chart is a homogeneous ratio on each original support
-    // triangle; projection must not be inferred from displaced position.
-    // A small tolerance covers only arithmetic drift at admitted page edges.
-    if any(uv<vec2<f32>(-0.00001)) || any(uv>vec2<f32>(1.00001)) {discard;}
-    if frost_byte(page_texel(uv))==0u {discard;}
+    @if(SNOW_CONTOUR_WALL) {
+        let id=u32(round(projective.x));
+        if id>=arrayLength(&contour_walls) {discard;}
+        if !wall_texels_live(contour_walls[id]) {discard;}
+    }
+    @if(!SNOW_CONTOUR_WALL) {
+        let uv=projective.xy/projective.z;
+        // Projective ratio on the original support, not displaced position.
+        if any(uv<vec2<f32>(-0.00001)) || any(uv>vec2<f32>(1.00001)) {discard;}
+        if frost_byte(page_texel(uv))==0u {discard;}
+    }
 }
-
 // Prepass/Shadow: same vertex displacement and exact coverage guard, both
 // the output-producing prepass and depth-only void fragment permutations.
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)

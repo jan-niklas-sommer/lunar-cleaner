@@ -3,12 +3,23 @@
 //! The caller publishes an exact immutable R8 page and an Earth-conforming
 //! static shell (position/normal/UV0/UV1/projective COLOR). No CPU remesh per heat.
 use bevy::{
+    asset::RenderAssetUsages,
     camera::primitives::Aabb,
     material::OpaqueRendererMethod,
     math::Vec3A,
-    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
+    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    pbr::{
+        ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+        MaterialPlugin,
+    },
     prelude::*,
-    render::render_resource::{AsBindGroup, TextureDimension, TextureFormat},
+    render::{
+        render_resource::{
+            AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
+            TextureFormat,
+        },
+        storage::ShaderBuffer,
+    },
     shader::ShaderRef,
 };
 
@@ -87,10 +98,197 @@ pub type SnowHeightfieldMaterial = ExtendedMaterial<StandardMaterial, SnowHeight
 pub struct SnowHeightfieldPlugin;
 impl Plugin for SnowHeightfieldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<SnowHeightfieldMaterial>::default());
+        app.add_plugins((
+            MaterialPlugin::<SnowHeightfieldMaterial>::default(),
+            MaterialPlugin::<SnowContourWallMaterial>::default(),
+        ));
     }
 }
 
+/// The contour-wall prototype is a bounded visual closure only. The identical
+/// original top material and texture remain the render owner; each wall uses
+/// one reusable unit quad slot and one ten-vec4 storage record, not a second
+/// terrain mesh or authoritative frost representation.
+pub const MAX_SNOW_CONTOUR_WALL_SEGMENTS: usize = 32_768;
+pub const SNOW_CONTOUR_WALL_RECORD_BYTES: usize = 160;
+#[derive(Clone, Copy, Debug)]
+pub struct SnowContourWallRecord {
+    // Exactly ten aligned WGSL vec4<f32> rows. Float32 integral texel indexes
+    // in the final row are exact because the page dimensions are <=8192.
+    rows: [[f32; 4]; 10],
+}
+impl SnowContourWallRecord {
+    /// Both endpoints must lie in the same actual indexed support triangle.
+    /// The caller splits the canonical cell edge at every triangle crossing.
+    /// Support positions/UVs/oct normals must be the exact same *local f32*
+    /// vertex values used by the top material, not recalculated terrain.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        support_positions: [Vec3; 3],
+        support_uv: [Vec2; 3],
+        support_oct_normals: [Vec2; 3],
+        bary_a: Vec3,
+        bary_b: Vec3,
+        positive_texel: UVec2,
+        zero_texel: UVec2,
+        outward: Vec3,
+    ) -> Option<Self> {
+        let weights_ok = |w: Vec3| {
+            w.is_finite()
+                && w.min_element() >= -1e-5
+                && w.max_element() <= 1.00001
+                && (w.element_sum() - 1.).abs() <= 1e-5
+        };
+        let uv_ok =
+            |v: &Vec2| v.is_finite() && v.min_element() >= -1e-5 && v.max_element() <= 1.00001;
+        if !weights_ok(bary_a)
+            || !weights_ok(bary_b)
+            || positive_texel == zero_texel
+            || positive_texel.max_element() >= MAX_TEXTURE_SIDE
+            || zero_texel.max_element() >= MAX_TEXTURE_SIDE
+            || !support_positions.iter().all(|v| v.is_finite())
+            || !support_uv.iter().all(uv_ok)
+            || support_oct_normals
+                .iter()
+                .any(|v| !v.is_finite() || v.abs().max_element() > 1.00001)
+            || !outward.is_finite()
+            || outward.length_squared() < 1e-10
+        {
+            return None;
+        }
+        let pos = |w: Vec3| {
+            support_positions[0] * w.x + support_positions[1] * w.y + support_positions[2] * w.z
+        };
+        if (pos(bary_a) - pos(bary_b)).length_squared() <= 1e-12 {
+            return None;
+        }
+        let pack = |i: usize| {
+            [
+                support_uv[i].x,
+                support_uv[i].y,
+                support_oct_normals[i].x,
+                support_oct_normals[i].y,
+            ]
+        };
+        let mut rows = [[0.; 4]; 10];
+        for i in 0..3 {
+            rows[i] = support_positions[i].extend(0.).to_array();
+            rows[3 + i] = pack(i);
+        }
+        rows[6] = bary_a.extend(0.).to_array();
+        rows[7] = bary_b.extend(0.).to_array();
+        rows[8] = [
+            positive_texel.x as f32,
+            positive_texel.y as f32,
+            zero_texel.x as f32,
+            zero_texel.y as f32,
+        ];
+        rows[9] = outward.normalize().extend(0.).to_array();
+        Some(Self { rows })
+    }
+}
+/// A compact storage buffer for the exact active contour records only. Use a
+/// distinct prepared buffer for a new immutable mask frontier; the owner swaps
+/// the prepared top + wall together, never partially modifies visible state.
+pub fn snow_contour_wall_buffer(records: &[SnowContourWallRecord]) -> Option<ShaderBuffer> {
+    if records.is_empty() || records.len() > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
+        return None;
+    }
+    let rows: Vec<[f32; 4]> = records.iter().flat_map(|r| r.rows).collect();
+    debug_assert_eq!(
+        rows.len() * 16,
+        records.len() * SNOW_CONTOUR_WALL_RECORD_BYTES
+    );
+    Some(ShaderBuffer::new(
+        rows,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    ))
+}
+/// Build once per bounded capacity. The rendered positions are derived by the
+/// shared displacement shader; these dummy positions never represent terrain.
+/// The caller MUST install the exact precomputed padded page AABB on this mesh.
+/// Select a reusable slot tier only when the current active count outgrows the
+/// previous one. Pristine pages need no wall draw or buffer; small melts do not
+/// allocate or issue the maximum 131k vertices. Over-cap remains a hard gate.
+pub fn snow_contour_wall_capacity(active: usize) -> Option<usize> {
+    if active == 0 {
+        return Some(0);
+    }
+    [256, 1024, 4096, 16384, MAX_SNOW_CONTOUR_WALL_SEGMENTS]
+        .into_iter()
+        .find(|&n| n >= active)
+}
+pub fn snow_contour_wall_mesh(capacity: usize) -> Option<Mesh> {
+    if capacity == 0 || capacity > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
+        return None;
+    }
+    let mut uv = Vec::with_capacity(capacity * 4);
+    let mut indices = Vec::with_capacity(capacity * 6);
+    for id in 0..capacity as u32 {
+        let start = id * 4;
+        // 0/1 bottom A/B, 2/3 displaced top A/B; all are exact integer f32.
+        for corner in 0..4 {
+            uv.push([id as f32, corner as f32]);
+        }
+        indices.extend([start, start + 1, start + 2, start + 2, start + 1, start + 3]);
+    }
+    let n = capacity * 4;
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.; 3]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.; 2]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.; 4]; n])
+        .with_inserted_indices(Indices::U32(indices)),
+    )
+}
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct SnowContourWallExtension {
+    #[storage(115, read_only)]
+    walls: Handle<ShaderBuffer>,
+}
+impl MaterialExtension for SnowContourWallExtension {
+    // Inherit precisely the four actual shader paths from the existing top
+    // material. An additional specialization only compiles wall reconstruction
+    // and record-based coverage; no top-only bind group now needs storage.
+    fn enable_oit() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor
+            .vertex
+            .shader_defs
+            .push("SNOW_CONTOUR_WALL".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("SNOW_CONTOUR_WALL".into());
+        }
+        Ok(())
+    }
+}
+pub type SnowContourWallMaterial =
+    ExtendedMaterial<SnowHeightfieldMaterial, SnowContourWallExtension>;
+pub fn snow_contour_wall_material(
+    mut top: SnowHeightfieldMaterial,
+    buffer: Handle<ShaderBuffer>,
+) -> SnowContourWallMaterial {
+    // Real geometry encloses the snow edge; both sides render (winding of
+    // canonical face edge may reverse). The shader orients the outward normal.
+    top.base.cull_mode = None;
+    top.base.double_sided = true;
+    ExtendedMaterial {
+        base: top,
+        extension: SnowContourWallExtension { walls: buffer },
+    }
+}
 fn valid_core(core: UVec2) -> bool {
     core.min_element() > 0
         && core.max_element() <= MAX_TEXTURE_SIDE - 2
@@ -322,6 +520,116 @@ mod tests {
         let mixed = a.lerp(b, 0.5);
         assert!((mixed.x / mixed.z - 0.6).abs() < 1e-6);
         assert!((mixed.y / mixed.z - 0.4).abs() < 1e-6);
+    }
+    #[test]
+    fn wall_buffer_has_exact_storage_stride_and_fixed_quad_slots() {
+        let create = |a, b, pos, zero| {
+            SnowContourWallRecord::new(
+                [Vec3::ZERO, Vec3::X, Vec3::Z],
+                [Vec2::ZERO, Vec2::X, Vec2::Y],
+                [Vec2::Y; 3],
+                a,
+                b,
+                pos,
+                zero,
+                Vec3::X,
+            )
+        };
+        let a = Vec3::new(0.5, 0.5, 0.);
+        let b = Vec3::new(0., 0.5, 0.5);
+        let pos = UVec2::new(3, 5);
+        let zero = UVec2::new(4, 5);
+        let r = create(a, b, pos, zero).unwrap();
+        assert!(create(a, a, pos, zero).is_none());
+        assert!(create(a, b, pos, pos).is_none());
+        assert!(create(a, b, UVec2::splat(8192), zero).is_none());
+        assert!(create(Vec3::splat(1.), b, pos, zero).is_none());
+        assert_eq!(r.rows[8], [3., 5., 4., 5.]);
+        let buffer = snow_contour_wall_buffer(&[r, r]).unwrap();
+        let rows = buffer.cast_slice::<[f32; 4]>().unwrap();
+        assert_eq!(rows.len() * 16, 2 * SNOW_CONTOUR_WALL_RECORD_BYTES);
+        assert_eq!(rows[8], r.rows[8]);
+        assert_eq!(rows[18], r.rows[8]);
+        assert!(snow_contour_wall_buffer(&[]).is_none());
+        let mesh = snow_contour_wall_mesh(2).unwrap();
+        assert_eq!(mesh.count_vertices(), 8);
+        assert_eq!(mesh.indices().unwrap().len(), 12);
+        assert_eq!(snow_contour_wall_capacity(0), Some(0));
+        assert_eq!(snow_contour_wall_capacity(1), Some(256));
+        assert_eq!(snow_contour_wall_capacity(257), Some(1024));
+        assert_eq!(
+            snow_contour_wall_capacity(16385),
+            Some(MAX_SNOW_CONTOUR_WALL_SEGMENTS)
+        );
+        assert_eq!(
+            snow_contour_wall_capacity(MAX_SNOW_CONTOUR_WALL_SEGMENTS + 1),
+            None
+        );
+        assert!(snow_contour_wall_mesh(0).is_none());
+        assert!(snow_contour_wall_mesh(MAX_SNOW_CONTOUR_WALL_SEGMENTS + 1).is_none());
+        let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) =
+            mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("missing wall slot stream")
+        };
+        assert_eq!(
+            uv.as_slice(),
+            &[
+                [0., 0.],
+                [0., 1.],
+                [0., 2.],
+                [0., 3.],
+                [1., 0.],
+                [1., 1.],
+                [1., 2.],
+                [1., 3.]
+            ]
+        );
+    }
+    #[test]
+    fn wall_endpoint_interpolates_shared_displaced_triangle_not_local_mask_value() {
+        // Mixed top vertices deliberately differ in height and normal. The
+        // actual wall top equals the raster triangle's barycentric line, not
+        // an independently displaced point on the transition cell edge.
+        let p = [Vec3::ZERO, Vec3::X, Vec3::Z];
+        let depth = [0.003, 0.2, 0.08];
+        let normals = [
+            Vec3::Y,
+            Vec3::new(0.1, 1., 0.).normalize(),
+            Vec3::new(0., 1., -0.1).normalize(),
+        ];
+        let t = std::array::from_fn::<_, 3, _>(|i| p[i] + normals[i] * depth[i]);
+        let a = Vec3::new(0.5, 0.5, 0.);
+        let b = Vec3::new(0., 0.5, 0.5);
+        let point = |vertices: [Vec3; 3], w: Vec3| {
+            vertices[0] * w.x + vertices[1] * w.y + vertices[2] * w.z
+        };
+        let top_a = point(t, a);
+        let top_b = point(t, b);
+        for step in 0..=16 {
+            let f = step as f32 / 16.;
+            let actual = top_a.lerp(top_b, f);
+            let shared = point(t, a.lerp(b, f));
+            assert!(
+                (actual - shared).length() < 1e-6,
+                "wall top departed shared triangle"
+            );
+        }
+        assert!((top_a - point(p, a)).length() > 0.05);
+    }
+    #[test]
+    fn wall_shader_uses_same_displacement_and_actual_two_texel_guard() {
+        let shader = include_str!("../../assets/forest_preview/global_snow_heightfield.wesl");
+        assert!(shader.contains("@binding(115) var<storage,read> contour_walls"));
+        assert!(shader.contains("frost_byte(pair.xy)>0u && frost_byte(pair.zw)==0u"));
+        assert!(
+            shader.contains(
+                "let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw));"
+            )
+        );
+        assert!(shader.contains("let top_a=t0*a.x+t1*a.y+t2*a.z;"));
+        assert!(shader.contains("let bottom_a=p0*a.x+p1*a.y+p2*a.z;"));
+        assert!(shader.contains("id>=arrayLength(&contour_walls)"));
     }
     #[test]
     fn all_passes_share_one_exact_guard_no_transparent_mode() {
