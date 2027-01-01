@@ -80,30 +80,65 @@ impl SnowJobKey {
     }
 }
 
-// A single bounded reciprocal active seam. Both row keys and edges are
-// captured before detached work; no independently publishable group member.
+// A bounded connected exact active seam group. The worker never grants a
+// permit to an independent member; the main owner validates geometry and
+// matches every row/frontier before atomic publication.
+pub(super) const MAX_ACTIVE_SNOW_GROUP:usize=6;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub(super) struct SnowPairKey {
-    pub rows:[SnowJobKey;2],
+pub(super) struct SnowGroupLink {
+    pub rows:[ChunkId;2],
     pub edges:[ChunkEdge;2],
 }
-impl SnowPairKey {
-    pub fn current(self,epoch:u64,active:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub(super) struct SnowGroupKey {
+    pub rows:Vec<SnowJobKey>,
+    pub links:Vec<SnowGroupLink>,
+}
+impl SnowGroupKey {
+    /// A valid bounded connected graph has unique actual row IDs and edge
+    /// endpoints, with canonical ascending reciprocal same-face link order.
+    /// Spatial adjacency itself is established by the central grid owner.
+    fn valid_shape(&self)->bool{
+        use std::collections::BTreeSet;
+        use crate::streaming::{ChunkEdge::*,ChunkLod};
+        let n=self.rows.len();
+        if !(2..=MAX_ACTIVE_SNOW_GROUP).contains(&n)||self.links.len()<n-1||self.links.len()>2*n{return false;}
+        let mut ids=BTreeSet::new();
+        if self.rows.iter().any(|r|r.staged||r.request.ticket.chunk!=r.id||r.request.spec.id!=r.id
+            ||r.request.spec.lod!=ChunkLod::Near||!ids.insert(r.id)){return false;}
+        let mut endpoints=BTreeSet::new();let mut pairs=BTreeSet::new();
+        for link in &self.links{
+            let [a,b]=link.rows;let [ea,eb]=link.edges;
+            if a>=b||!ids.contains(&a)||!ids.contains(&b)||!pairs.insert((a,b))
+                ||!matches!((ea,eb),(UMin,UMax)|(UMax,UMin)|(VMin,VMax)|(VMax,VMin))
+                ||!endpoints.insert((a,ea))||!endpoints.insert((b,eb)){return false;}
+        }
+        let mut reached=BTreeSet::from([self.rows[0].id]);
+        for _ in 0..n{
+            let old=reached.len();
+            for link in &self.links{let [a,b]=link.rows;
+                if reached.contains(&a)||reached.contains(&b){reached.insert(a);reached.insert(b);}
+            }
+            if reached.len()==old{break;}
+        }
+        reached.len()==n
+    }
+    pub fn current(&self,epoch:u64,active:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,
         staged:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,mut frontier:impl FnMut(ChunkId)->(u64,bool))->bool{
-        self.rows[0].id!=self.rows[1].id&&self.rows.into_iter().all(|key|{
-            let (f,pending)=frontier(key.id);!key.staged&&pending&&key.current(epoch,active,staged,f,true)
+        self.valid_shape()&&self.rows.iter().all(|&key|{
+            let (f,pending)=frontier(key.id);pending&&key.current(epoch,active,staged,f,true)
         })
     }
 }
-pub(super) struct SnowPairReady {
+pub(super) struct SnowGroupReady {
     pub mesh:Option<Mesh>,
     pub refined:Vec<usize>,
-    pub seam:GlobalFrostOuterSeam,
+    pub seams:BTreeMap<ChunkEdge,GlobalFrostOuterSeam>,
 }
-pub(super) struct SnowPairResult {
-    pub key:SnowPairKey,
-    pub retry:[PendingSnowRefinement;2],
-    pub candidate:Result<[SnowPairReady;2],String>,
+pub(super) struct SnowGroupResult {
+    pub key:SnowGroupKey,
+    pub retry:Vec<PendingSnowRefinement>,
+    pub candidate:Result<Vec<SnowGroupReady>,String>,
 }
 pub(super) struct SnowAsyncResult {
     pub(super) key: SnowJobKey,
@@ -167,15 +202,15 @@ fn profile_enabled() -> bool {
 pub(super) struct SnowAsync {
     epoch: u64,
     task: Option<Task<SnowAsyncResult>>,
-    pair_task:Option<Task<SnowPairResult>>,
-    opened:BTreeMap<ChunkId,(ChunkId,ChunkEdge)>,
+    group_task:Option<Task<SnowGroupResult>>,
+    opened:BTreeMap<(ChunkId,ChunkEdge),ChunkId>,
 }
 impl SnowAsync {
     pub(super) fn epoch(&self) -> u64 {
         self.epoch
     }
     pub(super) fn busy(&self) -> bool {
-        self.task.is_some()||self.pair_task.is_some()
+        self.task.is_some()||self.group_task.is_some()
     }
 
     pub(super) fn page_overflow_diagnostic_enabled()->bool {
@@ -238,27 +273,55 @@ impl SnowAsync {
         }));
     }
 
-    pub(super) fn submit_pair(&mut self,key:SnowPairKey,mut retry:[PendingSnowRefinement;2],
-        work:impl FnOnce(&mut[PendingSnowRefinement;2])->Result<[SnowPairReady;2],String>+Send+'static){
-        assert!(!self.busy()&&key.rows.iter().all(|r|r.epoch==self.epoch&&!r.staged));
-        self.pair_task=Some(AsyncComputeTaskPool::get().spawn(async move{
-            let candidate=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||work(&mut retry)))
-                .unwrap_or_else(|_|{for r in &mut retry{r.cache.clear();}Err("detached active snow seam pair panicked".into())});
-            SnowPairResult{key,retry,candidate}
+    pub(super) fn submit_group(&mut self,key:SnowGroupKey,mut retry:Vec<PendingSnowRefinement>,
+        work:impl FnOnce(&mut[PendingSnowRefinement])->Result<Vec<SnowGroupReady>,String>+Send+'static){
+        assert!(!self.busy()&&key.valid_shape()&&key.rows.len()==retry.len()
+            &&key.rows.iter().zip(&retry).all(|(r,retry)|r.epoch==self.epoch&&r.parent==retry.parent
+                &&r.request==retry.request&&r.frontier==retry.local_frontier));
+        self.group_task=Some(AsyncComputeTaskPool::get().spawn(async move{
+            let started=Instant::now();
+            let candidate=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+                #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+                let _game_cpu_span=forest_perf_probe::trace_markers_enabled().then(||
+                    bevy::log::info_span!(target:"forest_planet_global_play","game_snow_group_worker_compute").entered());
+                work(&mut retry)
+            })).unwrap_or_else(|_|{
+                // Panic is not a request for additional graph edges. Clear
+                // private expansion witnesses before the genuine error.
+                for r in &mut retry{r.cache.clear();r.seam=Default::default();}
+                Err("detached active snow seam group panicked".into())
+            });
+            let candidate=match candidate{
+                Ok(rows) if rows.len()!=key.rows.len()=>{
+                    for r in &mut retry{r.cache.clear();r.seam=Default::default();}
+                    Err("detached active snow seam group returned wrong row count".into())
+                },
+                other=>other,
+            };
+            if profile_enabled(){bevy::log::info!("E247_SNOW_ASYNC_GROUP_RESULT rows={} links={} outcome={} worker_us={}",key.rows.len(),key.links.len(),if candidate.is_ok(){"ready"}else{"deferred_or_error"},started.elapsed().as_micros());}
+            SnowGroupResult{key,retry,candidate}
         }));
     }
-    pub(super) fn poll_pair(&mut self)->Option<SnowPairResult>{
-        let result=block_on(poll_once(self.pair_task.as_mut()?));
-        if result.is_some(){self.pair_task=None;}
+    pub(super) fn poll_group(&mut self)->Option<SnowGroupResult>{
+        let result=block_on(poll_once(self.group_task.as_mut()?));
+        if result.is_some(){self.group_task=None;}
         result
     }
-    pub(super) fn opened_edge(&self,id:ChunkId)->Option<(ChunkId,ChunkEdge)>{self.opened.get(&id).copied()}
-    pub(super) fn has_open_edge(&self,id:ChunkId)->bool{self.opened.contains_key(&id)}
-    pub(super) fn mark_open_pair(&mut self,key:SnowPairKey){
-        for i in 0..2{self.opened.insert(key.rows[i].id,(key.rows[1-i].id,key.edges[i]));}
+    pub(super) fn opened_edges(&self,id:ChunkId)->Vec<(ChunkId,ChunkEdge)>{
+        self.opened.range((id,ChunkEdge::UMin)..=(id,ChunkEdge::VMax)).map(|(&(_,edge),&peer)|(peer,edge)).collect()
+    }
+    pub(super) fn has_open_edge(&self,id:ChunkId)->bool{self.opened.range((id,ChunkEdge::UMin)..=(id,ChunkEdge::VMax)).next().is_some()}
+    pub(super) fn mark_open_group(&mut self,key:&SnowGroupKey){
+        assert!(key.valid_shape());
+        // Never overwrite another already-published dependency. The exact
+        // geometry owner includes all linked neighbours before publication.
+        for link in &key.links{for i in 0..2{
+            assert!(self.opened.get(&(link.rows[i],link.edges[i])).is_none_or(|peer|*peer==link.rows[1-i]));
+        }}
+        for link in &key.links{for i in 0..2{self.opened.insert((link.rows[i],link.edges[i]),link.rows[1-i]);}}
     }
     pub(super) fn retain_open_pairs(&mut self,active:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>){
-        self.opened.retain(|id,(other,_)|active.contains_key(id)||active.contains_key(other));
+        self.opened.retain(|(id,_),other|active.contains_key(id)||active.contains_key(other));
     }
     pub(super) fn clear_open_pairs(&mut self){self.opened.clear();}
 
@@ -282,7 +345,7 @@ impl SnowAsync {
         if let Some(result) = self.poll() {
             result.report(false);
         }
-        let _=self.poll_pair();
+        let _=self.poll_group();
     }
 }
 
@@ -310,27 +373,56 @@ mod tests {
             },
         }
     }
+    fn group_three()->(SnowGroupKey,BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>){
+        let parent=Entity::PLACEHOLDER;
+        let rows=(1..=3).map(|id|{let id=ChunkId(id);SnowJobKey{epoch:3,staged:false,id,parent,request:request(id,1,1,32),frontier:u64::from(id.0)+4}}).collect::<Vec<_>>();
+        let active=rows.iter().map(|r|(r.id,(r.parent,r.request))).collect();
+        let links=vec![SnowGroupLink{rows:[ChunkId(1),ChunkId(2)],edges:[ChunkEdge::UMin,ChunkEdge::UMax]},
+            SnowGroupLink{rows:[ChunkId(2),ChunkId(3)],edges:[ChunkEdge::VMin,ChunkEdge::VMax]}];
+        (SnowGroupKey{rows,links},active)
+    }
     #[test]
-    fn reciprocal_active_pair_is_current_only_as_one_group(){
-        let a=ChunkId(1);let b=ChunkId(2);let parent=Entity::PLACEHOLDER;
-        let ar=request(a,1,1,32);let br=request(b,1,2,32);
-        let active=BTreeMap::from([(a,(parent,ar)),(b,(parent,br))]);
-        let staged=BTreeMap::new();
-        let key=SnowPairKey{rows:[SnowJobKey{epoch:3,staged:false,id:a,parent,request:ar,frontier:5},
-            SnowJobKey{epoch:3,staged:false,id:b,parent,request:br,frontier:7}],edges:[ChunkEdge::UMin,ChunkEdge::UMax]};
-        let current=|id|if id==a{(5,true)}else{(7,true)};
+    fn reciprocal_connected_group_is_current_only_as_an_atomic_set(){
+        let (key,active)=group_three();let a=ChunkId(1);let b=ChunkId(2);let c=ChunkId(3);
+        let staged=BTreeMap::new();let current=|id:ChunkId|(u64::from(id.0)+4,true);
         assert!(key.current(3,&active,&staged,current));
         assert!(!key.current(4,&active,&staged,current));
-        assert!(!key.current(3,&active,&staged,|id|if id==a{(6,true)}else{(7,true)}));
-        assert!(!key.current(3,&active,&staged,|id|if id==a{(5,true)}else{(7,false)}));
-        let mut missing=active.clone();missing.remove(&b);
-        assert!(!key.current(3,&missing,&staged,current));
-        let mut replaced=active.clone();replaced.insert(b,(parent,request(b,1,3,32)));
+        assert!(!key.current(3,&active,&staged,|id|if id==a{(6,true)}else{current(id)}));
+        assert!(!key.current(3,&active,&staged,|id|if id==c{(7,false)}else{current(id)}));
+        let mut missing=active.clone();missing.remove(&c);assert!(!key.current(3,&missing,&staged,current));
+        let mut replaced=active.clone();replaced.insert(b,(Entity::PLACEHOLDER,request(b,1,3,32)));
         assert!(!key.current(3,&replaced,&staged,current));
-        let mut scheduler=SnowAsync::default();scheduler.mark_open_pair(key);
-        assert_eq!(scheduler.opened_edge(a),Some((b,ChunkEdge::UMin)));
-        scheduler.retain_open_pairs(&missing);assert!(scheduler.has_open_edge(b));
-        scheduler.retain_open_pairs(&BTreeMap::new());assert!(!scheduler.has_open_edge(a)&&!scheduler.has_open_edge(b));
+        let mut scheduler=SnowAsync::default();scheduler.mark_open_group(&key);
+        assert_eq!(scheduler.opened_edges(b),vec![(a,ChunkEdge::UMax),(c,ChunkEdge::VMin)]);
+        scheduler.retain_open_pairs(&missing);assert!(scheduler.has_open_edge(c));
+        scheduler.retain_open_pairs(&BTreeMap::new());assert!(!scheduler.has_open_edge(a)&&!scheduler.has_open_edge(b)&&!scheduler.has_open_edge(c));
+    }
+    #[test]
+    fn group_shape_rejects_duplicate_endpoint_disconnected_and_excess_rows(){
+        let (key,_)=group_three();assert!(key.valid_shape());
+        let mut duplicate=key.clone();duplicate.rows.push(key.rows[0]);assert!(!duplicate.valid_shape());
+        let mut disconnected=key.clone();disconnected.links.pop();assert!(!disconnected.valid_shape());
+        let mut edge=key.clone();edge.links[1].edges=[ChunkEdge::UMax,ChunkEdge::UMin];assert!(!edge.valid_shape());
+        let mut wrong=key.clone();wrong.links[1].edges=[ChunkEdge::VMin,ChunkEdge::UMax];assert!(!wrong.valid_shape());
+        let mut excess=key.clone();excess.rows.resize(MAX_ACTIVE_SNOW_GROUP+1,key.rows[0]);assert!(!excess.valid_shape());
+    }
+    #[test]
+    fn group_worker_keeps_one_physical_slot_across_invalidation(){
+        use bevy::tasks::TaskPool;AsyncComputeTaskPool::get_or_init(TaskPool::new);
+        let (mut key,active)=group_three();let mut scheduler=SnowAsync::default();
+        for row in &mut key.rows{row.epoch=scheduler.epoch();}
+        let retries=key.rows.iter().map(|r|PendingSnowRefinement::take(None,r.parent,r.request,r.frontier)).collect();
+        let (send,receive)=std::sync::mpsc::channel();scheduler.submit_group(key.clone(),retries,move |rows|{
+            receive.recv_timeout(Duration::from_secs(2)).map_err(|e|e.to_string())?;
+            Ok(rows.iter().map(|_|SnowGroupReady{mesh:None,refined:Vec::new(),seams:BTreeMap::new()}).collect())
+        });
+        scheduler.invalidate();assert!(scheduler.busy());assert!(scheduler.poll().is_none());send.send(()).unwrap();
+        let deadline=Instant::now()+Duration::from_secs(3);let result=loop{
+            if let Some(result)=scheduler.poll_group(){break result;}
+            assert!(Instant::now()<deadline);std::thread::sleep(Duration::from_millis(1));
+        };
+        assert!(!scheduler.busy());assert!(result.candidate.is_ok_and(|rows|rows.len()==3));
+        assert!(!result.key.current(scheduler.epoch(),&active,&BTreeMap::new(),|id|(u64::from(id.0)+4,true)));
     }
 
     #[test]
