@@ -3238,6 +3238,19 @@
       ],
       "note": "Opt-in live paired-chunk heightfield render pilot, old renderer visible until actual prepared scene ready; no production replacement before native proof.",
       "updated": "2027-01-01T15:56:39+00:00"
+    },
+    {
+      "task": "SNOW-PILOT-QA-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_snow_heightfield_cpu.rs",
+        "examples/forest_snow_heightfield_probe.rs",
+        "examples/support/forest_snow_heightfield_proof.rs",
+        "tools/snow_heightfield/benchmark.py"
+      ],
+      "note": "Separate genuine zero/mixed-edge/low camera and shadows QA, actual frame measurements and immutable canonical parity. Separate tools path, no overlap with general benchmarking.",
+      "updated": "2027-01-01T15:57:01+00:00"
     }
   ],
   "acks": [
@@ -3478,5 +3491,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T15:56:46+00:00"
+  "reported_at": "2027-01-01T15:57:02+00:00"
 }
