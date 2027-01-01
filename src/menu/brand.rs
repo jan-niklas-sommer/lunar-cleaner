@@ -96,6 +96,55 @@ const CHECKBOXES:[&str;8]=states!("checkbox");
 pub const FOCUS_RING:&str="ui/alw/foundation/focus-ring.png";
 pub const BRAND_SEAL:&str="ui/alw/foundation/brand-seal.png";
 pub const LOGO:&str="ui/alw/foundation/logo.png";
+/// The approved hand-painted main-menu plaque is the one selection/readout
+/// surface of the whole game. Its snow, ice and ember caps are never stretched:
+/// every shape below is derived from those same pixels (tools/ui_art/platten.html).
+pub const PLAQUE:&str="ui/alw/foundation/plaque-ivory.png";
+pub const PLAQUE_SHORT:&str="ui/alw/foundation/plaque-short.png";
+pub const PLAQUE_FOCUS:&str="ui/alw/foundation/plaque-focus.png";
+pub const PLAQUE_SHORT_FOCUS:&str="ui/alw/foundation/plaque-short-focus.png";
+/// Large windows in the same painted frame: dark for maps and lists with
+/// cream lettering, ivory for pages that are read.
+pub const SHEET_NIGHT:&str="ui/alw/foundation/sheet-night.png";
+pub const SHEET_IVORY:&str="ui/alw/foundation/sheet-ivory.png";
+/// Readable accents on ivory. The light accents above are for dark ground.
+pub const IVORY_TEXT:Color=Color::srgb_u8(54,85,81);
+pub const IVORY_ACCENT:Color=Color::srgb_u8(131,57,38);
+pub const IVORY_SUCCESS:Color=Color::srgb_u8(38,92,66);
+
+#[allow(dead_code)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Plaque { Long, Short }
+#[allow(dead_code)]
+impl Plaque {
+    const LONG:Vec2=Vec2::new(2152.,526.);
+    const SHORT:Vec2=Vec2::new(540.,263.);
+    /// Below the narrowest authored shape both caps would overlap.
+    pub fn for_size(w:f32,h:f32)->Option<Self>{
+        if !w.is_finite()||!h.is_finite()||h<=0.{None}
+        else if w>=h*(Self::LONG.x/Self::LONG.y){Some(Self::Long)}
+        else if w>=h*(Self::SHORT.x/Self::SHORT.y){Some(Self::Short)}
+        else{None}
+    }
+    pub const fn path(self)->&'static str{match self{Self::Long=>PLAQUE,Self::Short=>PLAQUE_SHORT}}
+    pub const fn focus_path(self)->&'static str{match self{Self::Long=>PLAQUE_FOCUS,Self::Short=>PLAQUE_SHORT_FOCUS}}
+    fn sliced(border:[f32;4])->NodeImageMode{
+        NodeImageMode::Sliced(TextureSlicer{border:BorderRect::from(border),max_corner_scale:1.,..default()})
+    }
+    pub fn mode(self)->NodeImageMode{
+        Self::sliced(match self{Self::Long=>[500.,400.,120.,120.],Self::Short=>[250.,200.,60.,60.]})
+    }
+    /// Both outlines are half-size rasters with a 12px transparent margin.
+    pub fn focus_mode(self)->NodeImageMode{Self::sliced([262.,212.,72.,72.])}
+    /// Logical margin which puts the outline just outside a control.
+    pub fn focus_margin(height:f32)->f32{height*24./526.}
+}
+#[allow(dead_code)]
+pub fn sheet_mode()->NodeImageMode{
+    NodeImageMode::Sliced(TextureSlicer{border:BorderRect::from([200.,160.,136.,132.]),
+        max_corner_scale:NINE_SLICE_SCALE,..default()})
+}
+
 /// Only individually visually approved icon aliases may enter production.
 /// A selected size is part of the asset contract; the release manifest
 /// independently verifies each exact local file. Unapproved IDs use the
@@ -239,6 +288,18 @@ mod tests{
         assert_eq!(FONT_BODY,"fonts/FiraSans-Regular.ttf");assert_eq!(FONT_METRIC,"fonts/FiraMono-Medium.ttf");
         for (font,bytes) in [(FONT_DISPLAY,72492),(FONT_ACTION,132148)]{
             assert_eq!(std::fs::metadata(root.join(font)).unwrap().len(),bytes);
+        }
+    }
+    #[test]fn plaque_shapes_never_overlap_their_painted_caps(){
+        assert_eq!(Plaque::for_size(442.,76.),Some(Plaque::Long));
+        assert_eq!(Plaque::for_size(158.,58.),Some(Plaque::Short));
+        for (w,h) in [(76.,76.),(94.,50.),(f32::NAN,40.),(100.,0.)]{assert_eq!(Plaque::for_size(w,h),None);}
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for (path,w,h) in [(PLAQUE,2152,526),(PLAQUE_SHORT,540,263),(PLAQUE_FOCUS,1100,287),(PLAQUE_SHORT_FOCUS,563,287),
+            (SHEET_NIGHT,640,520),(SHEET_IVORY,640,520)]{
+            let png=std::fs::read(root.join(path)).unwrap();
+            let size=|at:usize|u32::from_be_bytes(png[at..at+4].try_into().unwrap());
+            assert_eq!((size(16),size(20)),(w,h),"{path}");
         }
     }
     #[test]fn all_materials_are_dedicated_nonempty_local_assets(){

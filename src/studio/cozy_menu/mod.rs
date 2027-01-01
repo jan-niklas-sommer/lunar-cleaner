@@ -75,9 +75,6 @@ impl Art {
         if k=="alw-sheet"{
             return brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).image(self.imgs[k].clone());
         }
-        if k=="alw-shop-sheet"{
-            return brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal).image(self.imgs[k].clone());
-        }
         if k=="alw-focus"{
             return brand::material(brand::SurfaceKind::Button,brand::Tone::Secondary,brand::State::Focus).image(self.imgs[k].clone());
         }
@@ -520,6 +517,13 @@ struct Primary;
 struct BrandedAction;
 #[derive(Component)]
 struct BrandedSelected;
+/// Main-menu presentation outside the title page: plain lettering on dark
+/// ground, the painted plaque only on the selection or the main action.
+#[derive(Component)]
+struct PlainAction;
+/// Small selectable tab which may use the short plaque on an ivory page.
+#[derive(Component)]
+struct ShortPlaque;
 /// Only true native Home choices get the cinematic, freestanding treatment.
 #[derive(Component)]
 struct HomeAction;
@@ -644,7 +648,10 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         ("icon-duo","ui/alw/menu/icon-duo.png"),
         ("icon-settings","ui/alw/menu/icon-settings.png"),
         ("icon-back","ui/alw/menu/icon-back.png"),
-        ("alw-plaque","ui/alw/foundation/plaque-ivory.png"),
+        ("alw-plaque",brand::PLAQUE),
+        ("alw-plaque-short",brand::PLAQUE_SHORT),
+        ("alw-plaque-focus",brand::PLAQUE_FOCUS),
+        ("alw-plaque-short-focus",brand::PLAQUE_SHORT_FOCUS),
         ("alw-setting-display","ui/alw/map_settings/setting-display.png"),
         ("alw-setting-graphics","ui/alw/map_settings/setting-graphics.png"),
         ("alw-setting-audio","ui/alw/map_settings/setting-audio.png"),
@@ -656,7 +663,6 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         ("alw-setting-bindings","ui/alw/map_settings/setting-bindings.png"),
         ("alw-setting-restore","ui/alw/map_settings/setting-restore.png"),
         ("alw-sheet",brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).path),
-        ("alw-shop-sheet",brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal).path),
         ("alw-focus",brand::FOCUS_RING),
         ("alw-fps-track",brand::material(brand::SurfaceKind::Track,brand::Tone::Secondary,brand::State::Normal).path),
         ("alw-fps-thumb",brand::material(brand::SurfaceKind::Thumb,brand::Tone::Secondary,brand::State::Normal).path),
@@ -1620,7 +1626,12 @@ fn rebuild(
         // Same root, navigation, InputFocus and owner; only the view's visual canvas differs.
         let layout=actual_shop_layout.expect("actual Shop page layout");
         let extent=layout.extent();
-        c.spawn((ChildOf(root),Sheet,ShopSheet(layout),Name::new("A Little Warmer equipment shop"),a.img("alw-shop-sheet"),
+        // The shop is a page of the main menu: no framed sheet, just its
+        // dark warm fade over the still visible world.
+        c.spawn((ChildOf(root),Name::new("Shop readability fade"),Pickable::IGNORE,
+            Node{position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),..default()},
+            shop_pages::backdrop()));
+        c.spawn((ChildOf(root),Sheet,ShopSheet(layout),Name::new("A Little Warmer equipment shop"),
             pos(0.,0.,extent.x,extent.y),Pickable::IGNORE)).id()
     }else{
         c.spawn((ChildOf(root),Sheet,Name::new("Leinenband mit Papierlage"),a.img("alw-sheet"),
@@ -2542,22 +2553,43 @@ fn validate(
 /// The original approved artwork is deliberately not stretched onto short
 /// category buttons. Bevy's nine-slice uses min(target/source) to scale caps:
 /// with width/height >= the source ratio that is precisely the height scale.
-fn plaque_fits(node:&Node)->bool{
-    matches!((node.width,node.height),(Val::Px(w),Val::Px(h)) if h>0.&&w>=h*(2152./526.))
+fn plaque_shape(node:&Node,short:bool)->Option<brand::Plaque>{
+    let (Val::Px(w),Val::Px(h))=(node.width,node.height) else{return None;};
+    brand::Plaque::for_size(w,h).filter(|p|short||*p==brand::Plaque::Long)
 }
-fn plaque_mode()->NodeImageMode{
-    NodeImageMode::Sliced(TextureSlicer{
-        border:BorderRect::from([500.,400.,120.,120.]),
-        max_corner_scale:1.,..default()
-    })
+fn plaque_key(shape:brand::Plaque)->&'static str{
+    match shape{brand::Plaque::Long=>"alw-plaque",brand::Plaque::Short=>"alw-plaque-short"}
 }
-fn branded_image(a:&Art,img:&mut ImageNode,tone:brand::Tone,state:brand::State,plaque:bool,tint:Color){
-    let chosen=if plaque{&a.imgs["alw-plaque"]}else{&a.brand_buttons[&(tone,state)]};
+fn branded_image(a:&Art,img:&mut ImageNode,tone:brand::Tone,state:brand::State,plaque:Option<brand::Plaque>,tint:Color){
+    let chosen=if let Some(shape)=plaque{&a.imgs[plaque_key(shape)]}else{&a.brand_buttons[&(tone,state)]};
     if img.image!=*chosen{
         img.image=chosen.clone();
-        img.image_mode=if plaque{plaque_mode()}else{a.button(tone,state).image_mode};
+        img.image_mode=if let Some(shape)=plaque{shape.mode()}else{a.button(tone,state).image_mode};
     }
     if img.color!=tint{img.color=tint;}
+}
+/// Keyboard/controller outline in the exact plaque silhouette. Controls too
+/// narrow for a plaque keep the existing focus frame.
+fn plaque_ring(c:&mut Commands,a:&Art,button:Entity,w:f32,h:f32)->Entity{
+    let ring=if let Some(shape)=brand::Plaque::for_size(w,h){
+        let m=brand::Plaque::focus_margin(h);
+        let key=match shape{brand::Plaque::Long=>"alw-plaque-focus",brand::Plaque::Short=>"alw-plaque-short-focus"};
+        c.spawn((ChildOf(button),Pickable::IGNORE,a.img(key).with_mode(shape.focus_mode()),pos(-m,-m,w+2.*m,h+2.*m))).id()
+    }else{image(c,button,a,"alw-focus",-2.,-2.,w+4.,h+4.)};
+    c.entity(ring).insert((Ring(button),Visibility::Hidden));
+    ring
+}
+/// Which picture, tint and lettering a plain control shows. Selection keeps
+/// its plaque while pressed or hovered; everything else stays unboxed.
+fn plain_visual(active:bool,hovered:bool,pressed:bool,disabled:bool)->(Color,Color){
+    if disabled{return(Color::NONE,brand::MUTED);}
+    if active{
+        let tint=if pressed{Color::srgb(0.86,0.84,0.80)}else if hovered{Color::srgb(1.06,1.05,1.02)}else{Color::WHITE};
+        return(tint,brand::INK);
+    }
+    if pressed{(Color::WHITE.with_alpha(0.62),brand::WARM)}
+    else if hovered{(Color::WHITE.with_alpha(0.40),brand::ICE)}
+    else{(Color::NONE,brand::CREAM)}
 }
 /// A single dedicated shadow on the existing visual button; it adds no
 /// pointer target, layout transform, animation loop, material owner or input.
@@ -2579,7 +2611,7 @@ fn style(
     focus: Res<InputFocus>,
     time:Res<Time>,
     mut buttons: Query<(
-        Entity,Has<Primary>,Has<BrandedAction>,Has<BrandedSelected>,Has<HomeAction>,Option<&Children>,
+        Entity,Has<Primary>,(Has<BrandedAction>,Has<PlainAction>,Has<ShortPlaque>),Has<BrandedSelected>,Has<HomeAction>,Option<&Children>,
         &Hovered,
         Has<Pressed>,
         Has<InteractionDisabled>,
@@ -2595,14 +2627,14 @@ fn style(
     let home_focus=focus.get().filter(|f|buttons.iter().any(|(entity,_,_,_,home,_,_,_,off,_,_,_)|entity==*f&&home&&!off))
         .or_else(||buttons.iter().filter_map(|(e,_,_,_,home,_,hover,pressed,off,_,_,_)|
             (home&&!off&&(hover.get()||pressed)).then_some(e)).min());
-    let plaque_ready=server.is_loaded_with_dependencies(a.imgs["alw-plaque"].id());
-    for (entity,primary,branded,selected,home,children,hover,press,off,node,mut img,shadow) in &mut buttons {
+    let plaque_ready=["alw-plaque","alw-plaque-short"].iter().all(|k|server.is_loaded_with_dependencies(a.imgs[*k].id()));
+    for (entity,primary,(branded,plain,short),selected,home,children,hover,press,off,node,mut img,shadow) in &mut buttons {
         let focused=focus.get()==Some(entity);
         if home{
             let active=home_focus==Some(entity);
             let (state,tint,mut label)=home_visual(active,hover.get(),press,off);
-            let plaque=plaque_ready&&active&&!off&&!press&&plaque_fits(node);
-            if plaque{label=brand::INK;}
+            let plaque=(plaque_ready&&active&&!off&&!press).then(||plaque_shape(node,false)).flatten();
+            if plaque.is_some(){label=brand::INK;}
             branded_image(&a,&mut img,brand::Tone::Primary,state,plaque,tint);
             style_glow(&mut c,entity,shadow,brand::VisualState{selected:active,focused,disabled:off,pressed:press,hovered:hover.get(),..default()});
             if let Some(children)=children{
@@ -2618,14 +2650,25 @@ fn style(
             }
             continue;
         }
+        if plain{
+            let active=primary||selected;
+            let (tint,label)=plain_visual(active,hover.get(),press,off);
+            let plaque=(plaque_ready&&active&&!off).then(||plaque_shape(node,true)).flatten();
+            let (tone,state)=if active{(brand::Tone::Primary,brand::State::Normal)}else{(brand::Tone::Secondary,brand::State::Hover)};
+            branded_image(&a,&mut img,tone,state,plaque,tint);
+            if let Some(children)=children{
+                for child in children.iter(){if let Ok((mut color,_))=ink.get_mut(child){color.set_if_neq(TextColor(label));}}
+            }
+            continue;
+        }
         if branded{
             let tone=if primary{brand::Tone::Primary}else{brand::Tone::Secondary};
             let visual=brand::VisualState{hovered:hover.get(),focused,pressed:press,selected,disabled:off,..default()};
             let state=visual.state();let mat=brand::material(brand::SurfaceKind::Button,tone,state);
-            let plaque=plaque_ready&&primary&&!off&&!press&&plaque_fits(node);
+            let plaque=(plaque_ready&&primary&&!off&&!press).then(||plaque_shape(node,short)).flatten();
             branded_image(&a,&mut img,tone,state,plaque,Color::WHITE);
             style_glow(&mut c,entity,shadow,visual);
-            let label=if plaque{brand::INK}else{mat.ink};
+            let label=if plaque.is_some(){brand::INK}else{mat.ink};
             if let Some(children)=children{
                 for child in children.iter(){if let Ok((mut color,_))=ink.get_mut(child){color.set_if_neq(TextColor(label));}}
             }
@@ -2694,11 +2737,17 @@ fn style(
 mod tests {
     #[test]
     fn painted_plaque_preserves_caps_and_rejects_small_categories(){
-        assert!(super::plaque_fits(&super::pos(0.,0.,442.,76.)));
-        assert!(super::plaque_fits(&super::pos(0.,0.,294.,50.)));
-        assert!(!super::plaque_fits(&super::pos(0.,0.,143.,50.)));
-        assert!(!super::plaque_fits(&super::pos(0.,0.,158.,76.)));
-        let NodeImageMode::Sliced(s)=super::plaque_mode()else{panic!("expected a sliced plaque")};
+        use super::{brand::Plaque,plaque_shape,pos};
+        for short in [false,true]{
+            assert_eq!(plaque_shape(&pos(0.,0.,442.,76.),short),Some(Plaque::Long));
+            assert_eq!(plaque_shape(&pos(0.,0.,294.,50.),short),Some(Plaque::Long));
+            assert_eq!(plaque_shape(&pos(0.,0.,76.,76.),short),None);
+        }
+        // Small categories use the short master, and only where asked for.
+        for tab in [pos(0.,0.,143.,50.),pos(0.,0.,158.,58.),pos(0.,0.,110.,52.)]{
+            assert_eq!(plaque_shape(&tab,false),None);assert_eq!(plaque_shape(&tab,true),Some(Plaque::Short));
+        }
+        let NodeImageMode::Sliced(s)=Plaque::Long.mode()else{panic!("expected a sliced plaque")};
         assert_eq!(s.border.min_inset.x,500.);assert_eq!(s.border.max_inset.x,400.);
         assert!((76./526.*500.-72.24335_f32).abs()<0.01);
     }
@@ -2720,6 +2769,15 @@ mod tests {
             assert!((left+scaled*0.5-s*0.5).length()<0.01);
             if layout==ShopLayout::Compact{assert!(50.*z>=48.);}
         }
+    }
+    #[test]
+    fn plain_shop_controls_follow_the_main_menu_states(){
+        use super::{brand,plain_visual};
+        assert_eq!(plain_visual(false,false,false,false),(Color::NONE,brand::CREAM));
+        assert_eq!(plain_visual(true,false,false,false),(Color::WHITE,brand::INK));
+        assert_eq!(plain_visual(true,true,true,true),(Color::NONE,brand::MUTED));
+        assert_eq!(plain_visual(false,true,false,false).1,brand::ICE);
+        assert_ne!(plain_visual(true,false,true,false).0,Color::WHITE);
     }
     #[test]
     fn cinematic_optional_actions_are_not_filled_and_unavailable_stays_dim() {

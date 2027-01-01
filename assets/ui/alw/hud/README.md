@@ -14,3 +14,5 @@ Original editable artwork: `paint.py` (Pillow offline generator, fixed seeds, or
 | track | 166×7 | 332×14 | Clipped, never stretched, actual meter fill |
 
 `python assets/ui/alw/hud/paint.py` recreates PNG art plus **static** 1280×720 before/after study (historical environment capture; identical illustrative labels; no native run, no economy evidence). Existing historic source capture is `docs/abnahme/natur-einbau/nahsicht.jpg`. E346 bank provides runtime equipment/status icons via exact role IDs.
+
+**01.01.2027:** `pouch`, `price`, `radio`, `instrument`, `scan`, `notice`, `track` und neu `vehicle` kommen jetzt aus `tools/ui_art/platten.html` (Hauptmenü-Plakette, dunkle Schrift). Logische Größen: price 232×52, instrument 252×92, scan 244×90, notice 400×68, track 140×5, vehicle 344×108; PNGs jeweils doppelt. Die Tabelle oben beschreibt die früheren Petrolplatten. `paint.py` bleibt als Quelle des Fadenkreuzes und als Historie erhalten und darf nicht über die neuen Platten laufen.

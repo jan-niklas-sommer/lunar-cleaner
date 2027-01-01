@@ -13,7 +13,7 @@ use bevy::{math::DVec3, prelude::*, window::PrimaryWindow};
 // Purely visual envelope, with a still alternative. No gameplay timing,
 // cooldown, input lock, or change in access to a tool.
 const DISPLAY: f32 = 4.;
-const WIDTH: f32 = 312.;
+const WIDTH: f32 = 348.;
 pub fn finished(elapsed: f32) -> bool {
     elapsed >= DISPLAY
 }
@@ -265,7 +265,11 @@ fn spawn(c: &mut Commands, camera: Entity, a: &Art, signs: &Signs) {
             ChildOf(parent),
             part,
             Pickable::IGNORE,
-            ImageNode::new(tex.clone()).with_mode(NodeImageMode::Stretch),
+            ImageNode::new(tex.clone()).with_mode(if part == Part::Banner {
+                crate::cozy_menu::brand::Plaque::Long.mode()
+            } else {
+                NodeImageMode::Stretch
+            }),
             Node {
                 display: Display::None,
                 ..default()
@@ -374,9 +378,9 @@ fn paint(
                 rect(at.x - d / 2., at.y - d / 2., d, d)
             }
             Part::Banner => rect(x, y, WIDTH, 70.),
-            Part::Icon => rect(x + 5., y + 17., 34., 34.),
-            Part::Title => rect(x + 42., y + 10., WIDTH - 52., 25.),
-            Part::Note => rect(x + 42., y + 34., WIDTH - 52., 21.),
+            Part::Icon => rect(x + 15., y + 17., 38., 38.),
+            Part::Title => rect(x + 64., y + 12., WIDTH - 86., 25.),
+            Part::Note => rect(x + 64., y + 35., WIDTH - 86., 21.),
             _ => Node {
                 display: Display::None,
                 ..default()

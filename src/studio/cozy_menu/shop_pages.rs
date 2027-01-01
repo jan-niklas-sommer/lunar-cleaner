@@ -210,9 +210,18 @@ fn industry_art(row:&ForestIndustryOption)->Option<&'static str>{
         _=>None,
     }
 }
-fn panel(c:&mut Commands,p:Entity,server:&AssetServer,x:f32,y:f32,w:f32,h:f32){
-    let material=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
-    c.spawn((ChildOf(p),Pickable::IGNORE,material.image(server.load(material.path)),pos(x,y,w,h)));
+/// The main menu's readability fade, closed further because the shop also
+/// carries its right half over bright snow.
+pub(super) fn backdrop()->bevy::ui::BackgroundGradient{
+    use bevy::ui::{ColorStop,LinearGradient};
+    let tone=|alpha|Color::srgba(0.047,0.114,0.133,alpha);
+    LinearGradient::new(LinearGradient::TO_RIGHT,vec![ColorStop::new(tone(0.97),percent(0)),
+        ColorStop::new(tone(0.95),percent(52)),ColorStop::new(tone(0.90),percent(100))]).into()
+}
+/// Soft inlay on an ivory page; no second frame inside the painted sheet.
+fn inlay(c:&mut Commands,p:Entity,x:f32,y:f32,w:f32,h:f32){
+    c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(INK.with_alpha(0.07)),
+        Node{border_radius:BorderRadius::all(px(24.)),..pos(x,y,w,h)}));
 }
 fn art(c:&mut Commands,p:Entity,server:&AssetServer,path:impl Into<String>,x:f32,y:f32,w:f32,h:f32)->Entity{
     c.spawn((ChildOf(p),Pickable::IGNORE,ImageNode::new(server.load(path.into())),pos(x,y,w,h))).id()
@@ -227,30 +236,38 @@ fn compact(c:&mut Commands,p:Entity,a:&Art,key:Action,label:&str,box_:[f32;4],se
     let material=brand::material(brand::SurfaceKind::Button,tone,visual);
     let e=c.spawn((ChildOf(p),Name::new(label.to_owned()),Button,key,Hovered::default(),BrandedAction,
         a.button(tone,visual),pos(x,y,w,h))).id();
+    c.entity(e).insert(ShortPlaque);
     if selected{c.entity(e).insert((Primary,BrandedSelected));}
     if enabled{c.entity(e).insert(TabIndex(order));buttons.push((key,e));}
     else{c.entity(e).insert(InteractionDisabled);}
     let size=if w<54.{21.}else if w<120.{14.}else{19.};
-    text(c,e,a,label,7.,if h<54.{(h-size*1.35)*0.5}else{6.},w-14.,size,true,material.ink);
-    let ring=image(c,e,a,"alw-focus",-1.,-1.,w+2.,h+2.);
-    c.entity(ring).insert((Ring(e),Visibility::Hidden));e
+    // Tabs keep the same text position whether or not they carry the plaque,
+    // whose ice cap needs the first quarter of its height.
+    let left=if w<54.{14.}else{h*0.44};
+    let t=action_text(c,e,a,label,left,(h-size*1.36)*0.5,w-left-6.,size,material.ink);
+    c.entity(t).insert(TextLayout::justify(Justify::Center));
+    plaque_ring(c,a,e,w,h);e
+}
+/// Real state picture comes from the shared style system in the same frame
+/// chain; never flash a boxed default before it.
+fn unpainted(a:&Art,tone:brand::Tone,state:brand::State)->ImageNode{
+    let mut image=a.button(tone,state);image.color=Color::NONE;image
 }
 #[allow(clippy::too_many_arguments)]
 fn tabs(c:&mut Commands,p:Entity,a:&Art,lang:Language,current:u8,available:[bool;GROUPS],industry:bool,buttons:&mut Vec<(Action,Entity)>){
     for group in 0..GROUPS as u8{
         let selected=group==current;
         let label=if industry{industry_group_label(group,lang)}else{tool_group_label(group,lang)};
-        let title=if selected{format!("• {label}")}else{label.to_owned()};
         let key=if industry{Action::IndustryCategory(group)}else{Action::ShopCategory(group)};
-        compact(c,p,a,key,&title,[74.+111.*f32::from(group),232.,108.,48.],selected,available[group as usize],10+i32::from(group),buttons);
+        compact(c,p,a,key,label,[74.+111.*f32::from(group),232.,108.,48.],selected,available[group as usize],10+i32::from(group),buttons);
     }
 }
 fn page_turns(c:&mut Commands,p:Entity,a:&Art,members:&[usize],index:usize,industry:bool,lang:Language,buttons:&mut Vec<(Action,Entity)>){
     let (prev,next)=if industry{(Action::IndustryPrev,Action::IndustryNext)}else{(Action::ShopPrev,Action::Browse)};
     let prev_enabled=previous_next(members,index,false).is_some();let next_enabled=previous_next(members,index,true).is_some();
-    let e=compact(c,p,a,prev,"‹",[74.,283.,48.,56.],false,prev_enabled,20,buttons);
+    let e=compact(c,p,a,prev,"‹",[74.,283.,48.,52.],false,prev_enabled,20,buttons);
     c.entity(e).insert(Name::new(lang.text("Vorheriger Eintrag","Previous item")));
-    let e=compact(c,p,a,next,"›",[468.,283.,48.,56.],false,next_enabled,24,buttons);
+    let e=compact(c,p,a,next,"›",[468.,283.,48.,52.],false,next_enabled,24,buttons);
     c.entity(e).insert(Name::new(lang.text("Nächster Eintrag","Next item")));
     let at=members.iter().position(|&i|i==index).map_or(0,|i|i+1);
     // No wrapping carousel: count and explicit endpoints make progress clear.
@@ -399,14 +416,14 @@ pub(super) fn update_shop_wallet(wallet:Option<Res<ForestBookShopWallet>>,data:R
 fn shop_heading(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,lang:Language,layout:ShopLayout){
     let narrow=layout==ShopLayout::Compact;
     let (logo,title,money,seal,size)=if narrow{
-        ([16.,9.,96.,48.],[118.,14.,300.,28.],[433.,16.,174.,23.],[400.,16.,29.,29.],23.)
+        ([16.,9.,96.,48.],[118.,14.,300.,28.],[396.,16.,176.,23.],[578.,13.,30.,30.],23.)
     }else{
-        ([42.,18.,210.,105.],[280.,32.,720.,48.],[1090.,42.,265.,30.],[1028.,38.,48.,48.],30.)
+        ([42.,18.,210.,105.],[280.,28.,720.,54.],[1032.,42.,262.,30.],[1307.,38.,48.,48.],30.)
     };
     image(c,p,a,"alw-logo",logo[0],logo[1],logo[2],logo[3]);
     heading_text(c,p,a,lang.text("Werkbank","Workbench"),title[0],title[1],title[2],title[3],CREAM);
     art(c,p,server,brand::BRAND_SEAL,seal[0],seal[1],seal[2],seal[3]);
-    let e=text(c,p,a,lang.text("Nicht bestätigt","Not confirmed"),money[0],money[1],money[2],size,true,WARM);
+    let e=action_text(c,p,a,lang.text("Nicht bestätigt","Not confirmed"),money[0],money[1],money[2],size,WARM);
     c.entity(e).insert((ShopWalletText,Name::new(lang.text("Bestätigte Teamkasse","Confirmed team funds")),TextLayout::justify(Justify::Right)));
 }
 /// All current rows and actions stay at >=50 logical pixels in the compact
@@ -415,18 +432,22 @@ fn shop_nav(c:&mut Commands,p:Entity,a:&Art,key:Action,label:&str,rect:[f32;4],s
     let [x,y,w,h]=rect;
     let tone=if selected{brand::Tone::Primary}else{brand::Tone::Secondary};
     let visual=if !enabled{brand::State::Disabled}else if selected{brand::State::Selected}else{brand::State::Normal};
-    let e=c.spawn((ChildOf(p),Name::new(label.to_owned()),Button,key,Hovered::default(),BrandedAction,
-        a.button(tone,visual),pos(x,y,w,h))).id();
+    let e=c.spawn((ChildOf(p),Name::new(label.to_owned()),Button,key,Hovered::default(),BrandedAction,PlainAction,
+        unpainted(a,tone,visual),pos(x,y,w,h))).id();
     if selected{c.entity(e).insert((Primary,BrandedSelected));}
     if enabled{c.entity(e).insert(TabIndex(order));buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled);}
     let multiline=label.contains('\n');
     // Measured final Nunito: 17px is 24px line metrics; at 16px two
     // lines are 46px. Never place 48+6 logical pixels in a 50px control.
-    let size=if small{if multiline{16.}else{17.}}else{23.};
+    let tab=matches!(key,Action::ShopCategory(_));
+    let size=if small{if multiline{16.}else{17.}}else if tab{21.}else{23.};
     let label_y=if multiline{2.}else{(h-size*1.4)*0.5};
-    let t=action_text(c,e,a,label,6.,label_y,w-12.,size,brand::material(brand::SurfaceKind::Button,tone,visual).ink);
+    // A category's lettering clears the plaque's ice cap also while it is
+    // unselected, so nothing jumps when the selection moves.
+    let left=if tab{h*0.46}else{6.};
+    let t=action_text(c,e,a,label,left,label_y,w-left-6.,size,if selected&&enabled{INK}else if enabled{CREAM}else{brand::MUTED});
     c.entity(t).insert(TextLayout::justify(Justify::Center));
-    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    plaque_ring(c,a,e,w,h);
 }
 fn shop_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(Action,Entity)>,native_access:bool,layout:ShopLayout){
     let narrow=layout==ShopLayout::Compact;
@@ -440,49 +461,54 @@ fn shop_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language,buttons:&mut Vec<(A
         shop_nav(c,p,a,Action::Back,lang.text("< Zurück","< Back"),back,false,true,40,narrow,buttons);
     }
 }
-fn lock_mark(c:&mut Commands,p:Entity,x:f32,y:f32,size:f32){
+fn lock_mark(c:&mut Commands,p:Entity,x:f32,y:f32,size:f32,ink:Color){
     let border=UiRect::all(px(if size<20.{1.5}else{2.}));
     // Simple unmistakable padlock glyph built from the same semantic UI
     // primitives, never dependent on a missing emoji or unapproved artwork.
     for (dx,dy,w,h,r) in [(0.22,0.,0.56,0.65,0.3),(0.,0.38,1.,0.62,0.15)]{
-        c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(if dy>0.{brand::EDGE}else{Color::NONE}),BorderColor::all(brand::MUTED),
+        c.spawn((ChildOf(p),Pickable::IGNORE,BackgroundColor(if dy>0.{ink.with_alpha(0.35)}else{Color::NONE}),BorderColor::all(ink),
             Node{border,border_radius:BorderRadius::all(px(size*r)),..pos(x+size*dx,y+size*dy,size*w,size*h)}));
     }
 }
 fn shop_row(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,item:&CatalogItem,index:usize,selected:bool,y:f32,lang:Language,buttons:&mut Vec<(Action,Entity)>,order:i32,layout:ShopLayout){
     let narrow=layout==ShopLayout::Compact;
-    let state=if selected{brand::State::Selected}else{brand::State::Normal};
     let key=Action::ShopSelect(index);
     let name=lang.equipment_name(&item.id,&item.name);
     let locked=!shop_order_available(item)&&!item.live.is_some_and(|r|r.equipped);
     let (x,w,h)=if narrow{(16.,286.,50.)}else{(42.,658.,76.)};
     let label=format!("{name} · {} · {}",shop_price(item,lang),item.availability_label);
-    let e=c.spawn((ChildOf(p),Name::new(label),Button,key,Hovered::default(),BrandedAction,
-        TabIndex(order),a.button(brand::Tone::Secondary,state),pos(x,y,w,h))).id();
-    // Shared fieldbook style owns the warm selected glow. Keyboard focus
-    // remains its separate ring; no shop-specific timer or duplicate glow.
+    let e=c.spawn((ChildOf(p),Name::new(label),Button,key,Hovered::default(),BrandedAction,PlainAction,
+        TabIndex(order),unpainted(a,brand::Tone::Secondary,brand::State::Hover),pos(x,y,w,h))).id();
+    // The inspected row carries the main-menu plaque; keyboard focus keeps
+    // its own outline. Other rows are lettering above a quiet hairline.
     if selected{c.entity(e).insert(BrandedSelected);}
+    else{c.spawn((ChildOf(e),Pickable::IGNORE,BackgroundColor(brand::ICE.with_alpha(0.16)),pos(h*0.3,h+1.,w-h*0.6,1.)));}
     buttons.push((key,e));
     let (icon_x,icon_y,icon_size)=if narrow{(6.,7.,36.)}else{(13.,6.,64.)};
     art(c,e,server,catalog_art(item,if narrow{96}else{128}),icon_x,icon_y,icon_size,icon_size);
     // One row title and one state/value, no repeated availability paragraph.
     // Existing semantic lock reason is carried by Name and shown on inspect.
     let content=c.spawn((ChildOf(e),Pickable::IGNORE,pos(0.,0.,w,h))).id();
-    let (nx,ny,nw,ns,sx,sy,sw,ss)=if narrow{(46.,0.,133.,16.,190.,14.,89.,15.)}else{(91.,22.,375.,25.,467.,23.,175.,22.)};
+    let (nx,ny,nw,ns,sx,sy,sw,ss)=if narrow{(46.,0.,133.,16.,184.,14.,84.,15.)}else{(91.,21.,355.,25.,450.,23.,175.,22.)};
+    let name_ink=if selected{INK}else{CREAM};
     if narrow{
         // Static font measurement: every real DE/EN tool name fits in one
         // or two Nunito-16 lines (max128px, line height23). Center the actual
         // wrapped node, not an estimated string-length heuristic.
         let title_area=c.spawn((ChildOf(content),Pickable::IGNORE,Node{align_items:AlignItems::Center,..pos(nx,0.,nw,h)})).id();
-        let label=action_text(c,title_area,a,&name,0.,0.,nw,ns,CREAM);
+        let label=action_text(c,title_area,a,&name,0.,0.,nw,ns,name_ink);
         c.entity(label).insert(Node{width:px(nw),height:Val::Auto,flex_shrink:0.,..default()});
-    }else{action_text(c,content,a,&name,nx,ny,nw,ns,CREAM);}
+    }else{action_text(c,content,a,&name,nx,ny,nw,ns,name_ink);}
     let status=if narrow&&item.live.is_some_and(|r|r.role==CatalogViewRole::Sandbox&&r.heat.is_some()&&!r.owned){lang.text("Kostenlos","Free").to_owned()}
         else{shop_price(item,lang)};
-    let color=if locked{brand::MUTED}else if item.live.is_some_and(|r|r.owned){brand::SUCCESS}else if shop_order_available(item){WARM}else{brand::MUTED};
-    let t=text(c,content,a,&status,sx,sy,sw,ss,true,color);c.entity(t).insert(TextLayout::justify(Justify::Right));
-    if locked{if narrow{lock_mark(c,content,180.,17.,12.);}else{lock_mark(c,content,464.,27.,20.);}}
-    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    let owned=item.live.is_some_and(|r|r.owned);
+    let color=match (selected,!locked&&owned,!locked&&shop_order_available(item)){
+        (true,true,_)=>brand::IVORY_SUCCESS,(true,_,true)=>brand::IVORY_ACCENT,(true,..)=>brand::IVORY_TEXT,
+        (false,true,_)=>brand::SUCCESS,(false,_,true)=>WARM,(false,..)=>brand::MUTED,
+    };
+    let t=action_text(c,content,a,&status,sx,sy,sw,ss,color);c.entity(t).insert(TextLayout::justify(Justify::Right));
+    if locked{if narrow{lock_mark(c,content,176.,17.,12.,color);}else{lock_mark(c,content,440.,27.,20.,color);}}
+    plaque_ring(c,a,e,w,h);
 }
 fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,buttons:&mut Vec<(Action,Entity)>,layout:ShopLayout){
     let narrow=layout==ShopLayout::Compact;
@@ -492,8 +518,8 @@ fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,
     let (x,y,w,h)=if narrow{(314.,410.,294.,50.)}else{(725.,676.,630.,76.)};
     let price=item.live.and_then(|v|(!v.owned&&!v.equipped).then_some(v.price_euros).flatten());
     let name=if price.is_some(){format!("{caption} · {}",shop_price(item,lang))}else{caption.to_owned()};
-    let e=c.spawn((ChildOf(p),Name::new(name),Button,Action::Order,Hovered::default(),BrandedAction,Primary,
-        a.button(brand::Tone::Primary,visual),pos(x,y,w,h))).id();
+    let e=c.spawn((ChildOf(p),Name::new(name),Button,Action::Order,Hovered::default(),BrandedAction,PlainAction,Primary,
+        unpainted(a,brand::Tone::Primary,visual),pos(x,y,w,h))).id();
     if enabled{c.entity(e).insert((TabIndex(35),ShopOrderBinding{id:item.id.clone(),price:item.price_label.clone(),verb:item.action_label,live:item.live}));buttons.push((Action::Order,e));}
     else{c.entity(e).insert(InteractionDisabled);}
     let guest=item.live.is_some_and(|v|v.role==CatalogViewRole::Guest);
@@ -510,18 +536,18 @@ fn shop_primary(c:&mut Commands,p:Entity,a:&Art,item:&CatalogItem,lang:Language,
         let shown=if compact_guest{lang.text("Kauf\nanfragen","Request\npurchase")}else{caption};
         action_text(c,e,a,shown,left,if compact_guest{2.}else{ty},price_x-left-8.,size,ink);
         let price_size=if narrow{20.}else{size};
-        let t=text(c,e,a,&shop_price(item,lang),price_x,(h-price_size*1.25)*0.5,price_width,price_size,true,ink);
+        let t=action_text(c,e,a,&shop_price(item,lang),price_x,(h-price_size*1.25)*0.5,price_width,price_size,ink);
         c.entity(t).insert(TextLayout::justify(Justify::Right));
     }else{
         let t=action_text(c,e,a,caption,left,ty,w-left-right,size,ink);
         c.entity(t).insert(TextLayout::justify(Justify::Center));
     }
-    let ring=image(c,e,a,"alw-focus",-2.,-2.,w+4.,h+4.);c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    plaque_ring(c,a,e,w,h);
 }
 /// Current already-authored GLB catalogue illustrations are retained as a
 /// detail-sized candidate only for exact known identity, never an unknown ID.
 /// Individually approved art will replace it through the official alias map.
-/// The wide hero covers 272 logical px, i.e. 360-650 physical px on real
+/// The wide hero covers 300 logical px, i.e. 400-720 physical px on real
 /// monitors; anything below the 512 px raster would be magnified and blurry.
 fn shop_hero_art(item:&CatalogItem,narrow:bool)->(String,bool){
     if let Some(path)=brand::approved_icon_path(&item.id,if narrow{192}else{512}){return (path,true);}
@@ -543,7 +569,7 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
     if let Some((prior,now,next))=selected_comparison(data,item){
         let baseline=&data.catalog[prior];let ratios=heat_bar_values(now,next);
         let (header,separator)=comparison_labels(lang,ratios.is_some());
-        text(c,p,a,header,x,y,w,if narrow{17.}else{22.},true,brand::ICE);
+        action_text(c,p,a,header,x,y-2.,w,if narrow{17.}else{22.},brand::ICE);
         let (ix,iy,isize,tx,ty,tw,fs,bary,barw,barh,details_y,detail_size)=if narrow{
             (0.,22.,25.,29.,23.,111.,16.,48.,104.,7.,58.,15.)
         }else{(0.,36.,48.,59.,38.,246.,26.,76.,222.,11.,93.,18.)};
@@ -555,7 +581,7 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
             let configured=matches!(heat,CatalogHeat::Configured{..});
             let (vx,vw,size,icon_size)=if narrow&&configured{(left+21.,118.,16.,18.)}else{(left+tx,tw,fs,isize)};
             art(c,p,server,catalog_art(row,if narrow{64}else{96}),left+ix,y+iy,icon_size,icon_size);
-            text(c,p,a,&val,vx,y+ty,vw,size,true,color);
+            action_text(c,p,a,&val,vx,y+ty-2.,vw,size,color);
             if let Some(f)=fraction{bar(c,p,left+if narrow{15.}else{tx},y+bary,barw,barh,f,color);}
             text(c,p,a,&heat_detail(heat,lang,narrow),left,y+details_y,if narrow{145.}else{310.},detail_size,false,brand::MUTED);
         }
@@ -567,7 +593,7 @@ fn shop_compare(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,data:&BookDa
             c.entity(t).insert(TextLayout::justify(Justify::Center));
         }
     }else if let Some(heat)=item.live.and_then(|r|r.heat){
-        text(c,p,a,&heat_value(heat,lang),x,y+10.,w,if narrow{23.}else{32.},true,WARM);
+        action_text(c,p,a,&heat_value(heat,lang),x,y+8.,w,if narrow{23.}else{32.},WARM);
         text(c,p,a,&heat_detail(heat,lang,narrow),x,y+if narrow{43.}else{58.},w,if narrow{17.}else{21.},false,brand::MUTED);
     }else{
         // Actual equipment without a heat offer (e.g. jetpack) keeps the one
@@ -586,7 +612,7 @@ pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,st
     state.catalog_index=index;let item=&data.catalog[index];let group=tool_category(&item.id);
     let mut available=[false;GROUPS];for row in &data.catalog{available[tool_category(&row.id)as usize]=true;}
     for g in 0..GROUPS as u8{
-        let rect=if narrow{[16.+149.*f32::from(g),65.,143.,50.]}else{[42.+165.*f32::from(g),132.,158.,76.]};
+        let rect=if narrow{[16.+149.*f32::from(g),65.,143.,50.]}else{[42.+165.*f32::from(g),146.,158.,58.]};
         shop_nav(c,p,a,Action::ShopCategory(g),tool_group_label(g,lang),rect,g==group,available[g as usize],10+i32::from(g),narrow,buttons);
     }
     let members=group_members(&data.catalog,group,|i|tool_category(&i.id));
@@ -608,12 +634,10 @@ pub(super) fn render_shop(c:&mut Commands,p:Entity,a:&Art,server:&AssetServer,st
     // identifies it, so no duplicate title, price or 'catalog view' label.
     let (hero,square)=shop_hero_art(item,narrow);
     if narrow{
-        panel(c,p,server,314.,122.,294.,150.);
-        if square{art(c,p,server,ALBUM,391.,126.,140.,140.);art(c,p,server,hero,401.,136.,120.,120.);}
+        if square{art(c,p,server,ALBUM,386.,120.,150.,150.);art(c,p,server,hero,397.,131.,128.,128.);}
         else{art(c,p,server,hero,365.,129.,192.,139.);}
     }else{
-        panel(c,p,server,725.,132.,630.,328.);
-        if square{art(c,p,server,ALBUM,881.,142.,310.,310.);art(c,p,server,hero,900.,161.,272.,272.);}
+        if square{art(c,p,server,ALBUM,867.,118.,346.,346.);art(c,p,server,hero,890.,141.,300.,300.);}
         else{art(c,p,server,hero,830.,145.,420.,304.);}
     }
     shop_compare(c,p,a,server,data,item,lang,layout);
@@ -654,12 +678,14 @@ pub(super) fn render_industry(c:&mut Commands,p:Entity,a:&Art,server:&AssetServe
     for (slot,&i) in ribbon(&members,index).iter().enumerate(){
         let card=&data.options[i];let x=126.+114.*slot as f32;
         // Actual title, even locked/read-only options can be inspected.
-        let e=compact(c,p,a,Action::IndustrySelect(i),"",[x,283.,110.,56.],i==index,true,21+slot as i32,buttons);
+        let e=compact(c,p,a,Action::IndustrySelect(i),"",[x,283.,110.,52.],i==index,true,21+slot as i32,buttons);
         c.entity(e).insert(Name::new(card.title.clone()));
-        text(c,e,a,&industry_ribbon_label(card,lang),7.,6.,98.,13.,true,if i==index{INK}else{CREAM});
+        let label=industry_ribbon_label(card,lang);
+        let t=action_text(c,e,a,&label,22.,if label.contains('\n'){10.}else{17.},84.,12.,if i==index{INK}else{CREAM});
+        c.entity(t).insert(TextLayout::justify(Justify::Center));
     }
     let e=text(c,p,a,&data.summary,83.,357.,426.,14.,false,INK);c.entity(e).insert(IndustryValue::Summary);
-    panel(c,p,server,74.,412.,442.,138.);
+    inlay(c,p,74.,412.,442.,138.);
     let resolution=if matches!(row.command,ForestIndustryCommand::PurchaseRank{..}|ForestIndustryCommand::InspectRank{..}){96}else{192};
     let icon=industry_art(row).and_then(|id|brand::approved_icon_path(id,resolution));
     if let Some(path)=icon.as_ref(){
@@ -667,8 +693,8 @@ pub(super) fn render_industry(c:&mut Commands,p:Entity,a:&Art,server:&AssetServe
         art(c,p,server,path.clone(),86.,428.,99.,99.);
     }
     let x=if icon.is_some(){197.}else{89.};let w=500.-x;
-    text(c,p,a,&row.title,x,420.,w,21.,true,CREAM);
-    let e=text(c,p,a,&row.detail,x,470.,w,17.,false,CREAM);c.entity(e).insert(IndustryValue::Detail);
+    action_text(c,p,a,&row.title,x,420.,w,21.,INK);
+    let e=text(c,p,a,&row.detail,x,470.,w,17.,false,INK);c.entity(e).insert(IndustryValue::Detail);
     let e=text(c,p,a,&row.availability,83.,555.,426.,16.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
     if matches!(row.command,ForestIndustryCommand::ReadOnly|ForestIndustryCommand::InspectRank{..}){
         // Absolutely no guest action entity/binding.
