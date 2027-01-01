@@ -2271,6 +2271,14 @@
       "text": "Owner-authorized narrow HUD interface change 5fc67743 isolated feature; full candidate 50441606 includes separate genuine HUD proof 71c685e8, canonical exact thaw and region throughput b52a868a, trace subphases d7f142d4/e68a016d. User test instance gracefully closed on explicit permission; normal build running. No native acceptance yet, no other Doti paths edited.",
       "commit": "50441606",
       "at": "2027-01-01T12:00:57+00:00"
+    },
+    {
+      "id": "kernteam-6d2c67477063",
+      "to": "doti",
+      "kind": "notice",
+      "text": "50441606 native HUD proof: control/plasma/remote pass; Lava stress 33 of 702 frames, ordinary 3 of 108 HUD absent on source advancement. Exact owner-authorized HUD interface correction continuing, no changes to other ROUND4-RUNTIME paths. Stress 60.89 app FPS, p95 35.4ms, max 44.80ms, zero world blank; not accepted overall yet.",
+      "commit": "50441606",
+      "at": "2027-01-01T12:08:43+00:00"
     }
   ],
   "claims": [
@@ -3357,5 +3365,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T12:00:59+00:00"
+  "reported_at": "2027-01-01T12:08:45+00:00"
 }
