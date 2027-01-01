@@ -3,7 +3,7 @@
 //! No worker-side ECS, economy, marks, receipt payment or authority access.
 use super::ValidatedGroundThaw;
 use crate::thaw::{BeforeTiles,FrostSurface,ThawDelta};
-use bevy::tasks::{AsyncComputeTaskPool,Task,check_ready};
+use bevy::tasks::{AsyncComputeTaskPool,Task,futures::check_ready};
 use std::sync::atomic::{AtomicBool,Ordering};
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
