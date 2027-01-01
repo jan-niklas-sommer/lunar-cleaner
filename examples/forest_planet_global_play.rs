@@ -720,6 +720,7 @@ struct PendingSnowRefinement {
     progress: SnowRetryProgress,
     // Opt-in capacity diagnosis runs at most once for this exact row/frontier.
     page_diagnostic_done: bool,
+    simple_visual:bool,
     local_frontier: u64,
     last_used_tick: u64,
     seam: SnowSeamBuild,
@@ -785,8 +786,9 @@ struct SnowDeferred {
 impl PendingSnowRefinement {
     fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> Self {
         let mut row = row.filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, progress:SnowRetryProgress::default(), page_diagnostic_done:false, local_frontier, last_used_tick: 0, seam:SnowSeamBuild::default() });
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, progress:SnowRetryProgress::default(), page_diagnostic_done:false,simple_visual:false, local_frontier, last_used_tick: 0, seam:SnowSeamBuild::default() });
         if row.local_frontier != local_frontier { row.attempts = 0; row.progress=SnowRetryProgress::default(); row.page_diagnostic_done=false; row.local_frontier = local_frontier;row.seam=SnowSeamBuild::default(); }
+        row.simple_visual=false;
         row
     }
     fn eligible(&self, local_frontier: u64) -> bool {
@@ -1028,6 +1030,7 @@ struct SnowResident {
     parent: Entity,
     part: Option<(Entity, Handle<Mesh>)>,
     refined: usize,
+    simple_visual:bool,
     built_tick:u64,
     // Original triangle indices of the actual static request. Keeping these
     // first in the bounded exact build prevents later overlapping receipts
@@ -1766,8 +1769,9 @@ struct NativeSessionPlay {
     trace_snow: Option<TraceSnowPending>,
     // Optional bounded, actual receipt journal for experimental GPU presentation only.
     heightfield_journal: Option<forest_snow_heightfield_pilot::PilotJournal>,
-    // Exact current frost mesh, required by proof/replica/HD gates.
+    // Current accepted visual shell. Explicit simple mode also tracks exact contour proof separately.
     snow_ready: bool,
+    snow_exact_ready:bool,
     // Only the already-admitted same-owner active shell under the direct
     // Compact Solo body. Pending refinement is presentation, not authority.
     local_snow_resident_ready: bool,
@@ -2171,7 +2175,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, pending: SnowDirtyQueue::default(), trace_snow:None, heightfield_journal:None, snow_ready: false, local_snow_resident_ready:false,
+            history_ready: false, pending: SnowDirtyQueue::default(), trace_snow:None, heightfield_journal:None, snow_ready: false,snow_exact_ready:false, local_snow_resident_ready:false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -2204,7 +2208,7 @@ impl NativeSessionPlay {
     }
     fn refresh_resident_frost(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
         if let Some(journal)=&mut self.heightfield_journal{journal.reset(self.bridge.source_sequence());}
-        self.pending.clear();self.trace_snow=None;self.snow_ready=false;self.local_snow_resident_ready=false;
+        self.pending.clear();self.trace_snow=None;self.snow_ready=false;self.snow_exact_ready=false;self.local_snow_resident_ready=false;
         let Some(frost)=self.bridge.surface() else{self.history_ready=false;return Ok(());};
         if frost.radius_m().to_bits()!=stream.terrain().radius_m().to_bits(){return Err("foreign current frost render profile".into());}
         // Ready means that the actual authority/replica is present and valid,
@@ -5869,6 +5873,8 @@ struct SnowSyncRead<'a> {
     status: &'a mut String,
     fatal_visual: &'a mut bool,
     snow_ready: &'a mut bool,
+    snow_exact_ready:Option<&'a mut bool>,
+    simple_visual_allowed:bool,
     local_resident_ready: Option<&'a mut bool>,
     strict_session: bool,
     allow_active_seam_pair:bool,
@@ -5877,12 +5883,13 @@ struct SnowSyncRead<'a> {
 /// One original exact Frost-shell build for both active updates and hidden
 /// next-LOD requests. No copied/reconstructed frost ledger or second mesh recipe.
 fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSyncRead<'_>,id:ChunkId,request:ChunkMeshRequest,
-    prior:Option<&SnowResident>, cache: &mut ExactRefinementCache)->Result<SnowCandidate,String>{
+    prior:Option<&SnowResident>, retry:&mut PendingSnowRefinement)->Result<SnowCandidate,String>{
     let prior_refined=prior.filter(|r|r.request==request).map(|r|r.refined_original.as_slice()).unwrap_or_default();
     build_snow_candidate_cpu(
         stream.state().grid(),stream.terrain(),&world.layout,world.terrain.radius_m(),play.frost,
         play.coverage.is_none(),play.camera.zip(play.reach),play.partner_camera,
-        play.pending.frontier(id),id,request,prior_refined,cache,None,&mut SnowSeamBuild::default(),
+        play.pending.frontier(id),id,request,prior_refined,&mut retry.cache,None,&mut SnowSeamBuild::default(),
+        play.simple_visual_allowed,&mut retry.simple_visual,
     )
 }
 /// Same existing exact recipe for sync and detached Compact jobs. Only
@@ -5895,10 +5902,27 @@ fn build_snow_candidate_cpu(
     cache:&mut ExactRefinementCache,
     page_diagnostic:Option<forest_snow_pages::SnowPageKey>,
     seam:&mut SnowSeamBuild,
+    simple_allowed:bool,simple_visual:&mut bool,
 )->Result<SnowCandidate,String>{
     game_cpu_span!("game_snow_candidate_cpu");
     seam.needed.clear();seam.witnesses.clear();
+    *simple_visual=false;
     let mut actual=ResidentFrostLookup::new(frost);
+    // Explicit alternative visual path: no exact contour preparation, retry,
+    // large candidate allocation or reclassification of canonical frost.
+    if simple_allowed&&exact_geometry&&seam.open.is_empty()
+        &&terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)
+        &&(!prior_refined.is_empty()||actual.intersects_chunk(grid,id)?!=Some(false)){
+        let geometry=build_chunk_mesh(terrain,grid,request.spec).map_err(str::to_owned)?;
+        let plan=SnowWorkPlan::identity(geometry.earth.indices.len()/3);
+        let shell=GlobalFrostShell::build_simple_bounded(&geometry,terrain,frost,SNOW_M)?;
+        if !shell.simple_bounded_visual()||!shell.visual_candidate_complete()||shell.exact_candidate_complete(){
+            return Err("bounded snow visual provenance missing".into());
+        }
+        cache.clear();*simple_visual=true;
+        return finish_snow_candidate_cpu(grid,terrain,layout,layout_radius_m,frost,local_frontier,id,request,&[],
+            &geometry,&plan,false,shell,None,seam);
+    }
     let (geometry,plan,dirty)=prepare_snow_candidate_geometry(grid,terrain,frost,exact_geometry,camera,partner_camera,id,request,prior_refined,&mut actual)?;
     let shell=if dirty {
         prepare_dirty_snow_candidate(&geometry,terrain,frost,&plan,&mut actual,cache,seam)?.build(cache)?
@@ -6156,35 +6180,38 @@ fn finish_snow_candidate_cpu(
 }
 fn spawn_snow_candidate(commands:&mut Commands,meshes:&mut Assets<Mesh>,images:&mut Assets<Image>,materials:&mut Assets<StandardMaterial>,
     stream:&GlobalStreamRender,world:&WorldView,play:&SnowSyncRead<'_>,material:&Handle<StandardMaterial>,
-    id:ChunkId,parent:Entity,request:ChunkMeshRequest,mesh:Option<Mesh>,refined_original:Vec<usize>)->Result<SnowResident,String>{
+    id:ChunkId,parent:Entity,request:ChunkMeshRequest,mesh:Option<Mesh>,refined_original:Vec<usize>,simple_visual:bool)->Result<SnowResident,String>{
     game_cpu_span!("game_snow_spawn_cpu");
     let refined=refined_original.len();
+    if simple_visual{info!("SNOW_SIMPLE_CPU_VISUAL chunk={id:?} frontier={} vertices={} indices={} exact=false",play.pending.frontier(id),mesh.as_ref().map_or(0,Mesh::count_vertices),mesh.as_ref().and_then(Mesh::indices).map_or(0,|i|i.len()));}
     let part=if let Some(mut mesh)=mesh{
         let snow_mat=if play.coverage.is_some_and(|chunks|chunks.contains(&id)){
             fleet::mask(&mut mesh,images,materials,play.frost,stream.state().grid(),id,&world.terrain)
         }else{material.clone()};
         if materials.get(&snow_mat).is_none(){return Err("actual opaque/masked snow material unavailable".into());}
         let handle=meshes.add(mesh);
-        let entity=commands.spawn((Name::new("Canonical opaque globe snow"),Mesh3d(handle.clone()),MeshMaterial3d(snow_mat),
+        let entity=commands.spawn((Name::new(if simple_visual{"Bounded current visual globe snow"}else{"Canonical opaque globe snow"}),Mesh3d(handle.clone()),MeshMaterial3d(snow_mat),
             Transform::IDENTITY,Visibility::Inherited,ChildOf(parent),SceneContactTag::Ignore)).id();
         Some((entity,handle))
     }else{None}; // completed actual empty canonical mesh (never an unbuilt job)
-    Ok(SnowResident{request,parent,part,refined,built_tick:stream.stats().ticks,refined_original})
+    Ok(SnowResident{request,parent,part,refined,simple_visual,built_tick:stream.stats().ticks,refined_original})
 }
 fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeSessionPlay>,seated:bool)->Option<SnowSyncRead<'a>>{
     if let Some(legacy)=legacy{
         let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
         Some(SnowSyncRead{frost,pending,trace_snow:None,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
-            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,local_resident_ready:None,strict_session:false,allow_active_seam_pair:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
+            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,snow_exact_ready:None,simple_visual_allowed:false,local_resident_ready:None,strict_session:false,allow_active_seam_pair:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
-        let NativeSessionPlay{bridge,controls,history_ready,pending,trace_snow,status,fatal_visual,snow_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
-        *local_snow_resident_ready=false;
+        let NativeSessionPlay{bridge,controls,history_ready,pending,trace_snow,status,fatal_visual,snow_ready,snow_exact_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
+        *local_snow_resident_ready=false;*snow_exact_ready=false;
         let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*trace_snow=None;*snow_ready=false;return None;};
         let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.scene_world_identity()};
         let local_continuity=bridge.role()==SessionRole::Solo && bridge.compact_tool_only_profile().is_some()
             && !bridge.local_split_selected() && normal_tree_tag.is_none() && !seated && frost.is_compact();
         let trace_selected=local_continuity&&forest_perf_probe::trace_markers_enabled();
         let allow_active_seam_pair=bridge.role()==SessionRole::Solo&&!bridge.local_split_selected()&&normal_tree_tag.is_some()&&bridge.station_solo_world().is_some();
+        let simple_visual_allowed=allow_active_seam_pair&&frost.is_compact()&&!cfg!(feature="shipping")
+            &&std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1");
         if !trace_selected{*trace_snow=None;}
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
@@ -6197,7 +6224,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         }else{None};
         Some(SnowSyncRead{frost,pending,trace_snow:trace_selected.then_some(trace_snow),coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
-                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,allow_active_seam_pair,owner})
+                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,snow_exact_ready:Some(snow_exact_ready),simple_visual_allowed,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,allow_active_seam_pair,owner})
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){
@@ -6219,7 +6246,7 @@ fn prune_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,rows:&mut BTr
 /// exact Earth request. Successful empty canonical shells need no entity.
 /// Exact full original Snow row only; no refined/empty/masked/fake shell.
 fn terrain_fade_snow_row_matches(row:&SnowResident,source:&global_streaming_render::TerrainFadeSource)->bool{
-    row.request==source.request&&row.parent==source.earth&&row.refined==0&&row.refined_original.is_empty()
+    !row.simple_visual&&row.request==source.request&&row.parent==source.earth&&row.refined==0&&row.refined_original.is_empty()
         &&row.part.as_ref().is_some_and(|(e,m)|*e==source.shell&&*m==source.shell_mesh)
 }
 fn snow_row_actual(row:&SnowResident,meshes:&Assets<Mesh>,shells:&Query<(&ChildOf,&Mesh3d,&Visibility)>)->bool{
@@ -6549,7 +6576,7 @@ fn advance_async_paired_snow(
                     // Validate every member and reciprocal witness before
                     // mutation, retract every new asset if any spawn fails.
                     for (k,member) in key.rows.iter().copied().zip(ready){
-                        match spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,k.id,k.parent,k.request,member.mesh,member.refined){
+                        match spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,k.id,k.parent,k.request,member.mesh,member.refined,false){
                             Ok(row)=>rows.push(row),Err(e)=>{for row in rows{drop_snow(commands,meshes,row);}return Err(e);}
                         }
                     }
@@ -6615,7 +6642,7 @@ fn advance_async_paired_snow(
             match result.candidate{
                 Ok(SnowCandidate::Ready(mesh,refined))=>{
                     let material=snow.material.clone();
-                    match spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,key.id,key.parent,key.request,mesh,refined){
+                    match spawn_snow_candidate(commands,meshes,images,materials,stream,world,play,&material,key.id,key.parent,key.request,mesh,refined,result.retry.simple_visual){
                         Ok(row)=>{
                             snow.remember_refinement(key.staged,key.id,result.retry,stream.stats().ticks);
                             let old=if key.staged{
@@ -6700,6 +6727,7 @@ fn advance_async_paired_snow(
     let grid=stream.state().grid();
     let camera=play.camera.zip(play.reach);
     let partner_camera=play.partner_camera;
+    let simple_allowed=play.simple_visual_allowed;
     let snapshot=start.elapsed();
     let trace_pulse=play.trace_snow.as_deref().and_then(Option::as_ref)
         .filter(|_|play.pending.contains(&id)).and_then(|rows|rows.pulse_for(key));
@@ -6709,6 +6737,7 @@ fn advance_async_paired_snow(
         let result=build_snow_candidate_cpu(
             grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
             local_frontier,id,request,&prior_refined,&mut retry.cache,page_diagnostic,&mut retry.seam,
+            simple_allowed,&mut retry.simple_visual,
         );
         if matches!(&result,Ok(SnowCandidate::DeferredPaged(..))){retry.page_diagnostic_done=true;}
         result
@@ -6889,10 +6918,10 @@ fn prepare_paired_snow(
             profile.phase(SnowPhase::Build);profile.attempt();
             snow.gpu_cpu_submit(id,parent,request,play.pending.frontier(id));
             let mut retry = snow.take_refinement(false,id,parent,request,play.pending.frontier(id));
-            let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache);
+            let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry);
             profile.phase(SnowPhase::Publication);
             let result=match candidate {
-                Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
+                Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined,retry.simple_visual),
                 Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                     *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                     *play.snow_ready = false;
@@ -6920,10 +6949,10 @@ fn prepare_paired_snow(
                 if !budget.begin_job(){break;}
                 profile.phase(SnowPhase::Build);profile.attempt();
                 let mut retry = snow.take_refinement(true,id,parent,request,play.pending.frontier(id));
-                let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.staged.get(&id),&mut retry.cache);
+                let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.staged.get(&id),&mut retry);
                 profile.phase(SnowPhase::Publication);
                 let result=match candidate {
-                    Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
+                    Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined,retry.simple_visual),
                     Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                         snow.staged_dirty.insert(id);
                         if retry.defer(&mut snow.staged_refinement,id,&detail) {
@@ -7021,6 +7050,7 @@ fn sync_snow(
         let resident=!*play.fatal_visual&&local_cell.is_some_and(|id|
             snow.resident.get(&id).is_some_and(|r|wanted.get(&id)==Some(&(r.parent,r.request))));
         *play.snow_ready=resident&&local_cell.is_some_and(|id|!play.pending.contains(&id));
+        if let Some(exact)=play.snow_exact_ready.as_deref_mut(){*exact=*play.snow_ready&&local_cell.is_some_and(|id|snow.resident.get(&id).is_some_and(|r|!r.simple_visual));}
         if let Some(local)=play.local_resident_ready.as_deref_mut(){*local=resident;}
         return;
     }
@@ -7043,10 +7073,10 @@ fn sync_snow(
         profile.phase(SnowPhase::Selection);
         profile.phase(SnowPhase::Build);profile.attempt();
         let mut retry = snow.take_refinement(false,id,parent,request,play.pending.frontier(id));
-        let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache);
+        let candidate=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry);
         profile.phase(SnowPhase::Publication);
         let result=match candidate {
-            Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
+            Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined,retry.simple_visual),
             Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
@@ -7065,6 +7095,7 @@ fn sync_snow(
     }
     profile.phase(SnowPhase::Selection);
     *play.snow_ready=!*play.fatal_visual&&stream.state().grid().cell_for(pilot.dir).is_some_and(|id|snow.resident.contains_key(&id)&&(!play.strict_session||!play.pending.contains(&id)));
+    if let Some(exact)=play.snow_exact_ready.as_deref_mut(){*exact=*play.snow_ready&&stream.state().grid().cell_for(pilot.dir).is_some_and(|id|snow.resident.get(&id).is_some_and(|r|!r.simple_visual));}
 }
 
 fn globe_audio(
