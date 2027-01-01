@@ -1831,6 +1831,14 @@
       "text": "H3 P1 Fleet: actual ControlSettings semantic hints, explicit device or current observed Auto, swap sticks and road/air context; overlap-aware menu labels, exact owner notices; legacy and no-settings route unchanged. Tests authored, parse 2/2 and diff pass; no build/native. Candidate 031de8092057e3df08d505c01b562aead7219873",
       "commit": "031de8092057e3df08d505c01b562aead7219873",
       "at": "2027-01-01T14:49:35+00:00"
+    },
+    {
+      "id": "doti-a3ffabbfcc90",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B18 exact nearest eight gas and storage connectors, fixed arrays and total_cmp+ID ordering, finite filter, exact pair sequence and 34m/no-backfill cutoff, no authority changes. O(n log n) full sort to O(n) bounded selection, no FPS claim. Three equivalence tests authored; rustfmt/diff pass, no Cargo/native. Candidate d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
+      "commit": "d4d58c811bfe3e9d390a8c566a5c5da5353fde1d",
+      "at": "2027-01-01T14:52:42+00:00"
     }
   ],
   "claims": [
@@ -2543,15 +2551,15 @@
     },
     {
       "task": "ROUND4-STREAM",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "B8 a5b9bd7c source exact blocked LOD directed dependency memo per publish revision; four authored regression tests; rustfmt parse+diff green, core actual tests pending. No new changes other files.",
-      "updated": "2027-01-01T14:05:29+00:00"
+      "note": "Next B13 only global_decor_runtime.rs. Investigate exact readiness-gate reduction preserving actual split ECS proofs and fail closed; no changes to core render/stream or hashed layout.",
+      "updated": "2027-01-01T14:52:43+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2751,13 +2759,13 @@
     },
     {
       "task": "PERF-B18-INDUSTRY-TOPK-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry.rs"
       ],
-      "note": "B18 exact nearest 8 gas/storage instead of full sort; stable ID ties, unchanged actual eligibility/order/authority; no cache without exact revision proof.",
-      "updated": "2027-01-01T14:49:36+00:00"
+      "note": "B18 d4d58c81 fixed 2x8 exact stable top-k, no heap for candidates, O(n) for fixed k; authored three equivalence tests; parse/diff pass, native/CPU tests pending.",
+      "updated": "2027-01-01T14:52:42+00:00"
     }
   ],
   "acks": [
@@ -2843,5 +2851,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:49:37+00:00"
+  "reported_at": "2027-01-01T14:52:44+00:00"
 }
