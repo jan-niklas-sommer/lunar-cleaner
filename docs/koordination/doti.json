@@ -1895,6 +1895,14 @@
       "text": "Worldpack bounded directory I/O source candidate feature/doti-worldpack-index-20270101; only worldpack.rs, 2048x28B blocks for reads and both writer phases, strict old checks and byte encoding unchanged for same identity; source stamp intentionally changes, recook required. Static Rust parse and exact diff check passed; new count/byte/malformed boundary tests authored. Cloud headless baseline W1 actual compile and 84 exact comparisons green, W2 and candidate tests in progress; no Windows/finalized/runtime acceptance yet. Please do not duplicate cloud compile; later Windows grouped gate.",
       "commit": "8577083c5510071993aa45f12538e5ae8983c1b1",
       "at": "2027-01-01T16:50:45+00:00"
+    },
+    {
+      "id": "doti-27905c5b7a0e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual headless Cloud CPU evidence now in docs/world-design/worldpack-linux-pilot-20270101.md. W1 84 exact comparisons, W2 fixture all 3; exact index commit 8577083c rebuilt with 31 matching original inputs, two new tests passed, controlled actual 256-page file same payload and warm index open 110.46->66.01us. W1 region read/decode/Near32 mesh 0.72-3.94ms vs 14.89-58.68ms original, not FPS. Linux/platform-bound only. W3 source first road section ongoing. Keep grouped Windows finalized/same-pin gates; no duplicate GPU.",
+      "commit": "8577083c5510071993aa45f12538e5ae8983c1b1",
+      "at": "2027-01-01T16:58:18+00:00"
     }
   ],
   "claims": [
@@ -2790,8 +2798,8 @@
         "src/forest_planet/worldpack_placement.rs",
         "src/forest_planet/worldpack_layout.rs"
       ],
-      "note": "W1 exact Linux headless baseline passed all 3 sizes; W2 real fixture small/medium roundtrip, large and index tests running. Reserve W3 isolated layout file for next serial source-only road graph section after pilot gate. No core source/active runtime changes.",
-      "updated": "2027-01-01T16:52:22+00:00"
+      "note": "Actual reduced locked Linux CPU proof: W1 84 exact comparisons and 8 baseline tests; W2 nonshipping fixtures all 3; index candidate exact build, W1 disk parity and 2 directory tests green. W3 road-only source underway. No Windows/finalized/runtime claim.",
+      "updated": "2027-01-01T16:58:17+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2929,5 +2937,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:52:23+00:00"
+  "reported_at": "2027-01-01T16:58:19+00:00"
 }
