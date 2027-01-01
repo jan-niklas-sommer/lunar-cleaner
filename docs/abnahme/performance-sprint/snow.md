@@ -97,3 +97,96 @@ Direkter `rustc --test -C opt-level=2 -C debuginfo=0` mit vorhandenen Bevy-0.20.
 | CPU-Wandzeit alle 288 nacheinander (letzte Messung) | keine FPS-Messung | 1.230ms |
 
 Die vorherige monolithische Aggregate-Cap-Regel kann diese tatsächlich vollständige Meshmenge mathematisch nicht aufnehmen. Der seitenweise Core-Pfad erfüllt alle lokalen Anforderungen **ohne** Erhöhung einer Einzelgrenze und ohne verbundenes Aggregate-CPU-Mesh; das ist ein struktureller CPU-Kapazitätsbeleg, keine native Freigabe von Chunk353 aus dem Nutzerlauf. Zusätzlich das vorhandene reale Cube-Face-Schmelzfixture über beide tatsächlichen benachbarten Chunks mit Page-Witnesses geprüft: **66 passende echte Randsegmente**, absichtlich falsche Kante zurückgewiesen, bestehender Junction 0 Hang/Crack/Mismatch, 1e-12m maximaler ursprünglicher Seam-Gap. Vollständiger Native-Publish der 12 Outer-Kanten des Dense-Fixture sowie Nutzer-Hardware-Frame-/Draw-Call-/GPU-/VRAM-/Cache-/Save-/Koop-Nachweis bleiben offen.
+
+## 01.01.2027: Plasma-bedingte Aggregate-Cap-Regression – native opt-in visual raster
+
+Tatsächlicher Nutzerlauf `user-test-final-ring-3959b136-20270101-003821476`,
+Chunk18185, 32 Segmente: nach 60 Versuchen 776 angefordert/237 exakt,
+262.188 V/1.432.848 I, 539 deferred (2 Mesh, 537 Work); anschließend
+1.024 angefordert/238 exakt, erneut am bisherigen Mesh-Cap. Die gerundete
+optische Schneekante wurde vom Benutzer ausdrücklich gelobt; er genehmigte
+anschließend weniger Renderdreiecke. Das ist *kein* Auftrag, Frostauflösung,
+Terrain/Kollision, autoritative Fläche, Zahlung, Scanner oder Save zu ändern.
+Die bestehende monolithische Native-Publish-Schranke bleibt komplett aktiv;
+unvollständige Kandidaten ersetzen keinen vorhandenen gültigen Resident.
+
+**Neue isolierte visuelle Stufe:** `FOREST_SNOW_INTERIOR=adaptive-grid-8`.
+Standard und historisches `preview-045` unverändert; Prozesswahl eingefroren,
+keine Cache-Mischung zwischen Rezepten. Canonical `FrostSurface`, jede reale
+Lower-Cell, Suchhalo und sphärische `round::Shoulder`-Rekonstruktion bleiben
+in Originalauflösung. Nur die Ausgabetessellierung wird von den oft extrem
+fragmentierten, gleichbyteigen Rechtecken der Originalmasken entkoppelt.
+Global ausgerichtete 8-Zellen-Rasterblöcke (auf anderen Radien/Auflösungen
+bis auf 4/2 verkleinert, konservative physische Diagonalgrenze ~18 cm)
+verwenden echte Höhe/Normalen und opake Null-Schnittpunkte. Benachbarte
+Rasterblöcke und benachbarte ausgewählte Source-Dreiecke verwenden dieselben
+globalen Rasterkreuzungen und dieselbe deterministische adaptive echte
+Mittelpunktprobe: Vorzeichen-/Höhendifferenzen verfeinern die gemeinsame
+Kante, glatte positive/vollständig freie Kanten bleiben gröber. Tatsächliche
+Quartierproben im Inneren wählen bei isolierten realen positiven/negativen
+Features einen realen Fan-Anker; lokale Fan-Unterteilung bis max. zwei
+Stufen fügt reale Innenpunkte hinzu ohne gemeinsame Kanten zu verändern.
+2 cm ist hier **Unterteilungsschwelle der realen inneren Höhenprobe**, nicht
+eine behauptete globale Hausdorff-/Höhengarantie. Winzige Features zwischen
+visuellen Proben sind eine ausdrückliche visuelle LOD-Näherung; niemals als
+kanonisch frei oder bezahlt zählen. Keine alpha-basierte Auflösung, keine
+Terrainverformung, kein imaginärer zweiter Frostzustand.
+
+Nicht beeinflusste Rasterblöcke mit bestehendem konservativem realen
+Shoulder-Regionsbeweis werden wieder zu großen Rechtecken zusammengefasst.
+Auch außerhalb des Source-Dreiecks liegende Zellen dürfen zu diesen
+Rechtecken gehören: finale Geometrie wird **immer** exakt auf das echte
+Source-Dreieck geclippt. Das verhindert unnötige Treppenstreifen an jedem
+Diagonalen-Rasterabschnitt. Bei einem tatsächlich unrefined/pristine
+Nachbardreieck bleibt der bestehende strenge Coarse-Chord-Vertrag: alle
+ursprünglichen feinen Source-Kantenkreuzungen werden mit echten
+kanonischen Bytes und echtem Shoulder-Sample geprüft, auch wenn sie in der
+visuell gröberen Ausgabe keinen Vertex mehr benötigen. Keine Erhöhung von
+`MAX_REFINED_VERTICES`, `MAX_REFINED_INDICES` oder logischem Suchbudget.
+
+**Tatsächliche direkte isolierte CPU-Prüfungen auf aab4987f, 3/3 PASS.**
+Gleiches reales unverändertes Terrain und tatsächliche `FrostSurface`-
+Wärmeaktionen; direkte Module gegen vorhandene Bevy/Rust-Bibliotheken,
+kein Cargo/GPU oder fremder Buildcache. Kein behaupteter Nutzer-Aim-Replay.
+
+| Echte Probe | Strikt Vertices / Indizes | Visual Raster Vertices / Indizes | CPU-Wandzeit strikt / Raster |
+|---|---:|---:|---:|
+| Acht echte kleine überlappende Pulse, bezahlt 0,07884585 m² | 6.519 / 34.602 | **633 / 2.766** | 26,936 / 4,308 ms |
+| Acht echte größere überlappende Partial-Pulse, bezahlt 1,99999850 m² | 7.402 / 40.881 | **899 / 4.038** | 159,327 / 40,941 ms |
+| 128 reale verteilte Partial-Pulse, 1.010 tatsächlich ausgewählte Source-Dreiecke, bezahlt 4,47997771 m² | 1.398.490 / 6.585.354 | **114.537 / 413.670** | 1.983,705 / 823,422 ms |
+
+Die Dense-Prüfung summiert separat jeweils tatsächlich erzeugte komplette
+Mesh-Vertices/Indizes (keine geschätzten Werte). **91,8% weniger Vertices,
+93,7% weniger Indizes; 12,2×/15,9×**, unter unveränderten ursprünglichen
+262.144/1.572.864 Aggregate-Grenzen, allein im echten CPU-Fixture. 1.220
+physische gemeinsame Source-Page-Seams nach bisherigem strengem
+`page_same_edge`-Vertrag tatsächlich PASS; maximale Differenz der
+projizierten Clear-Fläche je Dense-Dreieck 0,095501% seiner Fläche. Die
+symmetrische Distanz der tatsächlichen alten/neuen Null-Kontursegmente in
+den beiden lokalen A/B-Proben höchstens **8,14260 mm** (abgetastete End-
+und Mittelpunkte), keine beobachteten Hang/Crack/Coincident-Mismatch.
+Eigenständige tatsächliche 11cm-Micro-Melt-Wärmeprobe an der echten
+Cube-Face-Seam: 17 übereinstimmende reale Randpunkte, 6 tatsächlich
+intermediär getaperte, max Seam-Abweichung <1e-12 m, 0 Hang/Crack/Mismatch.
+Kanonischer Frost-Snapshot und immutable Earth in beiden A/B + Dense
+unverändert. Alte Simplified-Positive-Patch-Error-Zähler messen weiterhin
+nur die alte Methode, **nicht** das Raster. Keine erfundene globale
+Rasterfehlergarantie oder FPS-Behauptung.
+
+Iterationen vor finaler Lösung ehrlich: rein gemeinsame positive 8-Blöcke
+~2%; konservativ komplett dicht geprüfte 8-Fans ~5%; adaptive 8/4/2 dichte
+Perimeter ~20–28%, langsamer; endgültiges Sparse-Raster mit weiterhin allen
+Source-Unit-Kanten zunächst 786.375 V (Dense-Cap FAIL); gemeinsame
+adaptive Source-Kante 287.943 V (noch über Cap); abschließende echte
+Pristine-Rechteck-Zusammenfassung 114.537 V (Cap PASS). Keine dieser
+verworfen langsamen Varianten wird als Standard oder Resultat geliefert.
+
+Beleg `lc-snow-adaptive-visual-proof-20270101/proof.txt`, SHA256
+`aca12d2ed8f2bb8fde8aab5f7e4ad1aaf572827ed56f45661e4d48150346cd2f`,
+exakter direkter Modul-Wrapper `probe.rs`, SHA256
+`a00646106809f3276ba6fc0beF88a892077dfe761895f4de834e2da80e856616`.
+Rustfmt und Git-Diff-Prüfung PASS. **Offen:** echte native opt-in
+Plasma-/Wiederholungs-/Lauf- und Bildprüfung am Nutzerrechner, echte
+Kandidaten-/Worker-Cache-Recovery unter Fortschrittsänderungen, Shader- und
+GPU-/FPS-/Speichermessung. Nicht allein aus der CPU-Kapazität eine native
+Freigabe schließen. Produktionsstandard erst nach tatsächlichem Beleg.
