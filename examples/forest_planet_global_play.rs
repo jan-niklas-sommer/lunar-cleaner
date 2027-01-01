@@ -814,6 +814,21 @@ mod snow_frontier_regressions{
             spec:preview_streaming_mesh::ChunkMeshSpec{id,grid_side:8,lod,segments,edge_segments:[8;4]},
         }
     }
+    #[test]fn stale_pair_scratch_keeps_only_live_same_epoch_active_rows(){
+        let id=ChunkId(0);let parent=Entity::PLACEHOLDER;
+        let old=request(id,16,streaming::ChunkLod::Near);
+        let key=SnowJobKey{epoch:3,staged:false,id,parent,request:old,frontier:5};
+        let mut active=BTreeMap::from([(id,(parent,old))]);let staged=BTreeMap::new();
+        assert!(stale_active_pair_scratch_current(key,3,&active,&staged,5,true));
+        assert!(stale_active_pair_scratch_current(key,3,&active,&staged,6,true));
+        assert!(!stale_active_pair_scratch_current(key,3,&active,&staged,4,true));
+        assert!(!stale_active_pair_scratch_current(key,4,&active,&staged,6,true));
+        assert!(!stale_active_pair_scratch_current(key,3,&active,&staged,6,false));
+        assert!(!stale_active_pair_scratch_current(SnowJobKey{staged:true,..key},3,&active,&staged,6,true));
+        active.insert(id,(parent,request(id,8,streaming::ChunkLod::Mid)));
+        assert!(!stale_active_pair_scratch_current(key,3,&active,&staged,6,true));
+        active.clear();assert!(!stale_active_pair_scratch_current(key,3,&active,&staged,6,true));
+    }
     #[test]fn blocked_active_and_staged_retry_only_for_local_receipt_or_replaced_request(){
         let a=ChunkId(0);let b=ChunkId(100);let parent=Entity::PLACEHOLDER;
         let old=request(a,16,streaming::ChunkLod::Near);let next=request(a,8,streaming::ChunkLod::Mid);
@@ -6066,6 +6081,15 @@ fn retain_stale_snow_cache(snow:&mut GlobeSnow,key:SnowJobKey,retry:PendingSnowR
     rows.entry(key.id).or_insert(row);
 }
 
+/// Only private scratch from a superseded pair may survive. The old pair
+/// never grants publication, an open edge or readiness. A member can keep
+/// its cache if a new receipt changed only the partner's frontier, but the
+/// same current epoch/Earth parent/request and pending work are mandatory.
+fn stale_active_pair_scratch_current(key:SnowJobKey,epoch:u64,
+    wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,staged_wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,
+    frontier:u64,work:bool)->bool {
+    !key.staged&&work&&frontier>=key.frontier&&key.same_row(epoch,wanted,staged_wanted)
+}
 // Only the measured same-face Near/Near pair is admitted here. The exact
 // generated edge lattice is increasing in the same grid coordinate on both
 // same-face sides. Cube-face reversal / multi-edge groups remain fail-closed.
@@ -6203,6 +6227,27 @@ fn advance_async_paired_snow(
             }
         }else{
             info!("E247_SNOW_ACTIVE_PAIR_STALE ids={:?}",key.rows.map(|r|r.id));
+            // Exactly as with a stale single row, preserve bounded private
+            // exact-cache work, NOT its result mesh or old seam witness.
+            // Retaining both live members matters: a later held pulse may
+            // change one frontier while the other completed off-thread.
+            // Cache.resolve revalidates the triangle and preservation policy
+            // against current immutable frost bytes before any exact reuse.
+            if play.allow_active_seam_pair {
+                let epoch=snow.async_snow.epoch();
+                for (member,mut retry) in key.rows.into_iter().zip(result.retry) {
+                    let frontier=play.pending.frontier(member.id);
+                    if stale_active_pair_scratch_current(member,epoch,wanted,staged_wanted,
+                        frontier,play.pending.contains(&member.id)) {
+                        // A peer-only receipt may leave this member's own
+                        // frontier unchanged. Explicitly discard old attempt,
+                        // seam/coverage witness and retry credit even then.
+                        retry.attempts=0;retry.progress=SnowRetryProgress::default();
+                        retry.page_diagnostic_done=false;retry.seam=SnowSeamBuild::default();
+                        retain_stale_snow_cache(snow,member,retry,frontier);
+                    }
+                }
+            }
         }
     }
     if let Some(result)=snow.async_snow.poll(){
