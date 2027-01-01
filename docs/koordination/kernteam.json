@@ -3115,8 +3115,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3125,8 +3125,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "Actual ground/object/tree proof residual corrections source ready; strict drawable and authentic current receiver gates retained.",
-      "updated": "2027-01-01T14:13:33+00:00"
+      "note": "Native QA-only deterministic dry off-road route using existing real movement; exact pilot state/dirty acknowledgement via disjoint pilot API. No gameplay default/teleport; existing proof scope.",
+      "updated": "2027-01-01T16:54:27+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
@@ -3214,8 +3214,8 @@
         "docs/abnahme/performance-sprint/road-mitigation.md",
         "examples/support/forest_snow_heightfield_pilot.rs"
       ],
-      "note": "9cc513a1 actual compile green; bounded multi-frame dirty uploads. Add conservative rendered dry/no-road gate in existing live pilot only; no native claim.",
-      "updated": "2027-01-01T16:27:25+00:00"
+      "note": "4a1c1dc3 actual compile green coupled GPU wall+texture; expose read-only genuine active+ack snapshot for QA route, existing pilot file only.",
+      "updated": "2027-01-01T16:54:30+00:00"
     },
     {
       "task": "SNOW-PILOT-QA-CORE",
@@ -3494,5 +3494,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:54:04+00:00"
+  "reported_at": "2027-01-01T16:54:32+00:00"
 }
