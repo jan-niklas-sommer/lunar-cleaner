@@ -3006,8 +3006,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -3016,8 +3016,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "d902216b explicit heat Chrome trace harness arm; parse clean; native trace pending",
-      "updated": "2027-01-01T10:53:02+00:00"
+      "note": "8f27bdf2 measured actual 3-row active seam deferral; bounded atomic connected group async coordinator API companion only forest_snow_async.rs, central owns global_play.",
+      "updated": "2027-01-01T11:06:22+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3269,5 +3269,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:04:53+00:00"
+  "reported_at": "2027-01-01T11:06:24+00:00"
 }
