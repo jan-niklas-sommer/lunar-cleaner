@@ -197,6 +197,7 @@ struct Key {
     area_bits: u64,
     id: ChunkId,
     parent: Entity,
+    earth_mesh: AssetId<Mesh>,
     request: ChunkMeshRequest,
     frontier: u64,
     fallback: Entity,
@@ -209,6 +210,7 @@ impl Key {
             && self.world == other.world
             && self.id == other.id
             && self.parent == other.parent
+            && self.earth_mesh == other.earth_mesh
             && self.request == other.request
     }
 }
@@ -321,6 +323,7 @@ struct Candidate {
     page: Option<SnowHeightfieldPage>,
     upload_target: Option<Key>,
     wait_frames: u16,
+    debt_frames: u16,
     wall_cpu: Option<WallCpu>,
     wall: Option<WallCandidate>,
 }
@@ -657,6 +660,7 @@ fn current_key(world: &World) -> Option<Key> {
         parent,
         request,
         frontier: play.pending.frontier(id),
+        earth_mesh: world.get::<Mesh3d>(parent)?.0.id(),
         fallback: *fallback,
         fallback_mesh: mesh.id(),
     })
@@ -1064,6 +1068,7 @@ fn stage(
     // Same exact fixed support mesh as the actual resident Earth, including
     // boundary stitch vertices, not a resampled terrain surface.
     let earth = world.get::<Mesh3d>(key.parent)?;
+    if earth.0.id() != key.earth_mesh { return None; }
     let actual = world.resource::<Assets<Mesh>>().get(&earth.0)?;
     let same_vec3 = |attribute| matches!((actual.attribute(attribute),mesh.attribute(attribute)),(Some(VertexAttributeValues::Float32x3(a)),Some(VertexAttributeValues::Float32x3(b))) if a==b);
     if !same_vec3(Mesh::ATTRIBUTE_POSITION)
@@ -1207,6 +1212,7 @@ fn stage(
         page: Some(page),
         upload_target: None,
         wait_frames: 0,
+        debt_frames: 0,
         wall_cpu: Some(wall_cpu),
         wall,
     })
@@ -1242,7 +1248,7 @@ fn presentation_switch(
     field: Option<Res<cozy_menu::FieldState>>,
     meshes: Res<Assets<Mesh>>,
     cameras: Query<(Entity, &Camera, Option<&RenderLayers>), With<GlobalCamera>>,
-    parents: Query<(&GlobalStreamChunkPart, &Visibility)>,
+    parents: Query<(&GlobalStreamChunkPart, &Visibility, &Mesh3d)>,
     mut shells: Query<(&ChildOf, &Mesh3d, &Visibility, &mut RenderLayers), Without<GlobalCamera>>,
     mut tops: Query<(
         &ChildOf,
@@ -1315,11 +1321,12 @@ fn presentation_switch(
         {
             return None;
         }
-        let (marker, visibility) = parents.get(key.parent).ok()?;
+        let (marker, visibility, earth_mesh) = parents.get(key.parent).ok()?;
         if marker.staged
             || marker.layer != StreamSurfaceLayer::Earth
             || marker.request != key.request
             || *visibility != Visibility::Visible
+            || earth_mesh.0.id() != key.earth_mesh
         {
             return None;
         }
@@ -1469,8 +1476,42 @@ fn presentation_switch(
         }
     }
 }
+/// Persistent immutable owner identity is independent of CPU presentation debt.
+/// None in current_key can mean a temporary seam/old shell rebuild; never draw
+/// the staged page in that condition, but retain its fixed assets and journal.
+fn persistent_owner(world: &World, key: Key) -> Result<(), &'static str> {
+    let play = world.get_resource::<NativeSessionPlay>().ok_or("session-lost")?;
+    let stream = world.get_resource::<GlobalStreamRender>().ok_or("stream-lost")?;
+    let view = world.get_resource::<WorldView>().ok_or("world-view-lost")?;
+    let pilot = world.get_resource::<Pilot>().ok_or("pilot-lost")?;
+    let snow = world.get_resource::<GlobeSnow>().ok_or("snow-lost")?;
+    let bridge = &play.bridge;
+    if !stream.snow_pairing_enabled() || bridge.role() != SessionRole::Solo
+        || bridge.local_split_selected() || bridge.station_solo_pending()
+        || bridge.station_solo_seated()
+        || world.get_resource::<fleet::Fleet>().is_some_and(|f| f.seated())
+        || !play.history_ready || play.fatal_visual || bridge.fault().is_some()
+        || !std::ptr::eq(view.terrain.as_ref(), stream.terrain())
+        || !bridge.surface().is_some_and(|f|f.is_compact())
+        || bridge.scene_world_identity() != Some(key.world)
+        || bridge.area_m2().is_none_or(|a| !a.is_finite() || a < f64::from_bits(key.area_bits))
+        || bridge.source_sequence().is_none_or(|s|s < key.source)
+    { return Err("authority-owner-changed"); }
+    if snow.async_snow.epoch() != key.epoch { return Err("snow-epoch-changed"); }
+    if play.heightfield_journal.as_ref().is_none_or(|j|j.generation!=key.journal_generation || j.last!=bridge.source_sequence()) {
+        return Err("journal-owner-changed");
+    }
+    if stream.state().grid().cell_for(pilot.dir)!=Some(key.id)
+        || stream.active_request(key.id)!=Some(key.request)
+        || !active_without_water(world,key)
+        || world.get::<GlobalStreamChunkPart>(key.parent).is_none_or(|p|p.staged || p.layer!=StreamSurfaceLayer::Earth || p.request!=key.request)
+        || world.get::<Mesh3d>(key.parent).is_none_or(|m|m.0.id()!=key.earth_mesh)
+        || world.resource::<Assets<Mesh>>().get(key.earth_mesh).is_none()
+    { return Err("earth-owner-changed"); }
+    Ok(())
+}
 fn candidate_geometry_valid(world: &World, c: &Candidate) -> bool {
-    camera(world) == Some(c.camera)
+    world.get::<Camera>(c.camera).is_some()
         && c.wall
             .as_ref()
             .is_none_or(|w| w.valid(world, c.key.parent, c.suppresses_fallback))
@@ -1546,7 +1587,7 @@ fn synchronize(world: &mut World) {
         // Observe completed physical patch work even if its logical owner retired.
         if let Some((owner,target,task))=state.patch_worker.as_mut(){
             if let Some(result)=check_ready(task){let owner=*owner;let target=*target;state.patch_worker=None;
-                if let Some(c)=state.candidate.as_mut().filter(|c|c.token==owner&&key.is_some_and(|k|k.same_geometry(target))){
+                if let Some(c)=state.candidate.as_mut().filter(|c|c.token==owner&&c.key.same_geometry(target)&&persistent_owner(world,target).is_ok()){
                     match result{
                         Ok((page,batch,wall_cpu,prepared))=>{
                             let wall_count=wall_cpu.count();
@@ -1568,12 +1609,28 @@ fn synchronize(world: &mut World) {
         }
         // Any actual geometry/owner reset is a hard retirement. A changed
         // CPU shell under the SAME Earth can be safely rebound at activation.
-        if state.candidate.as_ref().is_some_and(|c|key.is_none_or(|k|!k.same_geometry(c.key))||!candidate_geometry_valid(world,c)){
+        let hard_loss=state.candidate.as_ref().and_then(|c|{
+            persistent_owner(world,c.key).err().or_else(||{
+                (!candidate_geometry_valid(world,c)).then_some("pilot-assets-changed")
+            }).or_else(||key.is_some_and(|k|!k.same_geometry(c.key)).then_some("current-owner-changed"))
+        });
+        if let Some(reason)=hard_loss{
             if state.candidate.as_ref().is_some_and(|c|c.suppresses_fallback){return;}
-            retire(world,state.candidate.take().unwrap());
+            let c=state.candidate.take().unwrap();
+            info!("SNOW_HEIGHTFIELD_PILOT retire reason={reason} chunk={:?} source={} token={}",c.key.id,c.key.source,c.token);
+            retire(world,c);
         }
         if let Some(mut c)=state.candidate.take(){
-            let now=key.expect("retained candidate has live pair");
+            let Some(now)=key else{
+                // The component-only presentation switch already restored the
+                // CPU shell. Last must not destroy an active prior candidate.
+                if c.suppresses_fallback{state.candidate=Some(c);return;}
+                c.debt_frames=c.debt_frames.saturating_add(1);
+                if c.debt_frames==1{info!("SNOW_HEIGHTFIELD_PILOT retain staged during CPU pair debt chunk={:?} source={} token={}",c.key.id,c.key.source,c.token);}
+                if c.debt_frames>240{info!("SNOW_HEIGHTFIELD_PILOT retire reason=pair-debt-timeout chunk={:?} token={}",c.key.id,c.token);retire(world,c);return;}
+                state.candidate=Some(c);return;
+            };
+            c.debt_frames=0;
             if c.suppresses_fallback&&(now!=c.key||world.resource::<GpuProbe>().ack.load(Ordering::Acquire)!=c.token){state.candidate=Some(c);return;}
             if let Some(target)=c.upload_target{
                 let request=world.resource::<GpuProbe>().request.as_ref().map(|r|r.token);
@@ -1590,7 +1647,8 @@ fn synchronize(world: &mut World) {
             }
             if state.patch_worker.is_some(){state.candidate=Some(c);return;}
             if c.page.is_none(){state.rejected=Some(now);retire(world,c);return;}
-            let same_revision=now.source==c.key.source&&now.area_bits==c.key.area_bits&&now.frontier==c.key.frontier;
+            // A CPU-only frontier replacement at unchanged source/area does not invalidate the canonical page.
+            let same_revision=now.source==c.key.source&&now.area_bits==c.key.area_bits;
             if same_revision {
                 // CPU fallback may have completed meanwhile. Rebind only the
                 // newly validated exact current shell, never its retired ID.
@@ -1602,9 +1660,10 @@ fn synchronize(world: &mut World) {
             // No source gap is ever guessed. Even a zero-change receipt has
             // a real sequence attribution in the journal.
             let keys=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().and_then(|j|j.keys(c.key.source,now.source));
-            let Some(keys)=keys else{retire(world,c);return;};
+            let Some(keys)=keys else{info!("SNOW_HEIGHTFIELD_PILOT retire reason=journal-gap chunk={:?} base={} target={}",c.key.id,c.key.source,now.source);retire(world,c);return;};
             let Some(token)=state.next_token.checked_add(1)else{retire(world,c);return;};state.next_token=token;
             let base=c.key.source;let owner=c.token;
+            info!("SNOW_HEIGHTFIELD_PILOT patch submitted chunk={:?} base={} target={} token={} dirty_keys={}",now.id,base,now.source,token,keys.len());
             let mut page=c.page.take().unwrap();
             let Some(wall_cpu)=c.wall_cpu.take()else{retire(world,c);return;};
             let frost:FrostSurface=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual pilot Frost").clone();
