@@ -717,10 +717,55 @@ fn live_candidate(world:&World,foot:ChunkId,dir:DVec3,start:DVec3,rejected:&std:
         Some((id,d,distance))
     }).min_by(|a,b|a.2.total_cmp(&b.2).then(a.0.cmp(&b.0))).map(|(id,d,_)|(id,d))
 }
+const ROAD_REGRESSION_PAIR:[ChunkId;2]=[ChunkId(18241),ChunkId(18242)];
+#[derive(Default)]
+struct RoadRegression{
+    approach:Option<usize>,seam:Option<DVec3>,anchors:Vec<DVec3>,press:Option<Instant>,
+    start_body:Option<DVec3>,last_body:Option<DVec3>,walk_m:f64,
+    last_sample:Option<(Instant,DVec3,DVec3,bool)>,max_gap_ms:f64,gaps_over100:u32,pending_frames:u32,both_pending_frames:u32,dirty_walk_m:f64,dirty_look_rad:f64,
+    pair_receipts:u32,dirty_ids:std::collections::BTreeSet<ChunkId>,
+    pre_capture:Option<CaptureReceipt>,post_capture:Option<CaptureReceipt>,
+    recovered:bool,final_rows:Option<[(u64,u64,usize,usize,bool);2]>,road_cap_seen:[bool;2],gpu_road_ack:Option<(ChunkId,u64,u64)>,peak_vertices:usize,peak_indices:usize,
+}
+/// Identify the exact actual crossing of 18241/18242 along the already
+/// verified Homebase road, not a dry alternate or synthetic spawn.
+fn road_regression_plan(grid:streaming::ChunkGrid,route:&[DVec3])->Option<(usize,DVec3)>{
+    for (i,pair) in route.windows(2).enumerate(){
+        let a=pair[0].try_normalize()?;let b=pair[1].try_normalize()?;
+        let left=grid.cell_for(a)?;let right=grid.cell_for(b)?;
+        if left==right||!ROAD_REGRESSION_PAIR.contains(&left)||!ROAD_REGRESSION_PAIR.contains(&right){continue;}
+        let mut lo=a;let mut hi=b;
+        for _ in 0..48{let mid=(lo+hi).try_normalize()?;if grid.cell_for(mid)==Some(left){lo=mid}else{hi=mid}}
+        let approach=i.saturating_sub(1);
+        if !ROAD_REGRESSION_PAIR.contains(&grid.cell_for(route[approach].try_normalize()?)?){return Some((i,(lo+hi).try_normalize()?));}
+        return Some((approach,(lo+hi).try_normalize()?));
+    }None
+}
+fn road_regression_ground(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,forward:DVec3,foot:ChunkId)->Option<global_heat::GroundContact>{
+    burst_ground(world,scene,id,forward,foot,false).or_else(||burst_ground(world,scene,id,forward,foot,true)).and_then(|(chunk,hit)|ROAD_REGRESSION_PAIR.contains(&chunk).then_some(hit))
+}
+fn road_regression_anchors(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,seam:DVec3)->Result<Vec<DVec3>,String>{
+    let stream=world.get_resource::<GlobalStreamRender>().ok_or("missing actual road stream")?;let grid=stream.state().grid();
+    let view=world.get_resource::<WorldView>().ok_or("missing actual road terrain")?;let radius=view.terrain.radius_m();
+    let camera=world.get_resource::<NativeSessionPlay>().ok_or("missing actual road camera")?.bridge.runtime().camera();
+    let a=grid.center(ROAD_REGRESSION_PAIR[0]).ok_or("missing actual road pair center")?;let b=grid.center(ROAD_REGRESSION_PAIR[1]).ok_or("missing actual road pair center")?;
+    let cross=(b-a).try_normalize().ok_or("invalid actual road seam")?;let along=seam.cross(cross).try_normalize().ok_or("invalid seam tangent")?;
+    let offsets:&[(f64,f64)]=if id=="plasmawerfer"{&[(0.,0.),(0.,8.),(0.,-8.)]}else{&[(0.,0.),(0.35,1.3),(-0.35,2.5),(0.35,3.8),(-0.35,5.),(0.35,6.2),(-0.35,7.4),(0.35,8.6)]};
+    let mut anchors=Vec::new();
+    for &(side,along_m) in offsets{
+        let ray=(seam+(cross*side+along*along_m)/radius).try_normalize().ok_or("invalid road seam anchor")?;
+        let sample=view.terrain.sample(ray).ok_or("missing actual road seam terrain")?;
+        if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){continue;}
+        let target=sample.ground_position();let Some(aim)=(target-camera.origin_body).try_normalize()else{continue;};
+        if let Some(hit)=road_regression_ground(world,scene,id,aim,foot).filter(|h|h.point.distance(target)<1.&&ROAD_REGRESSION_PAIR.contains(&grid.cell_for(h.direction).unwrap_or(ChunkId(u32::MAX)))){anchors.push(hit.point);}
+    }
+    if anchors.len()<if id=="plasmawerfer"{2}else{4}{return Err(format!("actual road pair preflight only {} genuine seam targets",anchors.len()));}
+    println!("ROAD_PAIR_REGRESSION actual_seam={seam:?} actual_anchors={anchors:?} foot={foot:?}");Ok(anchors)
+}
 #[derive(Resource)]
 pub(super) struct HeatProof{
     start:Instant,phase_since:Instant,phase:HeatPhase,asked:bool,slot:PathBuf,out:PathBuf,
-    tool:String,burst:Option<ToolBurst>,live_heightfield:Option<LiveHeightfieldProof>,
+    tool:String,burst:Option<ToolBurst>,live_heightfield:Option<LiveHeightfieldProof>,road_regression:Option<RoadRegression>,
     chunk:Option<ChunkId>,baseline:Option<HeatBaseline>,selected:Option<usize>,equipped:Option<HeatBaseline>,
     target:Option<DVec3>,shot_base:Option<HeatBaseline>,row_before:Option<u64>,launched:Option<u64>,impacts:Vec<HeatImpact>,
     offers:u32,healthy:u32,frames:u64,gameplay_frames:u64,blank:u64,physical_wait:u64,impact_captured:usize,
@@ -753,6 +798,8 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     }
     let lease=(live_heightfield||bench_mode.is_some())&&std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
     if live_heightfield&&std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1"){return Err("simple edge requires distinct route benchmark mode, not legacy live proof".into());}
+    let road_regression=match std::env::var("FOREST_HEIGHTFIELD_ROAD_REGRESSION").as_deref(){Ok("1")=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("road regression flag requires 1".into())};
+    if road_regression&&(live_heightfield||bench_mode.is_some()||!requested.is_some_and(|(id,remote,mode)|!remote&&matches!(id,"lava_gun"|"plasmawerfer")&&mode==BurstMode::Stress)||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()){return Err("road pair regression requires separate heat:lava_gun:stress or heat:plasmawerfer:stress".into());}
     let trace=requested.is_some_and(|(_,_,mode)|mode==BurstMode::Trace);
     let hud_enabled=match std::env::var("FOREST_HEAT_HUD_PROOF"){Ok(v) if v=="1"=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("explicit HUD continuity flag requires value 1".into())};
     if hud_enabled&&trace{return Err("HUD continuity capture is separate from zero-screenshot Chrome trace".into());}
@@ -799,7 +846,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
-        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:(live_heightfield||bench_mode.is_some()).then(||LiveHeightfieldProof{lease,bench:bench_mode.map(|mode|RouteBench::new(mode,bench_sweep)),..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
+        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:(live_heightfield||bench_mode.is_some()).then(||LiveHeightfieldProof{lease,bench:bench_mode.map(|mode|RouteBench::new(mode,bench_sweep)),..default()}),road_regression:road_regression.then(RoadRegression::default),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
         motion:default(),hud:HudContinuity{enabled:hud_enabled,..default()},capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
@@ -819,7 +866,7 @@ fn heat_baseline(play:&NativeSessionPlay,chunk:ChunkId)->Option<HeatBaseline>{
 fn heat_capture_input(world:&mut World){
     let Some(p)=world.get_resource::<HeatProof>()else{return;};
     if let Some(b)=p.burst.as_ref(){
-        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.pre_capture))&&p.finishing.is_none()&&p.error.is_none()&&!p.finished;
+        let holding=p.phase==HeatPhase::Burst&&b.mode!=BurstMode::Control&&p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.pre_capture))&&p.road_regression.as_ref().is_none_or(|r|live_capture_saved(&r.pre_capture))&&p.finishing.is_none()&&p.error.is_none()&&!p.finished;
         let owned=b.held_button;
         if owned&&!holding{
             world.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -839,6 +886,7 @@ fn heat_capture_input(world:&mut World){
                 let mut proof=world.resource_mut::<HeatProof>();let b=proof.burst.as_mut().unwrap();b.held_button=true;
                 if b.mode==BurstMode::Stress{b.timing.start.get_or_insert_with(Instant::now);}
                 if let Some(sweep)=proof.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|b|b.sweep.as_mut()){sweep.press.get_or_insert_with(Instant::now);}
+                if let Some(road)=proof.road_regression.as_mut(){road.press.get_or_insert_with(Instant::now);}
             }
             return;
         }
@@ -1200,6 +1248,8 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         let selected=play.bridge.economy().ok_or("missing actual tool owner")?;
         if selected.selected().id!=p.tool||!selected.is_owned(selected.selected_index()){return Err("selected burst catalog tool changed".into());}
         let b=p.burst.as_ref().ok_or("missing burst witness")?;
+        let road_mode=p.road_regression.is_some();
+        let road_pending_motion=p.road_regression.as_ref().is_some_and(|r|r.dirty_walk_m<0.25)&&ROAD_REGRESSION_PAIR.iter().any(|id|play.pending.contains(id));
         let remote=b.remote;let crouch=b.crouch;let route_benchmark=p.live_heightfield.as_ref().is_some_and(|l|l.bench.is_some());let object_mode=b.visual.object_mode();let tree_only=b.visual.target==Some(VisualReceiver::Vegetation);
         let mut offer=MovementInput{crouch,..default()};
         if paused{
@@ -1211,7 +1261,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             let before=heat_baseline(play,foot).zip(play.bridge.confirmed_world_time());
             let b=p.burst.as_mut().unwrap();
             if b.held_button{b.offers_while_pending+=1;}
-            if !route_benchmark&&b.moved_m<0.25{offer.right=0.15;offer.yaw_rad=0.004;}
+            if !route_benchmark&&(b.moved_m<0.25||road_mode&&b.pending_moved_m<0.25){offer.right=0.15;offer.yaw_rad=0.004;}
             b.motion_before=Some((body,camera.forward,false));
             if let Some((before,clock))=before{b.pending_before=Some(PendingMotionWitness{before,clock,body,look:camera.forward});}
             if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((frame,_))=play.queued.as_mut(){
@@ -1220,6 +1270,24 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                 // mutate any authority/collision/presentation readiness.
             }
             return Ok(());
+        }
+        if phase==HeatPhase::Seek&&road_mode{
+            let b=p.burst.as_mut().unwrap();
+            let (approach,seam)=road_regression_plan(stream.state().grid(),&b.route).ok_or("actual Homebase road does not cross required 18241/18242 pair")?;
+            while b.at<=approach&&b.route.get(b.at).is_some_and(|target|target.normalize().distance(dir)*body.length()<0.65){b.at+=1;}
+            let next=b.route.get(b.at).copied();let reached=b.at>approach;
+            let r=p.road_regression.as_mut().unwrap();r.start_body.get_or_insert(body);
+            if let Some(last)=r.last_body.replace(body){let step=body.distance(last);if !step.is_finite()||step>2.{return Err("nonordinary road regression route step".into());}r.walk_m+=step;}
+            r.approach=Some(approach);r.seam=Some(seam);
+            if !reached{
+                if let Some(target)=next&&let Some(to)=(target-dir*target.dot(dir)).try_normalize(){let off=heading.cross(to).dot(-dir).atan2(heading.dot(to));offer.forward=if off.abs()<0.22{0.65}else{0.};offer.yaw_rad=off.clamp(-1.5*dt,1.5*dt);}
+                if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>()&&let Some((frame,_))=play.queued.as_mut(){frame.local.movement=offer;}
+                return Ok(());
+            }
+            if !ROAD_REGRESSION_PAIR.contains(&foot)||r.walk_m<5.{return Err("actual road route failed to reach required pair normally".into());}
+            let caps=ROAD_REGRESSION_PAIR.map(|id|forest_snow_heightfield_pilot::qa_road_route_candidate(world,id));
+            if !caps.into_iter().all(|v|v){return Ok(());}
+            r.road_cap_seen=caps;
         }
         if phase==HeatPhase::Seek&&p.live_heightfield.is_some(){
             // First follow the real Homebase access corridor. Then aim for a
@@ -1266,7 +1334,10 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         }
         let mut candidate=None;
         let mut aligned=false;
-        let fixed_bench_aim=if phase==HeatPhase::Burst{
+        let road_aim=if phase==HeatPhase::Burst{p.road_regression.as_ref().and_then(|r|{
+            let dwell=if p.tool=="plasmawerfer"{4_000}else{1_200};let index=r.press.map_or(0,|t|((t.elapsed().as_millis() as usize)/dwell).min(r.anchors.len().saturating_sub(1)));r.anchors.get(index).copied()
+        })}else{None};
+        let fixed_bench_aim=if road_aim.is_some(){road_aim}else if phase==HeatPhase::Burst{
             p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|bench|{
                 if let Some(sweep)=bench.sweep.as_mut(){
                     let slot=sweep.slot();let point=*sweep.anchors.get(slot)?;
@@ -1300,6 +1371,9 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     // hint. Reacquire a distinct nearby real receiver; no
                     // stale target is accepted when the current ray blocks.
                     burst_object_survey(world,&scene,&p.tool,p.target,tree_only,recent,p.frames)
+                }else if road_mode{
+                    if p.road_regression.as_ref().unwrap().anchors.is_empty(){let seam=p.road_regression.as_ref().unwrap().seam.ok_or("actual road seam missing")?;let anchors=road_regression_anchors(world,&scene,&p.tool,foot,seam)?;p.road_regression.as_mut().unwrap().anchors=anchors;}
+                    p.road_regression.as_ref().unwrap().anchors.first().copied()
                 }else if route_benchmark{
                     if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).is_some_and(|b|b.sweep.is_some()){
                         if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).and_then(|b|b.sweep.as_ref()).is_some_and(|s|s.anchors.is_empty()){
@@ -1323,6 +1397,7 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     offer.pitch_rad=down.clamp(-1.5*dt,1.5*dt);
                     aligned=aim.angle_between(camera.forward)<0.025&&yaw.abs()<0.03&&down.abs()<0.03
                         &&if object_mode{burst_object(world,&scene,&p.tool,camera.forward,tree_only).is_some()}
+                            else if road_mode{road_regression_ground(world,&scene,&p.tool,camera.forward,foot).is_some_and(|h|h.point.distance(target)<0.6)}
                             else if route_benchmark{burst_ground(world,&scene,&p.tool,camera.forward,foot,false).is_some_and(|(_,h)|h.point.distance(target)<0.6)}
                             else{burst_ground(world,&scene,&p.tool,camera.forward,foot,remote).is_some()};
                 }
@@ -1339,6 +1414,8 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             }).collect::<std::collections::BTreeMap<_,_>>();
             let before=heat_baseline(play,foot).ok_or("missing actual pre-burst canonical read")?;
             if !rows.contains_key(&foot){return Ok(());}
+            if road_mode&&ROAD_REGRESSION_PAIR.iter().any(|id|!rows.contains_key(id)){return Ok(());}
+            if road_mode{println!("ROAD_PAIR_REGRESSION actual_before foot={foot:?} pair={ROAD_REGRESSION_PAIR:?} source={} area={} rows={:?}",before.source,before.area,ROAD_REGRESSION_PAIR.map(|id|rows.get(&id).copied()));}
             if let Some(live)=p.live_heightfield.as_mut(){
                 if let Some(bench)=live.bench.as_mut(){
                     if foot!=BENCH_DRY_CHUNK{return Err("benchmark reached different actual dry chunk".into());}
@@ -1401,10 +1478,10 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     println!("ALL_TOOL_TRACE first_admitted_hold native_frame={native_frame} elapsed_ms={elapsed_ms}");
                     crate::forest_perf_probe::arm_hd_heat_capture(native_frame);
                 }
-                if !route_benchmark&&b.moved_m<0.3{offer.right=0.16;}
+                if !route_benchmark&&(b.moved_m<0.3||road_pending_motion){offer.right=0.16;}
                 // Real small turn under held trigger; the canonical hit
                 // query may reject the actual ray and that is not credit.
-                if !route_benchmark&&offer.yaw_rad.abs()<0.004&&b.look_rad<0.018{offer.yaw_rad=0.004;}
+                if !route_benchmark&&offer.yaw_rad.abs()<0.004&&(b.look_rad<0.018||road_pending_motion){offer.yaw_rad=0.004;}
                 if heat_held{b.offered=b.offered.saturating_add(1);b.held_s+=dt.min(0.20);}
             }
             b.motion_before=Some((body,camera.forward,motion_exercise));
@@ -1499,6 +1576,14 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
         if !b.configured&&p.phase==HeatPhase::Drain{return Err("direct receipt after actual trigger release".into());}
         let chunk=stream.state().grid().cell_for(receipt.contact.direction).ok_or("no canonical receipt center chunk")?;
         if p.live_heightfield.is_some()&&chunk!=foot{return Err("live pilot receipt center left active candidate".into());}
+        if let Some(road)=p.road_regression.as_mut(){
+            if !ROAD_REGRESSION_PAIR.contains(&chunk){return Err("actual road regression receipt center outside exact pair".into());}
+            let changed=global_frost_render::DirtyFrostTiles::from_delta(&receipt.delta)?;
+            let actual_dirty=dirty_snow_chunks(&changed,stream.state().grid(),&ROAD_REGRESSION_PAIR)?;
+            if actual_dirty.len()==2{road.pair_receipts+=1;}
+            road.dirty_ids.extend(actual_dirty.iter().copied());b.hits.extend(actual_dirty.iter().copied());
+            println!("ROAD_PAIR_REGRESSION authoritative_receipt source={} area_delta={} actual_contact={:?} dirty_pair={actual_dirty:?}",row.sequence,receipt.delta.newly_thawed_m2,receipt.contact.point);
+        }
         if !b.rows.contains_key(&chunk)||(b.remote&&chunk==foot){return Err("receipt center outside witnessed active rows/remote scope".into());}
         if b.configured{
             let pos=ground_events.iter().position(|point|point.distance(receipt.contact.point)<1e-5).ok_or("configured positive receipt lacks matching actual ground lifecycle")?;
@@ -1528,7 +1613,7 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
 fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt>{
     if p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Trace){return None;}
     if let Some(b)=p.burst.as_mut().filter(|b|b.mode!=BurstMode::Quick){
-        if !matches!(kind,"burst-blank"|"hud-blank"|"visual-blank"|"final"|"heightfield-active-before"|"heightfield-active-after"){return None;}
+        if !matches!(kind,"burst-blank"|"hud-blank"|"visual-blank"|"final"|"heightfield-active-before"|"heightfield-active-after"|"road-pair-before"|"road-pair-after"){return None;}
         b.timing.screenshot=true;
     }
     let native=world.get_resource::<FrameCount>()?.0;
@@ -1683,6 +1768,11 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
         println!("ALL_TOOL_TRACE early_failure reason={reason:?}");return;
     }
     let mut ok=ok;let mut timing_error=None;
+    if let Some(road)=p.road_regression.as_ref(){
+        let pass=ok&&road.recovered&&road.road_cap_seen.into_iter().all(|v|v)&&road.pair_receipts>0&&ROAD_REGRESSION_PAIR.iter().all(|id|road.dirty_ids.contains(id))&&road.both_pending_frames>0&&road.dirty_walk_m>0.005&&road.dirty_look_rad>0.001&&road.max_gap_ms<1500.&&road.peak_vertices<=98_304&&road.peak_indices<=98_304&&live_capture_saved(&road.pre_capture)&&live_capture_saved(&road.post_capture)&&p.blank==0;
+        println!("ROAD_PAIR_REGRESSION RESULT pass={pass} pair={ROAD_REGRESSION_PAIR:?} actual_receipts={} actual_pair_receipts={} actual_dirty_ids={:?} pending_frames={} both_pending_frames={} dirty_walk_m={} dirty_look_rad={} actual_max_gap_ms={} gaps_over100={} actual_route_walk_m={} recovered_bounded_rows_exact_false={:?} actual_road_cap_pair={:?} actual_gpu_road_ack={:?} peak_published_vertices={} peak_published_indices={} blank_frames={} pre_capture={:?} post_capture={:?} pixels_review_required=true",p.impacts.len(),road.pair_receipts,road.dirty_ids,road.pending_frames,road.both_pending_frames,road.dirty_walk_m,road.dirty_look_rad,road.max_gap_ms,road.gaps_over100,road.walk_m,road.final_rows,road.road_cap_seen,road.gpu_road_ack,road.peak_vertices,road.peak_indices,p.blank,road.pre_capture,road.post_capture);
+        ok&=pass;
+    }
     if let Some(live)=p.live_heightfield.as_ref(){
         let live_ok=(if live.old_bench(){live.bench.as_ref().is_some_and(|b|b.old_recovered)}else{live.before.is_some()&&live.after.is_some()})&&(!live.lease||live.lease_ack_slots==3)&&live_capture_saved(&live.pre_capture)&&live_capture_saved(&live.post_capture)&&p.impacts.len()>=(if live.bench.is_some()&&p.burst.as_ref().is_some_and(|b|b.configured){1}else{2})&&p.blank==0;
         let lease_ok=if live.lease{
@@ -1793,7 +1883,11 @@ fn heat_observe(world:&mut World){
         }
         let selected=play.bridge.economy().map(|e|(e.selected_index(),e.selected().id.clone(),e.is_owned(e.selected_index()),e.selected().supported,e.selected().reach_m,e.selected().price));
         let owned_at=play.bridge.economy().and_then(|e|e.tools().iter().enumerate().find(|(_,t)|t.id==p.tool).map(|(i,_)|e.is_owned(i))).unwrap_or(false);
-        let pending=play.pending.contains(&chunk);let dirty=play.pending.len();let source_ready=play.snow_ready;let scene_usable=play.scene_snow_usable();
+        let pending=play.pending.contains(&chunk);let dirty=play.pending.len();let road_pair_dirty=ROAD_REGRESSION_PAIR.map(|id|play.pending.contains(&id));let source_ready=play.snow_ready;
+        let road_pair_geometry=if p.road_regression.is_some(){ROAD_REGRESSION_PAIR.map(|id|snow.resident.get(&id).and_then(|r|{
+            if let Some((_,handle))=&r.part{let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle)?;Some((mesh.count_vertices(),mesh.indices().map_or(0,|i|i.len())))}else{Some((0,0))}
+        }))}else{[None;2]};
+        let road_gpu_ack=if p.road_regression.is_some(){forest_snow_heightfield_pilot::qa_lease_snapshot(world).filter(|q|ROAD_REGRESSION_PAIR.contains(&q.chunk)&&q.road_tint.is_some()&&q.gpu_ack==q.token&&q.token!=0&&q.fallback_suppressed).map(|q|(q.chunk,q.source,q.token))}else{None};let scene_usable=play.scene_snow_usable();
         let ground=native_split::primary_scene_ready(&play.bridge,stream);let center=view.center.is_some();
         // The prototype deliberately retains an owed CPU fallback row. It
         // must never claim CPU snow readiness. In the isolated *lease proof*
@@ -1881,6 +1975,17 @@ fn heat_observe(world:&mut World){
                 if transition{println!("HEAT_HUD_PROOF transition frame={} native_frame={:?} phase={:?} active={active} snapshot_mask={snapshot:#08b} drawable_mask={drawable:#08b} snow_ready={source_ready} foot_dirty={pending} foot_current={foot} scene_usable={scene_usable} world_visible={} actual_source={} area={}",p.frames,world.get_resource::<FrameCount>().map(|v|v.0),p.phase,camera&&layer&&visible,actual.source,actual.area);}
                 if first&&p.captures.requested<HEAT_MAX_SHOTS-1{p.hud.first_screenshot=heat_shot(world,&mut p,"hud-blank").is_some();}
             }else{p.hud.last=None;p.hud.consecutive_blank=0;}
+        }
+        if matches!(p.phase,HeatPhase::Burst|HeatPhase::Drain)&&let Some(road)=p.road_regression.as_mut(){
+            let now=Instant::now();let pair_dirty=road_pair_dirty;
+            if let Some(q)=road_gpu_ack{road.gpu_road_ack=Some(q);}
+            for (verts,indices) in road_pair_geometry.into_iter().flatten(){road.peak_vertices=road.peak_vertices.max(verts);road.peak_indices=road.peak_indices.max(indices);}
+            let dirty_now=pair_dirty.into_iter().any(|v|v);
+            if let Some((at,old,look,was_dirty))=road.last_sample.replace((now,motion_body,motion_look,dirty_now)){
+                let gap=now.duration_since(at).as_secs_f64()*1000.;road.max_gap_ms=road.max_gap_ms.max(gap);if gap>100.{road.gaps_over100+=1;}
+                if was_dirty&&dirty_now{road.dirty_walk_m+=motion_body.distance(old);road.dirty_look_rad+=motion_look.angle_between(look);}
+            }
+            if pair_dirty.into_iter().any(|v|v){road.pending_frames+=1;}if pair_dirty.into_iter().all(|v|v){road.both_pending_frames+=1;}
         }
         let observe_burst=matches!(p.phase,HeatPhase::Seek|HeatPhase::Burst|HeatPhase::Drain);
 
@@ -2002,6 +2107,10 @@ fn heat_observe(world:&mut World){
             },
             HeatPhase::Aim|HeatPhase::Impact|HeatPhase::Seek=>{},
             HeatPhase::Burst=>{
+                if p.road_regression.as_ref().is_some_and(|r|r.pre_capture.is_none()){
+                    if healthy&&p.impacts.is_empty(){if let Some(r)=heat_shot(world,&mut p,"road-pair-before").filter(|r|r.path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.ends_with("-road-pair-before.png"))){p.road_regression.as_mut().unwrap().pre_capture=Some(r);}}
+                    return;
+                }
                 if p.live_heightfield.as_ref().is_some_and(|live|live.pre_capture.is_none()){
                     // A real native screenshot request on the exact active
                     // pre-heat snapshot in PostUpdate. Raw trigger remains
@@ -2059,8 +2168,20 @@ fn heat_observe(world:&mut World){
                     if let Some(r)=heat_shot(world,&mut p,"heightfield-active-after").filter(|r|r.path.file_name().and_then(|x|x.to_str()).is_some_and(|s|s.ends_with("-heightfield-active-after.png"))){p.live_heightfield.as_mut().unwrap().post_capture=Some(r);}
                 }
                 let live_capture_ready=p.live_heightfield.as_ref().is_none_or(|l|live_capture_saved(&l.post_capture));
+                let road_ready=if p.road_regression.is_some(){
+                    let candidate_rows=ROAD_REGRESSION_PAIR.map(|id|world.get_resource::<GlobeSnow>().and_then(|s|s.resident.get(&id)).and_then(|r|{
+                        let (vertices,indices)=if let Some((_,handle))=&r.part{let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle)?;(mesh.count_vertices(),mesh.indices().map_or(0,|i|i.len()))}else{(0,0)};
+                        Some((r.built_tick,world.get_resource::<NativeSessionPlay>()?.pending.frontier(id),vertices,indices,r.simple_visual))
+                    }));
+                    let actual_rows=candidate_rows[0].zip(candidate_rows[1]).map(|(a,b)|[a,b]);
+                    let recovered=healthy&&replacements&&settled&&world.get_resource::<NativeSessionPlay>().is_some_and(|p|!p.snow_exact_ready)&&actual_rows.is_some_and(|rows|rows.into_iter().all(|(_,_,verts,indices,simple)|simple&&verts<=98_304&&indices<=98_304));
+                    if recovered{let road=p.road_regression.as_mut().unwrap();road.recovered=true;road.final_rows=actual_rows;
+                        if road.post_capture.is_none(){if let Some(r)=heat_shot(world,&mut p,"road-pair-after").filter(|r|r.path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.ends_with("-road-pair-after.png"))){p.road_regression.as_mut().unwrap().post_capture=Some(r);}}
+                    }
+                    recovered&&p.road_regression.as_ref().is_some_and(|r|live_capture_saved(&r.post_capture))
+                }else{true};
                 let b=p.burst.as_ref().unwrap();
-                let quiet=live_ack&&live_capture_ready&&final_scene&&(lease_mode||replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
+                let quiet=road_ready&&live_ack&&live_capture_ready&&final_scene&&(lease_mode||replacements||b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty())&&!b.held_button&&b.inflight.is_empty()&&b.last_source==Some(actual.source)&&b.last_area==Some(actual.area);
                 let current=(actual.source,actual.area.to_bits());
                 let same=p.burst.as_ref().is_some_and(|b|b.last_release==Some(current));
                 p.healthy=if quiet&&same{p.healthy+1}else{0};
