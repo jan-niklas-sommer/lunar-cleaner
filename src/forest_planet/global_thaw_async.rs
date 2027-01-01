@@ -31,10 +31,12 @@ pub(crate) struct GroundThawCandidate {
 }
 impl GroundThawCandidate {
     pub(crate) fn command(&self)->ValidatedGroundThaw{self.command}
+    /// Typed owner-only predecessor check; no authority or receipt grant.
+    pub(crate) fn matches_live_predecessor(&self,live:&FrostSurface)->bool{self.base.same_compact_cut(live)}
     pub(super) fn into_exact_successor(self,stamp:GroundThawStamp,fresh:ValidatedGroundThaw,live:&FrostSurface)
         ->Result<(FrostSurface,ThawDelta,BeforeTiles),String>{
         if !stamp.valid()||self.stamp!=stamp||!self.command.same_command(&fresh){return Err("stale configured ground candidate identity/contact".into());}
-        if !self.base.same_compact_cut(live){return Err("stale configured ground canonical predecessor".into());}
+        if !self.matches_live_predecessor(live){return Err("stale configured ground canonical predecessor".into());}
         // Both candidate cuts were built locally by the existing exact kernel;
         // nevertheless retain a cheap structural check before transferring
         // ownership. No separate area computation can make a receipt.
