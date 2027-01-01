@@ -350,7 +350,7 @@ fn radial(raw:Vec2,deadzone:f32)->Vec2{
     let length=raw.length();if !length.is_finite()||length<=deadzone{return Vec2::ZERO;}
     raw/length*((length.min(1.0)-deadzone)/(1.0-deadzone))
 }
-fn keyboard_label(binding:KeyboardBinding,english:bool)->String{
+pub(crate) fn keyboard_label(binding:KeyboardBinding,english:bool)->String{
     if english{return match binding{
         Key(k)=>match k{K::ShiftLeft=>"Left Shift".into(),K::ShiftRight=>"Right Shift".into(),K::ControlLeft=>"Left Ctrl".into(),K::ControlRight=>"Right Ctrl".into(),K::Space=>"Space".into(),K::Escape=>"Esc".into(),K::ArrowUp=>"Up arrow".into(),K::ArrowDown=>"Down arrow".into(),K::ArrowLeft=>"Left arrow".into(),K::ArrowRight=>"Right arrow".into(),_=>{let s=format!("{k:?}");s.strip_prefix("Key").or_else(||s.strip_prefix("Digit")).unwrap_or(&s).to_string()}},
         Mouse(m)=>match m{M::Left=>"Mouse left",M::Right=>"Mouse right",M::Middle=>"Mouse middle",M::Back=>"Mouse back",M::Forward=>"Mouse forward",_=>"Mouse"}.into(),

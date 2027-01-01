@@ -252,7 +252,8 @@ fn shop_hints(settings:&ControlSettings,lang:Language)->String{
         lang.text("zurück","prev"),lang.text("weiter","next"),
         lang.text("wählen/bestätigen","select/confirm"),lang.text("schließen","close"))
 }
-fn foot_hints(settings:&ControlSettings,lang:Language,paused:bool,ready:bool)->String{
+fn foot_hints(settings:&ControlSettings,lang:Language,paused:bool,ready:bool,shared_locked:bool)->String{
+    if shared_locked{return lang.text("Eingabe gesperrt","Controls locked").into();}
     let pause=pad_hint(settings,lang,A::Pause);
     let leave=pad_hint(settings,lang,A::SplitJoinLeave);
     // This viewport exists only for an already bound partner. The same
@@ -262,7 +263,7 @@ fn foot_hints(settings:&ControlSettings,lang:Language,paused:bool,ready:bool)->S
         lang.text("verlassen","leave"));
     // The existing split dispatcher only opens the personal shop from a
     // current, unpaused actor. Do not promise that edge while it is blocked.
-    if ready&&!paused&&!settings.blocked(){
+    if ready&&!paused{
         let shop=pad_hint(settings,lang,A::OpenShop);
         hints.push_str(&format!(" · {shop}: {}",lang.text("Werkzeuge","tools")));
     }
@@ -332,17 +333,19 @@ impl SplitHud{
         if world.get_entity(self.root).is_err(){return Err("local partner HUD no longer exists".into());}
         let lang=native_language::selected(world);
         let settings=native_split_input::split_controls_read(world);
+        let (focused,shared_modal)=native_split_input::split_shared_input_gate(world,&settings);
+        let shared_locked=!focused||shared_modal;
         let input=world.get_resource::<native_split_input::NativeSplitInput>();
         let shop_open=input.is_some_and(|input|input.partner_shop_open());
         let title=format!("{} · {}",lang.text("Spieler 2","Player 2"),lang.equipment_name(view.tool_id,view.tool_name));
-        let activity=if view.paused{lang.text("Pausiert","Paused")}else if view.controls_ready{lang.text("Bereit","Ready")}
+        let activity=if view.paused{lang.text("Pausiert","Paused")}else if view.controls_ready&&!shared_locked{lang.text("Bereit","Ready")}
             else{lang.text("Eingabe gesperrt","Controls locked")};
         let metrics=format!("{} {}\n{} {} m²",
             lang.text("Teamkasse","Shared funds"),lang.plain_decimal(view.shared_balance,2),
             lang.text("Aufgetaut","Thawed"),lang.plain_decimal(view.shared_area_m2,2));
         let near=lang.text("Lokaler Koop · zu Fuß","Local co-op · on foot");
         let text=if shop_open{
-            let can_act=view.controls_ready&&!view.paused&&!settings.blocked();
+            let can_act=view.controls_ready&&!view.paused&&!shared_locked;
             let quote=input.and_then(|i|i.partner_shop_read()).map_or_else(
                 ||lang.text("Werkzeugangebot wird bestätigt …","Awaiting confirmed tool offer …").to_owned(),
                 |row|partner_quote_label(row,&settings,lang,can_act));
@@ -350,13 +353,17 @@ impl SplitHud{
                 else{lang.text("Eingabe gesperrt","Controls locked").into()};
             format!("{}\n{}\n{}",quote,hints,near)
         }else{
-            format!("{} · {}\n{}",activity,foot_hints(&settings,lang,view.paused,view.controls_ready),near)
+            let hints=foot_hints(&settings,lang,view.paused,view.controls_ready,shared_locked);
+            // Do not falsely announce "Ready" or duplicate the shared lock;
+            // keep the independently meaningful own pause state if paused.
+            if shared_locked&&!view.paused{format!("{hints}\n{near}")}
+            else{format!("{activity} · {hints}\n{near}")}
         };
         for (entity,next) in [(self.label,title),(self.metrics,metrics),(self.status,text)]{
             let mut label=world.get_mut::<Text>(entity).ok_or("local partner HUD text unavailable")?;
             if label.0!=next{label.0=next;}
         }
-        let visible=if view.controls_ready&&!view.paused&&!shop_open{Visibility::Inherited}else{Visibility::Hidden};
+        let visible=if view.controls_ready&&!view.paused&&!shop_open&&!shared_locked{Visibility::Inherited}else{Visibility::Hidden};
         world.get_mut::<Visibility>(self.reticle).ok_or("local partner reticle unavailable")?.set_if_neq(visible);
         Ok(())
     }
@@ -969,11 +976,81 @@ mod tests{
         // The rejected display alternative is indeed the opposite action.
         let shadowed=physical_frame(&actual,A::PreviousTool,true);
         assert!(shadowed.next_tool&&!shadowed.previous_tool);
-        let foot=foot_hints(&actual,Language::En,false,true);
+        let foot=foot_hints(&actual,Language::En,false,true,false);
         assert!(foot.contains("D-pad left: Pause")&&foot.contains("C: leave")&&foot.contains("Y / Triangle: tools"));
-        assert!(!foot_hints(&actual,Language::En,true,true).contains(": tools"));
-        assert!(foot_hints(&actual,Language::En,true,true).contains(": Resume"));
-        assert!(!foot_hints(&actual,Language::En,false,false).contains(": tools"));
+        assert!(!foot_hints(&actual,Language::En,true,true,false).contains(": tools"));
+        assert!(foot_hints(&actual,Language::En,true,true,false).contains(": Resume"));
+        assert!(!foot_hints(&actual,Language::En,false,false,false).contains(": tools"));
+    }
+
+    #[test]
+    fn split_hud_distinguishes_shared_input_lock_from_own_pause_and_waiting_scene(){
+        use control_settings::ControlCommand;
+        let mut world=World::new();
+        let window=world.spawn((PrimaryWindow,Window{focused:true,..default()})).id();
+        let mut field=cozy_menu::FieldState::default();field.hide_for_gameplay();
+        world.insert_resource(field);
+        world.insert_resource(cozy_menu::ForestBookLanguage(Language::En));
+        world.insert_resource(ControlSettings::default());
+        world.insert_resource(NativeControlGate::default());
+        world.insert_resource(cozy_menu::loading::LoadingScreen::default());
+        let root=world.spawn_empty().id();
+        let label=world.spawn((ChildOf(root),Text::new(""))).id();
+        let metrics=world.spawn((ChildOf(root),Text::new(""))).id();
+        let status=world.spawn((ChildOf(root),Text::new(""))).id();
+        let reticle=world.spawn((ChildOf(root),Visibility::Hidden)).id();
+        let hud=SplitHud{root,label,metrics,status,reticle};
+        let identity=replica::WorldIdentity{epoch:1,profile:2};
+        let binding=transport::SessionBinding::new(identity,3,4).unwrap();
+        let foot=DVec3::Y*2000.; let heading=-DVec3::Z;
+        let body=transport::BodyPose{foot_body:foot.to_array(),heading:heading.to_array(),camera_origin:(foot+DVec3::Y*1.68).to_array(),
+            camera_forward:heading.to_array(),camera_up:DVec3::Y.to_array(),camera_right:heading.cross(DVec3::Y).to_array(),grounded:true,crouched:false};
+        let mut view=SplitPartnerView{identity,binding,source:1,pose:body,host_pose:None,tool_id:"atem",tool_name:"Atem",
+            shared_balance:12.5,shared_area_m2:3.25,paused:false,controls_ready:true};
+        let unlocked=|world:&World,ready:bool,paused:bool|{
+            let text=&world.get::<Text>(status).unwrap().0;
+            assert!(text.contains(if paused{": Resume"}else{": Pause"}));
+            assert!(text.contains(": leave"));
+            assert_eq!(text.contains(": tools"),ready&&!paused);
+            assert_eq!(world.get::<Visibility>(reticle),Some(&if ready&&!paused{Visibility::Inherited}else{Visibility::Hidden}));
+        };
+        let locked=|world:&World|{
+            let text=&world.get::<Text>(status).unwrap().0;
+            assert!(text.contains("Controls locked"));
+            assert!(!text.contains("Ready")&&!text.contains(": tools")&&!text.contains(": Pause")&&!text.contains(": Resume")&&!text.contains(": leave"));
+            assert_eq!(world.get::<Visibility>(reticle),Some(&Visibility::Hidden));
+        };
+        hud.update(&mut world,&view).unwrap();
+        unlocked(&world,true,false);
+        view.controls_ready=false;hud.update(&mut world,&view).unwrap();unlocked(&world,false,false);
+        view.paused=true;hud.update(&mut world,&view).unwrap();unlocked(&world,false,true);
+        view.controls_ready=true;hud.update(&mut world,&view).unwrap();unlocked(&world,true,true);
+        // Actual shared fieldbook visibility, not an arbitrary picture state.
+        world.resource_mut::<cozy_menu::FieldState>().present(cozy_menu::Page::Pause,"");
+        hud.update(&mut world,&view).unwrap();locked(&world);
+        world.resource_mut::<cozy_menu::FieldState>().hide_for_gameplay();
+        hud.update(&mut world,&view).unwrap();unlocked(&world,true,true);
+        // Focus loss suppresses even membership / pause, just as sampler.
+        world.get_mut::<Window>(window).unwrap().focused=false;
+        hud.update(&mut world,&view).unwrap();locked(&world);
+        world.get_mut::<Window>(window).unwrap().focused=true;
+        view.paused=false;
+        world.resource_mut::<NativeControlGate>().invalidate();
+        hud.update(&mut world,&view).unwrap();locked(&world);
+        world.insert_resource(NativeControlGate::default());
+        let mut settings=world.resource_mut::<ControlSettings>();
+        settings.apply(ControlCommand::BeginCapture{action:A::Jump,device:BindingDevice::Gamepad}).unwrap();
+        drop(settings);
+        hud.update(&mut world,&view).unwrap();locked(&world);
+        let mut settings=world.resource_mut::<ControlSettings>();
+        settings.apply(ControlCommand::CancelCapture).unwrap();
+        let keys=ButtonInput::default();let mouse=ButtonInput::default();let pad=Gamepad::default();
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        assert!(settings.blocked());
+        settings.observe_capture(&keys,&mouse,Some(&pad),true);
+        assert!(!settings.blocked());
+        drop(settings);
+        hud.update(&mut world,&view).unwrap();unlocked(&world,true,false);
     }
 
     #[test]
