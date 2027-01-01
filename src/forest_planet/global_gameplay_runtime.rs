@@ -17,6 +17,17 @@ use bevy::{math::DVec3, prelude::Resource};
 
 const MAX_RUNTIME_SUBSTEPS: usize = 4096;
 
+// Scope only the actual call/expression, including its error path and any
+// authoritative callback it invokes. Ordinary builds expand to the original
+// expression with no tracing/environment lookup, allocation, or added timing.
+macro_rules! runtime_trace_scope {
+    ($name:literal, $work:expr) => {{
+        #[cfg(all(feature = "perf-chrome-trace", not(feature = "shipping")))]
+        let _span = bevy::log::info_span!($name).entered();
+        $work
+    }};
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShopAction {
     Purchase(usize),
@@ -251,14 +262,14 @@ impl GlobalGameplayRuntime {
         let mut grounded_distance_m = 0.;
         for i in 0..n {
             let was_grounded = next.grounded();
-            let step = next.step_with_sweep(
+            let step = runtime_trace_scope!("forest_runtime_motion_only_slice", next.step_with_sweep(
                 terrain,
                 support,
                 &self.settings,
                 frame_motion(movement, i),
                 h,
                 &mut obstacle,
-            )?;
+            ))?;
             accumulate_movement(
                 &mut accumulated,
                 &mut grounded_distance_m,
@@ -288,7 +299,8 @@ impl GlobalGameplayRuntime {
         let mut accumulated=MovementStep::default();let mut grounded_distance_m=0.;let mut rejected=None;
         for i in 0..n{
             let before=self.movement.grounded();let slice=jetpack.as_deref_mut().map(|p|p.reborrow(enabled));
-            match self.movement.step_with_sweep_jetpack(terrain,support,&self.settings,frame_motion(movement,i),h,&mut obstacle,slice){
+            match runtime_trace_scope!("forest_runtime_motion_only_slice",
+                self.movement.step_with_sweep_jetpack(terrain,support,&self.settings,frame_motion(movement,i),h,&mut obstacle,slice)){
                 Ok(step)=>accumulate_movement(&mut accumulated,&mut grounded_distance_m,before,&self.movement,step),
                 Err(e)=>{
                     if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
@@ -593,7 +605,7 @@ impl GlobalGameplayRuntime {
             jetpack,
             |frost, economy, aim, dt| {
                 let mut out = GlobalHeatTick::default();
-                let picked = match resolve(frost, economy, aim) {
+                let picked = match runtime_trace_scope!("forest_runtime_target_resolve", resolve(frost, economy, aim)) {
                     Ok(t) => t,
                     Err(e) => {
                         target = None;
@@ -606,17 +618,17 @@ impl GlobalGameplayRuntime {
                 out.contact = picked.ground_contact;
                 target = Some(picked.target);
                 // Exactly one consumed cadence for this accepted movement slice.
-                let offers = if configured_route {
+                let offers = runtime_trace_scope!("forest_runtime_heat_cadence", if configured_route {
                     economy.tick_routed_heat(dt, true, eligible)
                 } else {
                     economy.tick_heat(dt, true, eligible)
-                };
+                });
                 consumed_pulses += offers.len();
                 for pulse in offers {
-                    match dispatch(frost, economy, aim, pulse) {
+                    match runtime_trace_scope!("forest_runtime_pulse_dispatch", dispatch(frost, economy, aim, pulse)) {
                         Ok(RuntimeRoutedPulse::Ground(receipt)) => {
                             out.contact = Some(receipt.contact);
-                            on_receipt(frost, &receipt);
+                            runtime_trace_scope!("forest_runtime_ground_receipt_handoff", on_receipt(frost, &receipt));
                             out.receipts.push(receipt);
                         }
                         Ok(RuntimeRoutedPulse::Object(object)) => {
@@ -698,7 +710,7 @@ impl GlobalGameplayRuntime {
         for i in 0..n {
             let was_grounded = self.movement.grounded();
             let slice=jetpack.as_deref_mut().map(|pack|pack.reborrow(enabled));
-            let step = match self.movement.step_with_sweep_jetpack(
+            let step = match runtime_trace_scope!("forest_runtime_movement_slice", self.movement.step_with_sweep_jetpack(
                 terrain,
                 support,
                 &self.settings,
@@ -706,7 +718,7 @@ impl GlobalGameplayRuntime {
                 h,
                 &mut obstacle,
                 slice,
-            ) {
+            )) {
                 Ok(step) => step,
                 Err(e) if i == 0 => {
                     if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
@@ -736,7 +748,7 @@ impl GlobalGameplayRuntime {
             let standing_eye = if matches!(economy.selected().id.as_str(), "atem" | "feuerstock")
                 && out.camera.forward.dot(out.camera.up) < 0.
             {
-                self.standing_ground_eye_height(terrain,support,|foot,h|obstacle(foot,foot,h))
+                runtime_trace_scope!("forest_runtime_standing_eye", self.standing_ground_eye_height(terrain,support,|foot,h|obstacle(foot,foot,h)))
             } else {
                 None
             };
@@ -745,7 +757,7 @@ impl GlobalGameplayRuntime {
                 standing_eye_m: standing_eye,
                 snow_depth_m: self.snow_depth_m,
             };
-            let heat = match heat_step(frost, economy, aim, step.simulated_dt_s) {
+            let heat = match runtime_trace_scope!("forest_runtime_heat_slice", heat_step(frost, economy, aim, step.simulated_dt_s)) {
                 Ok(heat) => heat,
                 Err(e) => {
                     out.heat.rejected = Some(e);

@@ -22,6 +22,17 @@ use bevy::{math::DVec3, prelude::*};
 #[path="configured_heat_reach.rs"]
 mod reach_contract;
 
+// E353: narrow Chrome Trace CPU spans distinguish exact terrain traversal,
+// scene arbitration and canonical receipt writes. Ordinary builds have no
+// instrumentation; no timing clock, cache or authority/readiness changes.
+macro_rules! heat_trace {
+    ($label:literal,$work:expr)=>{{
+        #[cfg(feature="perf-chrome-trace")]
+        let _span=bevy::log::info_span!($label).entered();
+        $work
+    }};
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct BodyHeatAim {
     pub frame: LocalFrame,
@@ -176,21 +187,21 @@ fn resolve(
         return Err(ObjectHeatError::InvalidPulse);
     }
     let reach = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);
-    let ray=ray_for(aim,reach)?;
-    if !crate::global_heat::heat_origin_clear(terrain,frost,thickness,aim.origin).map_err(ObjectHeatError::Ground)?{
+    let ray=heat_trace!("forest_heat_ray_setup",ray_for(aim,reach))?;
+    if !heat_trace!("forest_heat_origin_clear",crate::global_heat::heat_origin_clear(terrain,frost,thickness,aim.origin)).map_err(ObjectHeatError::Ground)?{
         return Ok(Resolved{target:HeatTarget::Blocked{distance_m:0.},ground:None})
     }
-    let ground = canonical_ground(terrain, frost, thickness, aim, reach)?;
+    let ground = heat_trace!("forest_heat_canonical_ground",canonical_ground(terrain, frost, thickness, aim, reach))?;
     let witness = ground.map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
         distance_m: g.distance_m,
         body_point: g.point,
     });
-    let outcome = resolve_object_contact(world, scene, aim.frame, ray, witness)
+    let outcome = heat_trace!("forest_heat_object_arbitration",resolve_object_contact(world, scene, aim.frame, ray, witness))
         .map_err(ObjectHeatError::Object)?;
     let target = match outcome {
         ObjectContactOutcome::GroundFirst => {
             let g = ground.ok_or(ObjectHeatError::InvalidGround)?;
-            if frost.cap_has_thawable(g.direction,footprint_m).map_err(ObjectHeatError::Ground)?
+            if heat_trace!("forest_heat_cap_probe",frost.cap_has_thawable(g.direction,footprint_m)).map_err(ObjectHeatError::Ground)?
             {
                 HeatTarget::Ground(g)
             } else {
@@ -229,7 +240,7 @@ pub fn resolve_heat_target(
 pub fn resolve_heat_target_with_radius(world:&World,scene:&SceneContactQuery<'_,'_>,terrain:&ForestTerrain,
     frost:&FrostSurface,tool:&ForestTool,aim:BodyHeatAim,thickness:f64,radius:f32)->Result<HeatTarget,ObjectHeatError>{
     if !radius.is_finite()||radius<=0.{return Err(ObjectHeatError::InvalidPulse)}
-    Ok(resolve(world,scene,terrain,frost,tool,aim,thickness,f64::from(radius))?.target)
+    Ok(heat_trace!("forest_heat_hint_resolve",resolve(world,scene,terrain,frost,tool,aim,thickness,f64::from(radius)))?.target)
 }
 fn pulse_matches(economy:&ForestEconomy,pulse:HeatPulse)->bool {
     // The actual accepted direct cadence used the exact same effective
@@ -289,15 +300,17 @@ fn dispatch_validated_pulse(
     pulse: HeatPulse,
     observed_effect_path_m: Option<f64>,
 ) -> Result<PulseOutcome, ObjectHeatError> {
+    #[cfg(feature="perf-chrome-trace")]
+    let _dispatch_span=bevy::log::info_span!("forest_heat_dispatch_validated").entered();
     let tool = economy.selected();
-    let valid = if observed_effect_path_m.is_some() {
+    let valid = heat_trace!("forest_heat_validate_pulse",if observed_effect_path_m.is_some() {
         economy.server_configured_profile(economy.selected_index()).is_some_and(|(p,_)|
             p.budget_m2.to_bits()==pulse.budget_m2.to_bits()
                 && p.reach_m.to_bits()==pulse.reach_m.to_bits()
                 && p.radius_m.to_bits()==pulse.radius_m.to_bits())
-    } else { pulse_matches(economy,pulse) };
+    } else { pulse_matches(economy,pulse) });
     if !valid { return Err(ObjectHeatError::InvalidPulse); }
-    let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness,f64::from(pulse.radius_m))?;
+    let resolved = heat_trace!("forest_heat_dispatch_resolve",resolve(world, scene, terrain, frost, tool, aim, thickness,f64::from(pulse.radius_m)))?;
     if let Some(path) = observed_effect_path_m {
         if !path.is_finite() || path<=0. || path>f64::from(pulse.reach_m) {
             return Err(ObjectHeatError::InvalidPulse);
@@ -315,24 +328,24 @@ fn dispatch_validated_pulse(
     }
     match resolved.target {
         HeatTarget::Ground(contact) => {
-            let ground_reach = GroundReachWitness::for_contact(
+            let ground_reach = heat_trace!("forest_heat_ground_reach_witness",GroundReachWitness::for_contact(
                 &tool.id,
                 pulse,
                 contact,
                 Some(aim.eye_height_m),
                 aim.origin,
                 aim.forward,
-            )
+            ))
             .ok_or(ObjectHeatError::InvalidGround)?;
-            let (delta, before) = frost
+            let (delta, before) = heat_trace!("forest_heat_apply_budgeted_disc",frost
                 .apply_budgeted_disc_with_before(
                     contact.direction,
                     f64::from(pulse.radius_m),
                     pulse.budget_m2,
-                )
+                ))
                 .map_err(ObjectHeatError::Ground)?;
             let before_balance=economy.balance();
-            economy.record_area(delta.newly_thawed_m2);
+            heat_trace!("forest_heat_credit_area",economy.record_area(delta.newly_thawed_m2));
             Ok(PulseOutcome::Ground(GlobalHeatReceipt {
                 contact,
                 pulse,
@@ -359,7 +372,7 @@ fn dispatch_validated_pulse(
                         distance_m: g.distance_m,
                         body_point: g.point,
                     });
-            let result = marks
+            let result = heat_trace!("forest_heat_confirm_object",marks
                 .confirm_reachable(
                     world,
                     scene,
@@ -368,7 +381,7 @@ fn dispatch_validated_pulse(
                     witness,
                     pulse.radius_m,
                     pulse.budget_m2,
-                )
+                ))
                 .map_err(ObjectHeatError::Object)?;
             Ok(PulseOutcome::Object(result))
         }
