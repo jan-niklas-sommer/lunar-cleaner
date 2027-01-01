@@ -500,6 +500,15 @@ impl GlobalDecorRuntime {
         }
         (road, habitat)
     }
+    /// Same committed rows as residents(), keyed without a whole-scene scan.
+    pub(crate) fn published_resident(&self,id:DecorId)->Option<&DecorResident>{
+        self.published.get(&id)
+    }
+    /// Read-only current selection distances for presentation prefetch priority.
+    /// Not permission to alter the stream or the unconditional contact prefix.
+    pub(crate) fn vegetation_lod_band(&self)->crate::global_decor_stream::DecorBand{
+        self.settings.vegetation
+    }
     pub fn residents(&self) -> impl Iterator<Item = &DecorResident> {
         self.published.values()
     }

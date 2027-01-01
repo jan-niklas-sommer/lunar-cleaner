@@ -6,15 +6,9 @@ use bevy::{camera::{primitives::Aabb,visibility::{RenderLayers,VisibilityRange}}
     core_pipeline::prepass::DeferredPrepass,gltf::GltfMaterialName,material::OpaqueRendererMethod};
 use std::collections::BTreeMap;
 
-const FADE_S:f64=0.24;
 const MIN_FAR_M:f32=50.;
 const MAX_PAIR_MESHES:usize=130;
 const MAX_OLD_MESHES:usize=69;
-// Phase zero CPU-culls the incoming range for distances <512m. The stock
-// light culler uses that same visibility table. Begin at phase 1/16 so the
-// incoming sole shadow is still admitted even during the first dither frame.
-const FIRST_PHASE:f32=1./16.;
-
 type BodyKey=(usize,DVec3,DVec3,f64);
 #[derive(Component)]
 pub(in crate::fleet) struct RetiredRig(Seal);
@@ -104,7 +98,12 @@ fn reset_pair(world:&mut World,pair:Pair){
         if e.get::<RangeLease>()==Some(&lease){
             // Exact lease even if the same entity has since acquired a new mesh.
             // Never remove a separately replaced range from a foreign owner.
-            if e.get::<VisibilityRange>()==Some(&lease.range){e.remove::<VisibilityRange>();}
+            if e.get::<VisibilityRange>()==Some(&lease.range){
+                e.remove::<VisibilityRange>();
+                // The native shader key changes on insert/remove, not on a phase
+                // update. Mark the component, never the shared material asset.
+                if let Some(mut m)=e.get_mut::<MeshMaterial3d<StandardMaterial>>(){m.set_changed();}
+            }
             e.remove::<RangeLease>();
         }
     }
@@ -253,22 +252,27 @@ fn joints_match(world:&World,old:&Seal,new:&Seal)->bool{
     let (Some(a),Some(b))=(rotations(world,old),rotations(world,new))else{return false;};
     !a.is_empty()&&a.len()==b.len()&&a.iter().all(|(n,q)|b.get(n).is_some_and(|p|q.dot(*p).abs()>=1.-1e-6))
 }
+/// Only an exact live entity/mesh/range in our current complete pair, never
+/// a foreign mesh that happens to use an identical palette value.
+pub(in crate::fleet) fn owns_range(world:&World,e:Entity,range:&VisibilityRange)->bool{
+    let Some(pair)=world.get_resource::<State>().and_then(|s|s.pair.as_ref())else{return false;};
+    let Some(lease)=pair.ranges.get(&e)else{return false;};
+    lease.old==pair.old&&lease.new==pair.new&&&lease.range==range
+        &&world.get::<VisibilityRange>(e)==Some(range)&&world.get::<RangeLease>(e)==Some(lease)
+        &&world.get::<Mesh3d>(e).is_some_and(|mesh|mesh.0.id()==lease.mesh)
+}
 fn own_ranges_only(world:&mut World,pair:&Pair)->bool{
     let mut q=world.query::<(Entity,&VisibilityRange,Option<&RangeLease>)>();
     let mut count=0;
     for (e,range,lease) in q.iter(world){
-        if lease.is_none()&&!pair.ranges.contains_key(&e)&&(crate::global_decor_render::ice_material::owns_ice_range(world,e,range)
-            ||crate::native_robots::owns_robot_range(world,e,range)){continue;}
+        if lease.is_none()&&!pair.ranges.contains_key(&e)&&crate::native_visuals::fade_palette::other_known_range(world,e,range){continue;}
         count+=1;if count>pair.ranges.len(){return false;}
         if pair.ranges.get(&e).is_none_or(|l|lease!=Some(l)||range!=&l.range){return false;}
     }
     count==pair.ranges.len()
 }
-fn lease_ranges(world:&World,pair:&Pair,c:&Current,old:Vec<(Entity,AssetId<Mesh>)>,new:Vec<(Entity,AssetId<Mesh>)>,u:f32)->Option<BTreeMap<Entity,RangeLease>>{
+fn lease_ranges(world:&World,pair:&Pair,c:&Current,old:Vec<(Entity,AssetId<Mesh>)>,new:Vec<(Entity,AssetId<Mesh>)>,eased:f32)->Option<BTreeMap<Entity,RangeLease>>{
     if old.len()>MAX_OLD_MESHES||old.len()+new.len()>MAX_PAIR_MESHES{return None;}
-    // Monotone smoothstep, then exact shared finite 4x4 Bayer palette. Skip
-    // k=0 because the incoming CPU shadow visibility must remain admitted.
-    let eased=(u*u*(3.-2.*u)).max(FIRST_PHASE);
     let mut leases=BTreeMap::new();
     for (outgoing,rows) in [(true,old),(false,new)]{
         for (e,mesh) in rows{
@@ -291,15 +295,15 @@ pub(in crate::fleet) fn synchronize(world:&mut World){
     let Some(c)=current(world)else{reset_pair(world,pair);return;};
     if c.body!=pair.body||!same_owner(pair.old_key,&c.read)||!same_owner(pair.new_key,&c.read)
         ||pair.key.is_some_and(|k|k!=c.key)||!own_ranges_only(world,&pair){reset_pair(world,pair);return;}
-    let started=*pair.started.get_or_insert(c.now);let elapsed=c.now-started;
-    if !elapsed.is_finite()||elapsed<0.||elapsed>=FADE_S{reset_pair(world,pair);return;}
+    let started=*pair.started.get_or_insert(c.now);
+    let Some(eased)=crate::native_visuals::fade_palette::clock::sample(started,c.now)else{reset_pair(world,pair);return;};
     let shown=pair.key.is_some();
     let proposed=(||{
         let old=&world.get::<RetiredRig>(pair.old)?.0;let new=&world.get::<ActiveRigSeal>(pair.new)?.0;
         if !joints_match(world,old,new){return None;}
         let old_meshes=actual_scene(world,pair.old,pair.old_key,old,&c,true,shown)?;
         let new_meshes=actual_scene(world,pair.new,pair.new_key,new,&c,false,true)?;
-        let leases=lease_ranges(world,&pair,&c,old_meshes,new_meshes,(elapsed/FADE_S)as f32)?;
+        let leases=lease_ranges(world,&pair,&c,old_meshes,new_meshes,eased)?;
         let old_nodes=if shown { Vec::new() } else { old.nodes.iter().map(|r|r.entity).collect::<Vec<_>>() };
         Some((leases,old_nodes))
     })();
@@ -310,7 +314,11 @@ pub(in crate::fleet) fn synchronize(world:&mut World){
     // no second current collider, shadow or audio anchor.
     for (&e,lease) in &leases{
         if world.get::<RangeLease>(e)!=Some(lease)||world.get::<VisibilityRange>(e)!=Some(&lease.range){
-            world.entity_mut(e).insert((lease.clone(),lease.range.clone()));
+            let mut node=world.entity_mut(e);
+            if !node.contains::<VisibilityRange>(){
+                if let Some(mut m)=node.get_mut::<MeshMaterial3d<StandardMaterial>>(){m.set_changed();}
+            }
+            node.insert((lease.clone(),lease.range.clone()));
         }
     }
     if !shown{
@@ -326,7 +334,7 @@ mod source_tests{
     #[test]
     fn first_fleet_phase_keeps_incoming_cpu_shadow_range_admitted(){
         for d in [50.,56.,140.,330.,511.99,512.,1024.]{
-            let (out,inc)=crate::native_visuals::fade_palette::pair(d,FIRST_PHASE).unwrap();
+            let (out,inc)=crate::native_visuals::fade_palette::pair(d,crate::native_visuals::fade_palette::clock::sample(0.,0.).unwrap()).unwrap();
             assert!(out.is_visible_at_all(d)&&inc.is_visible_at_all(d));
             assert_eq!(out.end_margin,inc.start_margin);
         }

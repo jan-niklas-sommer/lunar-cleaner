@@ -1,6 +1,6 @@
-//! E256 real bounded complementary PBR LOD dither. Phase B is deliberately
-//! restricted to fully clear original rocks/deadwood and verified far HD
-//! canopy LOD1/2 on a current Solo ground/foot view outside direct contact.
+//! E256 complementary stock PBR LOD dither for the canonical globe's actual
+//! original props, including settled low vegetation and stationary HD crowns.
+//! A clear asset over frozen ground is distinct from a still-coated asset.
 //! No old canonical geometry, no new renderer or simulation.
 use super::*;
 use bevy::{asset::{Asset,AssetEventSystems,AssetId},animation::AnimationPlayer,
@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap,BTreeSet},path::Path};
 const MAX_RANGE_MESHES:usize=48;
 const MAX_PRIOR:usize=12;
 const MAX_ACTIVE:usize=3;
-const FADE_S:f64=0.24;
+
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:ObjectPresentationStamp,camera:Entity,quality:CozyQuality}
 #[derive(Clone,Copy)]
@@ -214,7 +214,7 @@ fn neutral_source(world:&World,asset:&Handle<WorldAsset>)->Option<BTreeMap<(Asse
     }
     (!rows.is_empty()).then_some(rows)
 }
-fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:DecorLod,mode:SceneMode,c:Current,canopy:bool)->Option<SceneRead>{
+fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:DecorLod,mode:SceneMode,c:Current,canopy:bool,neutral_required:bool)->Option<SceneRead>{
     let marker=world.get::<DecorScene>(scene);
     if mode==SceneMode::VisualOld{
         if marker.is_some()||!visible(world,scene){return None;}
@@ -225,7 +225,7 @@ fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:Dec
     let asset=&world.get::<WorldAssetRoot>(scene)?.0;
     if !exact_asset(world,asset,path,|l|l=="Scene0")||!world.get_resource::<AssetServer>()?.is_loaded_with_dependencies(asset.id())
         ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(scene)?){return None;}
-    let neutral=if canopy{Some(neutral_source(world,asset)?)}else{None};
+    let neutral=if neutral_required{Some(neutral_source(world,asset)?)}else{None};
     let mut stack=vec![scene];let mut visited=BTreeSet::new();let mut visible_nodes=Vec::new();let mut meshes=Vec::new();
     while let Some(e)=stack.pop(){
         if !visited.insert(e)||visited.len()>MAX_RETIRED_NODES||!current_node(world,e)||world.get::<AnimationPlayer>(e).is_some()
@@ -254,7 +254,7 @@ fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:Dec
         let material=&world.get::<MeshMaterial3d<StandardMaterial>>(e)?.0;
         if !exact_asset(world,&mesh.0,path,mesh_label){return None;}
         let original=if exact_asset(world,material,path,material_label){material.id()}
-            else if canopy{native_leaf_palette::fade_original_material(world,e,mesh.0.id(),material,Path::new(path))?}
+            else if neutral_required{native_leaf_palette::fade_original_material(world,e,mesh.0.id(),material,Path::new(path))?}
             else{return None;};
         if let Some(rows)=neutral.as_ref(){
             let expected=*rows.get(&(mesh.0.id(),original))?;
@@ -281,18 +281,37 @@ fn static_anchor(a:&layout::VegetationAnchor)->bool{
 fn canopy_kind(a:&layout::VegetationAnchor)->bool{
     matches!(a.kind,layout::VegetationKind::Conifer|layout::VegetationKind::Broadleaf|layout::VegetationKind::Birch)
 }
-fn canopy_admitted(world:&World,a:&layout::VegetationAnchor,lod:DecorLod,c:Current)->bool{
-    canopy_kind(a)&&lod!=DecorLod::Lod0&&c.key.quality!=CozyQuality::Low
-        // Native living wind stops at 38m from the real anchor. Both prior
-        // and incoming neutral pose are independently checked as well.
-        &&a.ground_position.distance(c.body)>40.
-        &&world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|bank|
-            c.hd_tag.is_some()&&bank.profile_tag()==c.hd_tag
-                &&bank.family(nature_species(a).stem).is_some()
-                &&VerifiedOwnerTreeBank::known_path(Path::new(&nature_path(a,lod))))
+/// Only existing original low-plant palettes. Standalone selected desert
+/// models have a different provenance; the verified arch stays on its
+/// established path and the saguaro is NOT silently treated as a legacy GLB.
+fn low_plant_kind(kind:layout::VegetationKind,stem:&str)->bool{
+    use layout::VegetationKind::*;
+    matches!(kind,Understory|Meadow|ShorePlant|FlowerMeadow|Alpine|Tundra|Arid)
+        &&["shrub-flower/","fungi/","groundcover/models/"].iter().any(|prefix|stem.starts_with(*prefix))
+}
+fn eligible(a:&layout::VegetationAnchor)->bool{
+    static_anchor(a)||canopy_kind(a)||low_plant_kind(a.kind,nature_species(a).stem)
+}
+fn plant_admitted(world:&World,a:&layout::VegetationAnchor,lod:DecorLod,c:Current)->bool{
+    if static_anchor(a){return true;}
+    if !eligible(a)||c.key.quality==CozyQuality::Low{return false;}
+    // The existing living-nature owner scans dry tree anchors only below 38m
+    // and low plants below 23m; avoid touching that source (identity-pinned).
+    // Reuse the stricter old 40m dry-canopy exclusion. A still-frozen anchor
+    // cannot host wind in the current LivingNatureReady pass. Its upper
+    // foliage must nevertheless have its own exact clear/neutral proof:
+    // ground frost is NOT a proxy for the asset's coating or remaining caps.
+    let d=a.ground_position.distance(c.body);
+    let Some(ground)=world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.surface())
+        .and_then(|f|f.frost_at(a.direction))else{return false;};
+    if !d.is_finite()||(ground==0 && d<=40.){return false;}
+    !canopy_kind(a)||world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|bank|
+        c.hd_tag.is_some() && bank.profile_tag()==c.hd_tag
+        &&bank.family(nature_species(a).stem).is_some()
+        &&VerifiedOwnerTreeBank::known_path(Path::new(&nature_path(a,lod))))
 }
 fn cleared(world:&World,id:DecorId,scene:Entity,a:&layout::VegetationAnchor,c:Current)->bool{
-    world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.surface()).and_then(|f|f.frost_at(a.direction))==Some(0)
+    world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.surface()).and_then(|f|f.frost_at(a.direction)).is_some()
         &&world.get_resource::<NativeObjectVisuals>().is_some_and(|v|
             v.caps.original_foliage_clear(world,id,scene,c.frame,c.key.marks)
             &&v.buildings.original_ice_clear(world,id,scene,c.frame,c.key.marks)
@@ -300,9 +319,9 @@ fn cleared(world:&World,id:DecorId,scene:Entity,a:&layout::VegetationAnchor,c:Cu
 }
 fn resident(world:&World,id:DecorId)->Option<(layout::VegetationAnchor,DecorPresence)>{
     let decor=world.get_resource::<GlobalDecorBridge>()?.decor();let p=decor.presence(id)?;
-    let row=decor.residents().find(|r|r.id()==id)?;
+    let row=decor.published_resident(id)?;
     let DecorAnchor::Vegetation(a)=&row.anchor else{return None;};
-    (static_anchor(a)||canopy_kind(a)).then_some((*a,p))
+    eligible(a).then_some((*a,p))
 }
 fn exact_pair(world:&World,pair:RetiredDecorPair,p:DecorPresence)->bool{
     p.root==pair.root&&p.active_main==Some(pair.new_scene)&&p.visible==Some(pair.new_lod)&&p.requested==pair.new_lod
@@ -341,30 +360,59 @@ fn make_ranges(world:&World,pair:RetiredDecorPair,old:&SceneRead,new:&SceneRead,
 fn exact_lease(world:&World,l:&RangeLease)->bool{
     world.get::<DitherMesh>(l.entity)==Some(&l.marker)&&world.get::<VisibilityRange>(l.entity)==Some(&l.range)
 }
+/// A label alone is insufficient: this exact entity must be listed by the
+/// live owner and still carry that owner's precise pair/side/range.
+pub(super) fn owns_range(world:&World,e:Entity,r:&VisibilityRange)->bool{
+    let Some(mark)=world.get::<DitherMesh>(e)else{return false;};
+    let Some(mesh)=world.get::<Mesh3d>(e)else{return false;};
+    let Some(mat)=world.get::<MeshMaterial3d<StandardMaterial>>(e)else{return false;};
+    world.get_resource::<NativeDecorFade>().is_some_and(|s|s.active.iter().any(|a|{
+        if a.pair!=mark.pair{return false;}
+        let prims=if mark.outgoing{&a.old.meshes}else{&a.new.meshes};
+        prims.iter().any(|p|p.entity==e&&p.mesh==mesh.0.id()&&p.material==mat.0.id())
+            &&a.ranges.iter().any(|l|l.entity==e&&l.marker==*mark&& &l.range==r&&exact_lease(world,l))
+    }))
+}
 fn no_foreign_ranges(world:&mut World,owned:&[Active])->bool{
     let mut q=world.query::<(Entity,&VisibilityRange)>();let mut count=0usize;
     for(e,r)in q.iter(world){
-        if world.get::<DitherMesh>(e).is_none()&&(crate::global_decor_render::ice_material::owns_ice_range(world,e,r)
-            ||crate::native_robots::owns_robot_range(world,e,r)){continue;}
+        if world.get::<DitherMesh>(e).is_none()&&!owned.iter().any(|a|a.ranges.iter().any(|l|l.entity==e))
+            &&fade_palette::other_known_range(world,e,r){continue;}
         count+=1;
         if count>MAX_RANGE_MESHES||!owned.iter().any(|a|a.ranges.iter().any(|l|l.entity==e && &l.range==r && exact_lease(world,l))){return false;}
     }
     true
 }
 fn install_ranges(world:&mut World,rows:&[RangeLease]){
-    for l in rows{if !exact_lease(world,l){world.entity_mut(l.entity).insert((l.marker,l.range.clone()));}}
+    for l in rows{
+        if exact_lease(world,l){continue;}
+        let mut e=world.entity_mut(l.entity);
+        // Pinned Bevy PBR only specializes VISIBILITY_RANGE_DITHER from a
+        // material/mesh change. Notify once at membership boundaries, never
+        // clone StandardMaterial or specialize on every palette phase.
+        if !e.contains::<VisibilityRange>(){
+            if let Some(mut m)=e.get_mut::<MeshMaterial3d<StandardMaterial>>(){m.set_changed();}
+        }
+        e.insert((l.marker,l.range.clone()));
+    }
+}
+fn restore_owned_range(world:&mut World,l:RangeLease){
+    if world.get::<DitherMesh>(l.entity)!=Some(&l.marker){return;}
+    let ours=world.get::<VisibilityRange>(l.entity)==Some(&l.range);
+    if let Ok(mut e)=world.get_entity_mut(l.entity){
+        if ours{
+            e.remove::<VisibilityRange>();
+            if let Some(mut m)=e.get_mut::<MeshMaterial3d<StandardMaterial>>(){m.set_changed();}
+        }
+        e.remove::<DitherMesh>();
+        if l.marker.outgoing{e.insert((Visibility::Hidden,InheritedVisibility::HIDDEN));}
+    }
 }
 fn restore(world:&mut World,active:Active){
     for l in active.ranges{
         // Never remove a subsequently foreign range, or touch a different
         // entity/scene. Outgoing exact-owned primitives are hidden immediately.
-        if world.get::<DitherMesh>(l.entity)==Some(&l.marker){
-            let ours=world.get::<VisibilityRange>(l.entity)==Some(&l.range);
-            if let Ok(mut e)=world.get_entity_mut(l.entity){
-                if ours{e.remove::<VisibilityRange>();}e.remove::<DitherMesh>();
-                if l.marker.outgoing{e.insert((Visibility::Hidden,InheritedVisibility::HIDDEN));}
-            }
-        }
+        restore_owned_range(world,l);
     }
     lod_fade::discard(world,active.pair);
 }
@@ -375,14 +423,14 @@ fn start(world:&mut World,prior:&Prior,pair:RetiredDecorPair,c:Current,budget:us
     if a.kind==layout::VegetationKind::AridRock&&!world.get_resource::<global_decor_runtime::VerifiedAridRockBank>()
         .is_some_and(global_decor_runtime::VerifiedAridRockBank::current){return None;}
     let canopy=canopy_kind(&a);
-    if canopy&&(!canopy_admitted(world,&a,pair.old_lod,c)||!canopy_admitted(world,&a,pair.new_lod,c)
-        ||!world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|b|
+    if !plant_admitted(world,&a,pair.old_lod,c)||!plant_admitted(world,&a,pair.new_lod,c)
+        ||(canopy&&!world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|b|
             b.unchanged_file(Path::new(&nature_path(&a,pair.old_lod)))&&b.unchanged_file(Path::new(&nature_path(&a,pair.new_lod))))){return None;}
     let pose=root_pose(world,pair.root,c)?;
     if !same_pose(pose,prior.pose)||!current_node(world,pair.slot)||!exact_pair(world,pair,p)
         ||!cleared(world,pair.id,pair.new_scene,&a,c){return None;}
-    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::HiddenOld,c,canopy)?;
-    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy)?;
+    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::HiddenOld,c,canopy,!static_anchor(&a))?;
+    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy,!static_anchor(&a))?;
     if old!=prior.read||old.meshes.len()+new.meshes.len()>budget{return None;}
     let ranges=make_ranges(world,pair,&old,&new,c,0.)?;
     if ranges.iter().any(|l|world.get::<VisibilityRange>(l.entity).is_some()||world.get::<DitherMesh>(l.entity).is_some()){
@@ -407,47 +455,50 @@ fn start(world:&mut World,prior:&Prior,pair:RetiredDecorPair,c:Current,budget:us
 }
 fn continue_fade(world:&mut World,active:&mut Active,c:Current)->bool{
     let pair=active.pair;
-    if active.key!=c.key||c.now<active.started||c.now-active.started>=FADE_S
+    let Some(eased)=fade_palette::clock::sample(active.started,c.now)else{return false;};
+    if active.key!=c.key
         ||active.ranges.iter().any(|l|!exact_lease(world,l)){return false;}
     let Some((a,p))=resident(world,pair.id)else{return false;};
     let canopy=canopy_kind(&a);
-    if canopy&&(!canopy_admitted(world,&a,pair.old_lod,c)||!canopy_admitted(world,&a,pair.new_lod,c)){return false;}
+    if !plant_admitted(world,&a,pair.old_lod,c)||!plant_admitted(world,&a,pair.new_lod,c){return false;}
     if root_pose(world,pair.root,c).is_none_or(|pose|!same_pose(pose,active.pose))||!current_node(world,pair.slot)
         ||!exact_pair(world,pair,p)||!cleared(world,pair.id,pair.new_scene,&a,c)
         ||active.old.meshes.iter().any(|p|world.get::<NotShadowCaster>(p.entity).is_none()){return false;}
-    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::VisualOld,c,canopy);
-    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy);
+    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::VisualOld,c,canopy,!static_anchor(&a));
+    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy,!static_anchor(&a));
     if old.as_ref()!=Some(&active.old)||new.as_ref()!=Some(&active.new){return false;}
-    let t=((c.now-active.started)/FADE_S).clamp(0.,1.)as f32;let eased=t*t*(3.-2.*t);
     let Some(ranges)=make_ranges(world,pair,&active.old,&active.new,c,eased)else{return false;};
     install_ranges(world,&ranges);active.ranges=ranges;true
 }
 fn prior_admissions(world:&World,c:Current)->BTreeMap<DecorId,Prior>{
     let Some(decor)=world.get_resource::<GlobalDecorBridge>().map(GlobalDecorBridge::decor)else{return BTreeMap::new();};
-    // Read only already-published local decor, prioritize around the two actual
-    // historical globe-preview selector thresholds. No second layout/terrain
-    // scan or modified LOD distance. Final actual mesh bounds still decide.
-    let mut ranked=decor.residents().filter_map(|r|{
-        let DecorAnchor::Vegetation(a)=&r.anchor else{return None;};
-        let canopy=canopy_kind(a);
-        if !static_anchor(a)&&!canopy{return None;}
+    // This is prefetch priority, never an independent LOD selector. Read the
+    // real active band. Keep a fixed shortlist, not a Vec/sort of every plant.
+    let band=decor.vegetation_lod_band();
+    let mut ranked:Vec<(f64,DecorId,layout::VegetationAnchor)>=Vec::with_capacity(MAX_PRIOR);
+    for r in decor.residents(){
+        let DecorAnchor::Vegetation(a)=&r.anchor else{continue;};
+        if !eligible(a){continue;}
         let d=a.ground_position.distance(c.body);
-        let edge=if canopy{(d-45.).abs()}else{(d-16.).abs().min((d-45.).abs())};
-        if !d.is_finite()||d<=f64::from(c.safe_m)||edge>=8.||canopy&&!canopy_admitted(world,a,r.lod,c){return None;}
-        Some((edge,r.id(),*a))
-    }).collect::<Vec<_>>();
-    ranked.sort_unstable_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));ranked.truncate(MAX_PRIOR);
+        let edge=(d-band.lod0_m).abs().min((d-band.lod1_m).abs());
+        if !d.is_finite()||d<=f64::from(c.safe_m)||edge>=band.lod_hysteresis_m+5.{continue;}
+        let id=r.id();
+        let pos=ranked.partition_point(|(other,prior,_)|other.total_cmp(&edge).then(prior.cmp(&id)).is_lt());
+        if pos>=MAX_PRIOR||!plant_admitted(world,a,r.lod,c){continue;}
+        if ranked.len()==MAX_PRIOR{ranked.pop();}
+        ranked.insert(pos,(edge,id,*a));
+    }
     let mut result=BTreeMap::new();
     for(_,id,a)in ranked{
         let Some(p)=decor.presence(id)else{continue;};let(Some(scene),Some(lod))=(p.active_main,p.visible)else{continue;};
         let canopy=canopy_kind(&a);
-        if canopy&&!canopy_admitted(world,&a,lod,c){continue;}
+        if !plant_admitted(world,&a,lod,c){continue;}
         let Some(pose)=root_pose(world,p.root,c)else{continue;};
         let Some(slot)=world.get::<ChildOf>(scene).map(ChildOf::parent)else{continue;};
         if p.active_frost.is_some()||!visible(world,p.root)||!current_node(world,slot)
             ||world.get::<DecorBaseSlot>(slot).is_none_or(|s|s.0!=id)
             ||world.get::<ChildOf>(slot).is_none_or(|s|s.parent()!=p.root)||!cleared(world,id,scene,&a,c){continue;}
-        let Some(read)=scene_read(world,scene,&nature_path(&a,lod),id,p.root,lod,SceneMode::Current,c,canopy)else{continue;};
+        let Some(read)=scene_read(world,scene,&nature_path(&a,lod),id,p.root,lod,SceneMode::Current,c,canopy,!static_anchor(&a))else{continue;};
         if read.meshes.iter().any(|p|world.get::<VisibilityRange>(p.entity).is_some()||world.get::<DitherMesh>(p.entity).is_some()){continue;}
         let token=DecorFadeAdmission{id,root:p.root,old_scene:scene,old_lod:lod};
         result.insert(id,Prior{token,key:c.key,pose,read});
@@ -541,4 +592,42 @@ fn ice_ranges_do_not_displace_current_decor_leases() {
     assert!(no_foreign_ranges(&mut world, &[]));
     world.remove_resource::<IcePalette>();
     assert!(!no_foreign_ranges(&mut world, &[]));
+}
+
+#[cfg(test)]
+#[test]
+fn actual_legacy_low_palettes_are_admitted_but_not_unverified_desert_or_canopy(){
+    use layout::VegetationKind::*;
+    assert!(low_plant_kind(Understory,"fungi/fungus_cluster"));
+    assert!(low_plant_kind(FlowerMeadow,"shrub-flower/plant_flowering"));
+    assert!(low_plant_kind(ShorePlant,"groundcover/models/coastal_reed"));
+    assert!(low_plant_kind(Tundra,"groundcover/models/lichen_mat_a"));
+    assert!(low_plant_kind(Arid,"groundcover/models/dry_tuft"));
+    for (kind,stem) in [(Arid,"desert/saguaro"),(Conifer,"conifers/pine_a"),
+        (Deadwood,"trees/dead_tree"),(AridRock,"desert/sandstone_arch")]{
+        assert!(!low_plant_kind(kind,stem));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn material_respecializes_only_for_actual_range_membership(){
+    let mut w=World::new();
+    let mat=MeshMaterial3d(Handle::<StandardMaterial>::default());
+    let e=w.spawn(mat).id();
+    let root=w.spawn_empty().id();let slot=w.spawn_empty().id();
+    let old=w.spawn_empty().id();let new=w.spawn_empty().id();
+    let marker=DitherMesh{outgoing:false,pair:RetiredDecorPair{
+        id:DecorId::Vegetation(layout::VegetationId(11)),root,slot,
+        old_scene:old,new_scene:new,old_lod:DecorLod::Lod2,new_lod:DecorLod::Lod1}};
+    let lease=|t|RangeLease{entity:e,marker,range:fade_palette::pair(48.,t).unwrap().1};
+    let changed=|world:&World|world.entity(e).get_ref::<MeshMaterial3d<StandardMaterial>>().unwrap().is_changed();
+    w.clear_trackers();install_ranges(&mut w,&[lease(0.25)]);assert!(changed(&w));
+    w.clear_trackers();install_ranges(&mut w,&[lease(0.5)]);assert!(!changed(&w));
+    restore_owned_range(&mut w,lease(0.5));assert!(changed(&w));
+    assert!(w.get::<VisibilityRange>(e).is_none());
+    install_ranges(&mut w,&[lease(0.25)]);
+    let other=lease(0.75).range;w.entity_mut(e).insert(other.clone());
+    w.clear_trackers();restore_owned_range(&mut w,lease(0.25));
+    assert_eq!(w.get::<VisibilityRange>(e),Some(&other));assert!(!changed(&w));
 }

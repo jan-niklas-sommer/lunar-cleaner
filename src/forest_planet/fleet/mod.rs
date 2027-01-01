@@ -28,7 +28,13 @@ mod work;
 pub(super) use art::Rig;
 /// Exact local original art read for reversible cosmetic materials only.
 pub(super) fn actual_wear_rig(world:&World)->Option<(Entity,usize,u8)>{art::actual_wear_rig(world)}
-pub(super) fn present_selected_hd_fade(world:&mut World){art::lod::fade::synchronize(world);}
+pub(crate) fn owns_fleet_range(world:&World,e:Entity,r:&bevy::camera::visibility::VisibilityRange)->bool{
+    art::lod::fade::owns_range(world,e,r)
+}
+pub(super) fn present_selected_hd_fade(world:&mut World){
+    art::lod::fade::synchronize(world);
+    crate::native_fleet::synchronize_remote_fade(world);
+}
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(super) enum FleetArtSet {Joints,DriverView}
 
@@ -48,6 +54,9 @@ pub(super) struct RemoteFleetArtFrame {
     pub confirmed_frame:u64,
     pub rig:crate::transport::FleetRigPose,
     pub root:Entity,
+    /// Optional detached *draw only*. Pose computation is shared; no consumer
+    /// other than mechanical joint animation may use this entity as a root.
+    pub retiring_visual:Option<Entity>,
     pub pose:Transform,
     pub driven:bool,
     // Points are the current, locally certified read of actual Host wire
@@ -78,6 +87,10 @@ impl RemoteFleetArtRead {
     }
     pub(super) fn show(&mut self,row:RemoteFleetArtFrame){
         self.frame=self.profiles_for(row.world).map(|_|row);
+    }
+    pub(super) fn current_visual_roots(&self)->Option<(replica::WorldIdentity,u64,u64,crate::transport::FleetTier,Entity,Option<Entity>)>{
+        let (_,row)=self.read()?;
+        Some((row.world,row.session,row.rig.generation,row.rig.tier,row.root,row.retiring_visual))
     }
     fn read(&self)->Option<(&FleetProfiles,&RemoteFleetArtFrame)>{
         let row=self.frame.as_ref()?;Some((self.profiles_for(row.world)?,row))
@@ -278,7 +291,10 @@ impl Fleet {
     }
 
     /// Install only from the actual explicit native graphics candidate.
-    pub(super) fn install_selected_hd_fade(app:&mut App) { art::lod::fade::install(app); }
+    pub(super) fn install_selected_hd_fade(app:&mut App) {
+        art::lod::fade::install(app);
+        crate::native_fleet::install_remote_fade(app);
+    }
     /// Drop only selected native art on the actual owner lifetime boundary.
     pub(super) fn clear_selected_hd_art(world: &mut World) { art::lod::clear(world); }
 

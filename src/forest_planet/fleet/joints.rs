@@ -110,6 +110,7 @@ impl RemoteMotion {
         }
     }
 }
+#[derive(Clone,Copy)]
 struct JointRead {
     tier:usize,steer:f64,speed_m_s:f64,altitude_m:f64,energy_fraction:f64,
     active:bool,driven:bool,heating:bool,head:Head,road_offsets:Option<[f64;4]>,energy_free:bool,
@@ -190,9 +191,15 @@ pub(super) fn animate(
                 let body=drive::MechanicalPose{origin,forward,up,right:forward.cross(up).try_normalize()?};
                 Some(drive::confirmed_road_offsets(body,q,tangent(forward,q),&world,frost,i,c))
             });
-            apply_joints(row.root,p,&remote_motion.motion,JointRead{tier:i,steer:r.steer,speed_m_s:r.speed_m_s,
+            let joints_read=JointRead{tier:i,steer:r.steer,speed_m_s:r.speed_m_s,
                 altitude_m:r.altitude_m,energy_fraction:if profiles.energy_free_players(){0.}else{r.battery_kwh/p.capacity_kwh},active:r.work.active,driven:row.driven,energy_free:profiles.energy_free_players(),
-                heating:r.work.active&&(row.front.is_some()||row.auxiliary.is_some()),head,road_offsets},&children,&mut joints);
+                heating:r.work.active&&(row.front.is_some()||row.auxiliary.is_some()),head,road_offsets};
+            apply_joints(row.root,p,&remote_motion.motion,joints_read,&children,&mut joints);
+            if let Some(old)=row.retiring_visual{
+                // Same one confirmed motion sample, including each LOD's
+                // authored wheel pivots. Never simulate a second chassis.
+                apply_joints(old,p,&remote_motion.motion,joints_read,&children,&mut joints);
+            }
             return;
         }
     }

@@ -175,7 +175,12 @@ fn restore_incoming(world:&mut World,owner:RetiredTerrainVisual){
         let Some(lease)=world.get::<TerrainFadeRangeLease>(entity).filter(|l|l.owner.same_source(owner))else{continue;};
         let exact=world.get::<VisibilityRange>(entity)==Some(&lease.range);
         let mut e=world.entity_mut(entity);
-        if exact{e.remove::<VisibilityRange>();}e.remove::<TerrainFadeRangeLease>();
+        if exact{
+            e.remove::<VisibilityRange>();
+            // Same handle; request normal specialization without LOD discard.
+            if let Some(mut mesh)=e.get_mut::<Mesh3d>(){mesh.set_changed();}
+        }
+        e.remove::<TerrainFadeRangeLease>();
     }
 }
 pub(super) fn release_retired(world:&mut World,pair:RetiredTerrainPair)->bool{
