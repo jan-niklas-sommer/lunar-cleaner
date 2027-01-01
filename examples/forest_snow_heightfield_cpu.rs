@@ -14,7 +14,7 @@ fn run()->Result<(),String>{
     if cold.iter().any(|p|p.texels.iter().any(|v|*v!=255)){return Err("cold real canonical pages not uniform full frost".into());}
     let initial_meshes=[cold[0].mesh.clone(),cold[1].mesh.clone()];
     let cold_bytes=cold.iter().map(|p|p.texels.len()).sum::<usize>();
-    let delta=f.thaw()?;let confirmed=f.frost.snapshot();
+    let delta=f.thaw()?;let confirmed=f.canonical_snapshot()?;
     let dirty=delta.changed_tiles.iter().map(|t|t.key).collect::<Vec<_>>();
     let mut upload_bytes=0usize;let mut upload_blocks=0usize;
     for (i,page) in cold.iter_mut().enumerate(){
@@ -31,7 +31,7 @@ fn run()->Result<(),String>{
     let a=proof::check_page(&hot[0],&f.frost)?;let b=proof::check_page(&hot[1],&f.frost)?;
     if hot[0].mesh!=initial_meshes[0]||hot[1].mesh!=initial_meshes[1]{return Err("fixed heightfield render geometry changed on actual thaw revision".into());}
     if hot.iter().map(|p|p.texels.len()).sum::<usize>()!=cold_bytes{return Err("fixed page upload size changed on revision".into());}
-    if hot.iter().any(|p|p.revision!=2)||f.frost.snapshot()!=confirmed{return Err("projection revision or canonical authority mismatch".into());}
+    if hot.iter().any(|p|p.revision!=2)||f.canonical_snapshot()?!=confirmed{return Err("projection revision or canonical authority mismatch".into());}
     if a.zero==0||b.zero==0||a.full==0||b.full==0||a.thin+b.thin==0||a.tile_boundary+b.tile_boundary==0||a.zero_positive_neighbors+b.zero_positive_neighbors==0{
         return Err(format!("fixture failed real mixed seam/tile coverage: {a:?} {b:?}"));
     }
