@@ -2319,6 +2319,14 @@
       "text": "Focused exact CPU tests 65 pass (3 ignored), native integrated compile re-run on E after one visual visibility-type error. Test-only ice_shell/mod.rs AssetMut fixture corrected on core branch f56c1ce0, so no duplicate edit. Other old full-test fixture blockers remain. Native frame/beam/Plasma acceptance still open.",
       "commit": "f6db546b",
       "at": "2027-01-01T14:02:46+00:00"
+    },
+    {
+      "id": "kernteam-20bfd8f2eda0",
+      "to": "doti",
+      "kind": "notice",
+      "text": "f6db546b actual native Plasma pass, exact publish 3.071/2.902s vs 3.4s prior but beam native fails; priority exact preserved-edge discovery plus final-frame current object visual proof. Details appended shared performance.md. No premature acceptance, no other team edits.",
+      "commit": "f6db546b",
+      "at": "2027-01-01T14:13:28+00:00"
     }
   ],
   "claims": [
@@ -2608,14 +2616,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "f78a9dfa exact deferred full assembly source ready, isolated parity CPU pending, native Plasma pending.",
-      "updated": "2027-01-01T13:38:30+00:00"
+      "note": "Actual Plasma 3.071/2.902s; prioritize external selected exact edge discovery with same budget, final order and seam proof.",
+      "updated": "2027-01-01T14:13:38+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3088,8 +3096,8 @@
     },
     {
       "task": "PERF-LIGHTING-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "examples/support/forest_session_visuals.rs",
@@ -3097,8 +3105,8 @@
         "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "User new visuals adapter source ready; current directional/receiver evidence and actual native test pending.",
-      "updated": "2027-01-01T13:32:37+00:00"
+      "note": "Actual f6db pending plume unavailable before final object scene; late current read fix only visuals.rs.",
+      "updated": "2027-01-01T14:13:31+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -3112,8 +3120,8 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "New actual ground/object/tree mounted-beam proof source ready; no native pass claimed yet.",
-      "updated": "2027-01-01T13:32:40+00:00"
+      "note": "Actual ground/object/tree proof residual corrections source ready; strict drawable and authentic current receiver gates retained.",
+      "updated": "2027-01-01T14:13:33+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
@@ -3187,8 +3195,8 @@
     },
     {
       "task": "E353-TOOL-FX-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "examples/support/forest_heat_volume.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -3196,8 +3204,8 @@
         "src/forest_planet/tool_vfx/strokes.rs",
         "src/forest_planet/tool_vfx/mount.rs"
       ],
-      "note": "b2c838a0 real direct renderer/proof source and continuous mount visuals ready, native Ground/Object/Tree proof pending.",
-      "updated": "2027-01-01T13:38:39+00:00"
+      "note": "Actual 17/17 missing on confirmed target, exact neutral gate diagnosis and mount release cap.",
+      "updated": "2027-01-01T14:13:36+00:00"
     }
   ],
   "acks": [
@@ -3421,5 +3429,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:02:48+00:00"
+  "reported_at": "2027-01-01T14:13:39+00:00"
 }
