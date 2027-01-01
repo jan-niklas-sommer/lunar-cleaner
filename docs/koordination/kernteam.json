@@ -2668,14 +2668,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "User mini-stutter persists after full 14/14 continuity. Offline already-recorded heat trace analysis only; no new tests/compiles/GPU. Exact 393->965 window, preserve pending intervals. Low priority if player still open.",
-      "updated": "2027-01-01T11:51:02+00:00"
+      "note": "Exact offline heat trace 393→965: 572 intervals, 46 >33ms all pending, confirmed control tick max34.63ms. Actual attribution delivered; no new native run.",
+      "updated": "2027-01-01T11:56:19+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -3091,13 +3091,13 @@
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_object_heat.rs"
       ],
-      "note": "Trace confirmed control tick >20ms on receipt frames. Audit exact repeated resolve and current ray/receipt work, source only; no authority bypass, no changes to other paths.",
-      "updated": "2027-01-01T11:53:34+00:00"
+      "note": "d7f142d4 exact opt-in contact/receipt tracing, behavior unchanged",
+      "updated": "2027-01-01T11:56:21+00:00"
     },
     {
       "task": "E353-THAW-CANONICAL-CORE",
@@ -3111,13 +3111,23 @@
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs"
       ],
-      "note": "Add focused opt-in exact timing subspans for actual resolve/dispatch/ground/authority receipt paths; no gameplay mutation, no new runtime tests.",
-      "updated": "2027-01-01T11:53:40+00:00"
+      "note": "d7f142d4 exact opt-in actual runtime subspans, behavior unchanged",
+      "updated": "2027-01-01T11:56:23+00:00"
+    },
+    {
+      "task": "E353-RECEIPT-REGION-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/receipt_regions.rs"
+      ],
+      "note": "Exact changed-tile authoritative before/post regional story receipt validation and ordered sum. Coordinate narrow helper with thaw owner, no approximation or economy changes. Source only.",
+      "updated": "2027-01-01T11:56:26+00:00"
     }
   ],
   "acks": [
@@ -3339,5 +3349,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T11:55:05+00:00"
+  "reported_at": "2027-01-01T11:56:27+00:00"
 }
