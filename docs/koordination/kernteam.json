@@ -2480,14 +2480,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "USER ACTUAL PLASMA heat regression: chunk18185 native E247 blocked 237/776 exact, 262188 verts/1432848 indices, 539 deferred; then238/1024, 786 deferred. Investigate actual geometry capacity & bounded completion without coarse triangular holes or opaque loss. Own global_frost_render.rs + snow.md only. No full Cargo/GPU during user test.",
-      "updated": "2026-12-31T23:40:33+00:00"
+      "note": "Main c8a8f673, actual normal1c67b8dc two real Plasma receipts99.1186m2, 0 blank of534 gameplay, real atomic 18186/18185 pairs twice, actual movement0.2009m/0.058rad during pending unchanged authority; 6/6 real screenshots Exit0. Scoped Medium V2 explicit adaptive only; other LOD/Koop/general proof remains.",
+      "updated": "2027-01-01T00:47:18+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2948,15 +2948,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Root exact native_session_dispatch/scene_snow_usable camera seam, prior render-only snow continuation; strict heat/progress/physics/readiness unaffected, no pseudo-current ACK. Coordinate agent1/slot3. No new builds during user game.",
-      "updated": "2026-12-31T23:41:22+00:00"
+      "note": "Main c8a8f673, actual normal1c67b8dc two real Plasma receipts99.1186m2, 0 blank of534 gameplay, real atomic 18186/18185 pairs twice, actual movement0.2009m/0.058rad during pending unchanged authority; 6/6 real screenshots Exit0. Scoped Medium V2 explicit adaptive only; other LOD/Koop/general proof remains.",
+      "updated": "2027-01-01T00:47:23+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -2974,8 +2974,8 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md",
@@ -2984,28 +2984,28 @@
         "docs/abnahme/performance-sprint/road-walk-flicker.md",
         "examples/support/forest_session_homebase.rs"
       ],
-      "note": "REAL e468 sync0 native 3527 frames,1661 alternating layer/center/foot lost,34.014m path, no road ack loss; direct actual pale blank frame152 and visible153. Exact root: Homebase sync Update new root transform then checks previous GlobalTransform before PostUpdate propagation. Implement safe actual same-frame owned subtree rebase propagation, no stale/expected fabricated world state, strict actual source/contact/door/cloth/global checks. No central/Doti edits or GPU.",
-      "updated": "2026-12-31T22:57:47+00:00"
+      "note": "Main c8a8f673, actual normal1c67b8dc two real Plasma receipts99.1186m2, 0 blank of534 gameplay, real atomic 18186/18185 pairs twice, actual movement0.2009m/0.058rad during pending unchanged authority; 6/6 real screenshots Exit0. Scoped Medium V2 explicit adaptive only; other LOD/Koop/general proof remains.",
+      "updated": "2027-01-01T00:47:21+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "User actual first plasma receipt 49.998m², 0 blank of2686 but foot waits2589. Strict exact selected HD solo movement-only adapter reuses actual runtime sweep without advancing economy/heat/automation; no other authority changes. Compile/physical proof pending; central and fieldbook already reserved.",
-      "updated": "2027-01-01T00:26:48+00:00"
+      "note": "Main c8a8f673, actual normal1c67b8dc two real Plasma receipts99.1186m2, 0 blank of534 gameplay, real atomic 18186/18185 pairs twice, actual movement0.2009m/0.058rad during pending unchanged authority; 6/6 real screenshots Exit0. Scoped Medium V2 explicit adaptive only; other LOD/Koop/general proof remains.",
+      "updated": "2027-01-01T00:47:26+00:00"
     },
     {
       "task": "PERF-SNOW-PHYSICAL-PREFIX-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "Exact selected V2 Solo physically grounded optical pending: independently prepare current actual collision tree prefix without using stale snow presentation gate; strict existing source/LOD0/coverage proof remains; coordinate strict movement-only bridge, no action/heat/normal stamp relaxation.",
-      "updated": "2027-01-01T00:27:10+00:00"
+      "note": "Main c8a8f673, actual normal1c67b8dc two real Plasma receipts99.1186m2, 0 blank of534 gameplay, real atomic 18186/18185 pairs twice, actual movement0.2009m/0.058rad during pending unchanged authority; 6/6 real screenshots Exit0. Scoped Medium V2 explicit adaptive only; other LOD/Koop/general proof remains.",
+      "updated": "2027-01-01T00:47:28+00:00"
     }
   ],
   "acks": [
@@ -3227,5 +3227,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T00:27:11+00:00"
+  "reported_at": "2027-01-01T00:47:29+00:00"
 }
