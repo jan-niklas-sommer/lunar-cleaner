@@ -1,6 +1,6 @@
 //! Independent real compact Frost/Earth fixture for the opt-in heightfield pilot.
 //! No scene, payout, network, or gameplay authority is manufactured by this fixture.
-use crate::{global_snow_heightfield::SnowHeightfieldPage,preview_streaming_mesh::{build_chunk_mesh,ChunkGeometry,ChunkMeshSpec,LocalFrame},streaming::{ChunkEdge,ChunkGrid,ChunkLod},terrain::ForestTerrain,thaw::{FrostFace,FrostSurface,ThawDelta,FINE_FACE_RESOLUTION}};
+use crate::{global_snow_heightfield::SnowHeightfieldPage,preview_streaming_mesh::{build_chunk_mesh,ChunkGeometry,ChunkMeshSpec,LocalFrame},streaming::{ChunkEdge,ChunkGrid,ChunkLod},terrain::ForestTerrain,thaw::{CompactFrostLimits,CompactFrostSnapshot,FrostFace,FrostSurface,ThawDelta,FINE_FACE_RESOLUTION}};
 use bevy::math::DVec3;
 
 pub const RADIUS_M:f64=2000.;
@@ -39,11 +39,15 @@ pub fn fixture()->Result<Fixture,String>{
     Ok(Fixture{terrain,frost,geometries:[ga,gb],frame,center,edges:[ChunkEdge::VMin,e]})
 }
 impl Fixture{
+    /// A bounded exact compact representation, never the legacy expanding snapshot.
+    pub fn canonical_snapshot(&self)->Result<CompactFrostSnapshot,String>{
+        self.frost.compact_snapshot(CompactFrostLimits{clear_runs:400_000,mixed_tiles:400_000,mixed_bytes:400_000*256})
+    }
     pub fn pages(&self,revision:u64)->Result<[SnowHeightfieldPage;2],String>{
-        let before=self.frost.snapshot();
+        let before=self.canonical_snapshot()?;
         let a=SnowHeightfieldPage::build_full_chunk(&self.geometries[0],&self.frost,revision)?;
         let b=SnowHeightfieldPage::build_full_chunk(&self.geometries[1],&self.frost,revision)?;
-        if self.frost.snapshot()!=before{return Err("render projection changed canonical frost".into());}
+        if self.canonical_snapshot()?!=before{return Err("render projection changed canonical frost".into());}
         if a.texels.len()+b.texels.len()>MAX_PAIR_BYTES{return Err("actual two-page transfer exceeds 64MiB".into());}
         if !a.seam_matches(&b,self.edges[0],self.edges[1]){return Err("actual reciprocal cube-face edge page contract failed".into());}
         Ok([a,b])
