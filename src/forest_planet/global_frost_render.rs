@@ -3029,6 +3029,55 @@ fn uniform_clear_work(
         .then_some(UNIFORM_CLEAR_WORK)
 }
 
+
+/// Reject only lower deposits whose compact spherical kernel cannot reach
+/// *any* sample in this source triangle. Keep the original depth rectangles
+/// and BevelField region bins: their conservative "affected" decisions and
+/// therefore the exact tessellation recipe are unchanged.
+///
+/// For canonical directions q (a triangle sample) and p (a deposit centre)
+/// on this chart, if their chord is <= R/radius, each gnomonic ratio
+/// coordinate differs by at most 2*sqrt(3)*R/radius. This follows by expanding
+/// the ratio difference as in bevel_cap_bins and using the canonical chart
+/// denominator >= 1/sqrt(3). Four times the chord radius in chart coordinates
+/// is therefore a conservative L-infinity interval. Convert to cells and add
+/// one whole cell for clipping/edge rounding. In an oriented triangle every
+/// point inside this interval satisfies each edge's halfplane expanded by
+/// margin*(|dx|+|dy|). A rejected deposit has a zero kernel at every possible
+/// old sample. Do not filter other charts, where the coordinate bound differs.
+struct ShoulderDepositClip {
+    face: FrostFace,
+    edges: [(DVec2, DVec2, f64); 3],
+}
+impl ShoulderDepositClip {
+    fn new(t: &RefinementTriangle) -> Self {
+        let margin = 4.0 * round::R * f64::from(t.face_resolution) / (2.0 * t.radius_m) + 1.0;
+        let winding = polygon_area(&t.cell_triangle).signum();
+        let edges = std::array::from_fn(|i| {
+            let origin = t.cell_triangle[i];
+            let diff = (t.cell_triangle[(i + 1) % 3] - origin) * winding;
+            let tolerance = margin * (diff.x.abs() + diff.y.abs());
+            (origin, diff, tolerance)
+        });
+        Self {
+            face: t.cell_rect.face,
+            edges,
+        }
+    }
+    fn keeps(&self, face: FrostFace, x: u32, y: u32) -> bool {
+        if face != self.face {
+            return true;
+        }
+        let p = DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+        // Reject only on strict finite separation. An unresolved comparison
+        // (e.g. invalid numeric input) remains conservative.
+        !self
+            .edges
+            .iter()
+            .any(|&(a, edge, tolerance)| cross(edge, p - a) < -tolerance)
+    }
+}
+
 fn refine_exact_with_tolerance(
     triangle: &RefinementTriangle,
     frost: &FrostSurface,
@@ -3045,7 +3094,7 @@ fn refine_exact_impl(
     max_cells: usize,
     preserve_coarse_edges: [bool;3],
     tolerance: PositiveQuadTolerance,
-    allow_uniform_clear: bool,
+    allow_exact_shortcuts: bool,
 ) -> Result<ExactRefinement, RefinementError> {
     let r = triangle.cell_rect;
     if triangle.face_resolution != frost.face_resolution()
@@ -3063,7 +3112,7 @@ fn refine_exact_impl(
     if count > MAX_REFINEMENT_CELLS as u64 {
         return Err(RefinementError::ComplexityLimit);
     }
-    if allow_uniform_clear
+    if allow_exact_shortcuts
         && count > UNIFORM_CLEAR_WORK as u64
         && let Some(work_cells) = uniform_clear_work(triangle, frost, &search, max_cells)
     {
@@ -3096,6 +3145,7 @@ fn refine_exact_impl(
         lower_bins: BTreeMap::new(),
         checks: 0,
     };
+    let deposit_clip = (fine && allow_exact_shortcuts).then(|| ShoulderDepositClip::new(triangle));
     for search_rect in search {
         let found = depth_rectangles(search_rect, frost)?;
         if fine {
@@ -3103,6 +3153,10 @@ fn refine_exact_impl(
                 if rect.depth < FULL_FROST {
                     for y in rect.y0..rect.y1 {
                         for x in rect.x0..rect.x1 {
+                            if deposit_clip.as_ref().is_some_and(|clip|
+                                !clip.keeps(search_rect.face,x,y)) {
+                                continue;
+                            }
                             field.shoulder.add(
                                 frost,
                                 FrostCell {
@@ -6552,6 +6606,154 @@ mod tests {
         println!(
             "GLOBAL_BEVEL authority_m2={:.9} clear_cells2={:.8} covered_cells2={covered:.8} tapered={tapered} zero_edge={zero} frozen={unchanged} lateral_m={lateral:.12} scanned={}",
             delta.newly_thawed_m2, exact.clear_projected_cells2, exact.scanned_cells
+        );
+    }
+
+
+    #[test]
+    fn actual_mixed_lava_stress_retains_exact_mesh_without_unreachable_deposits() {
+        let recipe = crate::terrain::SelectedPlanetRecipe {
+            size_id: 1,
+            version: 2,
+            face_resolution: FINE_FACE_RESOLUTION,
+            graph_face_side: 56,
+            village_count: 24,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+            biome_version: crate::terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let terrain = ForestTerrain::with_selected_recipe(
+            42,
+            RADIUS,
+            crate::terrain::ForestTerrainSettings::default(),
+            recipe,
+        )
+        .unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        // First real stress-run contact positions at chunk 18186. Original
+        // source and tool receipt API, not an artificial scalar field.
+        let contacts = [
+            DVec3::new(809.7040688063919, 934.4666546569445, -1583.6557352350148),
+            DVec3::new(810.1371681013482, 933.8638510727777, -1583.7310150211326),
+            DVec3::new(810.5033264481157, 933.2273958860425, -1583.8607418809486),
+        ]
+        .map(DVec3::normalize);
+        let id = grid.cell_for(contacts[0]).unwrap();
+        assert_eq!(id, ChunkId(18186));
+        let g = geometry(&terrain, grid, id, 32);
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let mut frost = FrostSurface::new_compact(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let radius = (1.75 / std::f64::consts::PI).sqrt();
+        for c in contacts {
+            assert!(
+                frost
+                    .apply_budgeted_disc(c, radius, 1.75)
+                    .unwrap()
+                    .newly_thawed_m2
+                    > 0.
+            );
+        }
+        let limits = crate::thaw::CompactFrostLimits {
+            clear_runs: 100_000,
+            mixed_tiles: 100_000,
+            mixed_bytes: 64 * 1024 * 1024,
+        };
+        let before = frost.compact_snapshot(limits).unwrap();
+        let mut compared = 0;
+        let mut original_deposits = 0;
+        let mut skipped_deposits = 0;
+        for i in 0..g.earth.triangle_count() {
+            let source = triangle_source(&g, i);
+            if source
+                .iter()
+                .all(|v| v.direction.distance(contacts[1]) * RADIUS > 5.0)
+            {
+                continue;
+            }
+            let t = RefinementTriangle::new(id, i, face, source, &frost, NOMINAL).unwrap();
+            let search = t.shoulder_rects().unwrap();
+            if search.iter().map(|r| r.cell_count()).sum::<u64>() > MAX_REFINEMENT_CELLS as u64
+                || uniform_clear_work(&t, &frost, &search, MAX_REFINEMENT_CELLS).is_some()
+            {
+                continue;
+            }
+            let clip = ShoulderDepositClip::new(&t);
+            let mut skipped = 0usize;
+            let mut total = 0usize;
+            for r in search {
+                for q in depth_rectangles(r, &frost).unwrap() {
+                    if q.depth == FULL_FROST {
+                        continue;
+                    }
+                    for y in q.y0..q.y1 {
+                        for x in q.x0..q.x1 {
+                            total += 1;
+                            if !clip.keeps(r.face, x, y) {
+                                skipped += 1;
+                            }
+                            // The other-chart path never admits this shortcut.
+                            let other = FrostFace::ALL.into_iter().find(|f| *f != face).unwrap();
+                            assert!(clip.keeps(other, x, y));
+                        }
+                    }
+                }
+            }
+            if skipped == 0 || total == skipped {
+                continue;
+            }
+            let old = refine_exact_impl(
+                &t,
+                &frost,
+                MAX_REFINEMENT_CELLS,
+                [false; 3],
+                COARSE_VISUAL_TOLERANCE,
+                false,
+            );
+            let new = refine_exact_impl(
+                &t,
+                &frost,
+                MAX_REFINEMENT_CELLS,
+                [false; 3],
+                COARSE_VISUAL_TOLERANCE,
+                true,
+            );
+            let (old, new) = match (old, new) {
+                (Ok(old), Ok(new)) => (old, new),
+                (Err(a), Err(b)) => {
+                    assert_eq!(a, b);
+                    continue;
+                }
+                (a, b) => panic!(
+                    "different completion: old={:?} new={:?}",
+                    a.as_ref().map(|_| ()),
+                    b.as_ref().map(|_| ())
+                ),
+            };
+            assert_eq!(old.mesh, new.mesh, "source {i}");
+            assert_eq!(
+                old.clear_projected_cells2.to_bits(),
+                new.clear_projected_cells2.to_bits()
+            );
+            assert_eq!(
+                old.covered_projected_cells2.to_bits(),
+                new.covered_projected_cells2.to_bits()
+            );
+            assert_eq!(old.scanned_cells, new.scanned_cells);
+            assert_eq!(old.work_cells, new.work_cells);
+            if new.covered_projected_cells2 > 0. && new.clear_projected_cells2 > 0. {
+                compared += 1;
+                original_deposits += total;
+                skipped_deposits += skipped;
+                if compared == 3 {
+                    break;
+                }
+            }
+        }
+        assert!(compared > 0, "no mixed contour triangles compared");
+        assert!(skipped_deposits > 0 && skipped_deposits < original_deposits);
+        assert_eq!(before, frost.compact_snapshot(limits).unwrap());
+        println!(
+            "GLOBAL_SNOW_MIXED_DEPOSIT_CLIP compared={compared} original={original_deposits} skipped={skipped_deposits}"
         );
     }
 
