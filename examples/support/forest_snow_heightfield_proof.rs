@@ -5,7 +5,7 @@ use bevy::math::DVec3;
 
 pub const RADIUS_M:f64=2000.;
 pub const BUDGET_M2:f64=800.;
-pub const BRUSH_RADIUS_M:f64=17.;
+
 pub const GRID_SIDE:u16=56;
 pub const MAX_PAIR_BYTES:usize=64*1024*1024;
 
@@ -53,9 +53,11 @@ impl Fixture{
         Ok([a,b])
     }
     pub fn thaw(&mut self)->Result<ThawDelta,String>{
-        let delta=self.frost.apply_budgeted_disc(self.center,BRUSH_RADIUS_M,BUDGET_M2)?;
+        // Exact catalog f32 radius, as used in the real configured whole-cap regression.
+        let radius=f64::from((BUDGET_M2/std::f64::consts::PI).sqrt() as f32);
+        let delta=self.frost.apply_budgeted_disc(self.center,radius,BUDGET_M2)?;
         if !(delta.newly_thawed_m2.is_finite()&&delta.newly_thawed_m2>799.&&delta.newly_thawed_m2<=BUDGET_M2+1e-6&&delta.changed_cells>0){
-            return Err(format!("actual canonical brush did not attain 800m² budget: {delta:?}"));
+            return Err(format!("actual canonical brush did not attain 800m² budget: area={} cells={} tiles={}",delta.newly_thawed_m2,delta.changed_cells,delta.changed_tiles.len()));
         }
         Ok(delta)
     }
