@@ -186,6 +186,79 @@ impl SnowContourWallRecord {
         rows[9] = outward.normalize().extend(0.).to_array();
         Some(Self { rows })
     }
+
+    /// Opt-in simple 90-degree visual approximation: merge contiguous exact
+    /// positive/zero boundary cells into a single straight support chord. The
+    /// two endpoints come from actual Earth support; internal triangle kinks
+    /// are intentionally not reconstructed. The unchanged mask and per-fragment
+    /// run-cell guard remain authoritative for visibility, never gameplay.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_merged_run(
+        support_a: Vec3,
+        support_b: Vec3,
+        uv_a: Vec2,
+        uv_b: Vec2,
+        oct_a: Vec2,
+        oct_b: Vec2,
+        positive_texel: UVec2,
+        zero_texel: UVec2,
+        step: IVec2,
+        length: u32,
+        outward: Vec3,
+    ) -> Option<Self> {
+        let uv_ok =
+            |v: Vec2| v.is_finite() && v.min_element() >= -1e-5 && v.max_element() <= 1.00001;
+        let oct_ok = |v: Vec2| v.is_finite() && v.abs().max_element() <= 1.00001;
+        if !support_a.is_finite()
+            || !support_b.is_finite()
+            || (support_b - support_a).length_squared() <= 1e-12
+            || !uv_ok(uv_a)
+            || !uv_ok(uv_b)
+            || !oct_ok(oct_a)
+            || !oct_ok(oct_b)
+            || !outward.is_finite()
+            || outward.length_squared() < 1e-10
+            || length == 0
+            || length > MAX_TEXTURE_SIDE
+            || positive_texel.max_element() >= MAX_TEXTURE_SIDE
+            || zero_texel.max_element() >= MAX_TEXTURE_SIDE
+            || !matches!((step.x, step.y), (1, 0) | (-1, 0) | (0, 1) | (0, -1))
+        {
+            return None;
+        }
+        let p = positive_texel.as_ivec2();
+        let z = zero_texel.as_ivec2();
+        let across = z - p;
+        if !matches!((across.x, across.y), (1, 0) | (-1, 0) | (0, 1) | (0, -1))
+            || across.x * step.x + across.y * step.y != 0
+        {
+            return None;
+        }
+        for last in [
+            p + step * (length as i32 - 1),
+            z + step * (length as i32 - 1),
+        ] {
+            if last.min_element() < 0 || last.max_element() >= MAX_TEXTURE_SIDE as i32 {
+                return None;
+            }
+        }
+        let mut rows = [[0.; 4]; 10];
+        // support0.w is reserved mode tag. Exact records and inactive padding
+        // retain zero; both paths share the existing immutable 160-byte ABI.
+        rows[0] = support_a.extend(1.).to_array();
+        rows[1] = support_b.extend(0.).to_array();
+        rows[3] = [uv_a.x, uv_a.y, oct_a.x, oct_a.y];
+        rows[4] = [uv_b.x, uv_b.y, oct_b.x, oct_b.y];
+        rows[6] = [step.x as f32, step.y as f32, length as f32, 0.];
+        rows[8] = [
+            positive_texel.x as f32,
+            positive_texel.y as f32,
+            zero_texel.x as f32,
+            zero_texel.y as f32,
+        ];
+        rows[9] = outward.normalize().extend(0.).to_array();
+        Some(Self { rows })
+    }
 }
 /// A compact storage buffer for the exact active contour records only. Use a
 /// distinct prepared buffer for a new immutable mask frontier; the owner swaps
@@ -848,6 +921,44 @@ mod tests {
             );
         }
         assert!((top_a - point(p, a)).length() > 0.05);
+    }
+    #[test]
+    fn merged_wall_record_keeps_abi_and_rejects_noncanonical_runs() {
+        let make = |p, z, step, len| {
+            SnowContourWallRecord::new_merged_run(
+                Vec3::ZERO,
+                Vec3::X,
+                Vec2::ZERO,
+                Vec2::X,
+                Vec2::ZERO,
+                Vec2::ZERO,
+                p,
+                z,
+                step,
+                len,
+                Vec3::Z,
+            )
+        };
+        let p = UVec2::new(1, 2);
+        let z = UVec2::new(1, 1);
+        let run = make(p, z, IVec2::X, 7).unwrap();
+        assert_eq!(run.rows[0][3], 1.);
+        assert_eq!(run.rows[6], [1., 0., 7., 0.]);
+        assert_eq!(run.rows[8], [1., 2., 1., 1.]);
+        assert_eq!(
+            snow_contour_wall_buffer_rows(&[run], 2).unwrap().len() * 16,
+            2 * SNOW_CONTOUR_WALL_RECORD_BYTES
+        );
+        assert!(make(p, z, IVec2::X, 0).is_none());
+        assert!(make(p, z, IVec2::Y, 2).is_none());
+        assert!(make(p, z, IVec2::NEG_X, 3).is_none());
+        assert!(make(p, p, IVec2::X, 1).is_none());
+        assert!(make(p, UVec2::new(1, 0), IVec2::X, 1).is_none());
+        assert!(make(UVec2::new(8191, 2), UVec2::new(8191, 1), IVec2::X, 2).is_none());
+        assert!(make(UVec2::new(7, 2), UVec2::new(7, 1), IVec2::NEG_X, 7).is_some());
+        let shader = include_str!("../../assets/forest_preview/global_snow_heightfield.wesl");
+        assert!(shader.contains("let offset=step*index;"));
+        assert!(shader.contains("wall_texels_live(contour_walls[id],projective.y)"));
     }
     #[test]
     fn wall_shader_uses_same_displacement_and_actual_two_texel_guard() {
