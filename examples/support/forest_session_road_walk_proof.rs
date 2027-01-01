@@ -600,11 +600,36 @@ fn live_cpu_suppressed(pre:LeaseCpuWitness,now:LeaseCpuWitness,top:LiveTopWitnes
 enum RouteBenchMode{Old,Pilot,Lease}
 impl RouteBenchMode{fn key(self)->&'static str{match self{Self::Old=>"old",Self::Pilot=>"pilot",Self::Lease=>"lease"}}}
 const BENCH_DRY_CHUNK:ChunkId=ChunkId(18298);
+const BENCH_SWEEP_TARGETS:usize=12;
+const BENCH_SWEEP_DWELL_MS:u64=800;
+#[derive(Default)]
+struct BenchSweep{
+    anchors:Vec<DVec3>,press:Option<Instant>,last_slot:Option<usize>,offered_mask:u16,
+    receipt_bins:[u32;10],area_bins:[f64;10],anchor_receipts:[u32;BENCH_SWEEP_TARGETS],between_receipts:u32,
+    first_receipt_ms:Option<u64>,last_receipt_ms:Option<u64>,
+}
+impl BenchSweep{
+    fn slot(&self)->usize {self.press.map_or(0,|t|((t.elapsed().as_millis() as u64/BENCH_SWEEP_DWELL_MS) as usize).min(BENCH_SWEEP_TARGETS-1))}
+    fn actual_receipt(&mut self,point:DVec3,area:f64)->Result<(),String>{
+        let elapsed=self.press.ok_or("actual sweep receipt without real raw press")?.elapsed().as_millis() as u64;
+        self.first_receipt_ms.get_or_insert(elapsed);self.last_receipt_ms=Some(elapsed);
+        let bin=(elapsed/1000).min(9) as usize;self.receipt_bins[bin]+=1;self.area_bins[bin]+=area;
+        let nearest=self.anchors.iter().enumerate().map(|(i,a)|(i,a.distance(point))).min_by(|a,b|a.1.total_cmp(&b.1));
+        if let Some((i,_))=nearest.filter(|(_,d)|*d<1.6){self.anchor_receipts[i]+=1;}else{self.between_receipts+=1;}
+        Ok(())
+    }
+    fn passed(&self)->bool{
+        self.anchors.len()==BENCH_SWEEP_TARGETS&&self.offered_mask.count_ones()>=8
+            &&self.receipt_bins.iter().filter(|&&n|n>0).count()>=4
+            &&self.anchor_receipts.iter().filter(|&&n|n>0).count()>=3
+            &&self.first_receipt_ms.zip(self.last_receipt_ms).is_some_and(|(first,last)|last.saturating_sub(first)>=3000)
+    }
+}
 struct RouteBench{
     mode:RouteBenchMode,aim:Option<DVec3>,origin:Option<DVec3>,look:Option<DVec3>,
-    first:Option<(u32,f64)>,last:Option<(u32,f64)>,warmup_ready:bool,survey_queries:u64,old_recovered:bool,window_complete:bool,
+    first:Option<(u32,f64)>,last:Option<(u32,f64)>,warmup_ready:bool,survey_queries:u64,old_recovered:bool,window_complete:bool,sweep:Option<BenchSweep>,
 }
-impl RouteBench{fn new(mode:RouteBenchMode)->Self{Self{mode,aim:None,origin:None,look:None,first:None,last:None,warmup_ready:false,survey_queries:0,old_recovered:false,window_complete:false}}}
+impl RouteBench{fn new(mode:RouteBenchMode,sweep:bool)->Self{Self{mode,aim:None,origin:None,look:None,first:None,last:None,warmup_ready:false,survey_queries:0,old_recovered:false,window_complete:false,sweep:sweep.then(BenchSweep::default)}}}
 #[cfg(windows)]
 fn bench_qpc_ms()->Option<f64>{
     #[link(name="kernel32")]
@@ -702,6 +727,8 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
     let bench_mode=match std::env::var("FOREST_HEIGHTFIELD_ROUTE_BENCH").as_deref(){
         Ok("old")=>Some(RouteBenchMode::Old),Ok("pilot")=>Some(RouteBenchMode::Pilot),Ok("lease")=>Some(RouteBenchMode::Lease),Err(std::env::VarError::NotPresent)=>None,
         _=>return Err("route benchmark requires old, pilot or lease".into())};
+    let bench_sweep=match std::env::var("FOREST_HEIGHTFIELD_BENCH_SWEEP").as_deref(){Ok("1")=>true,Err(std::env::VarError::NotPresent)=>false,_=>return Err("benchmark sweep flag requires 1".into())};
+    if bench_sweep&&(bench_mode.is_none()||!requested.is_some_and(|(id,remote,mode)|id=="lava_gun"&&!remote&&mode==BurstMode::Stress)){return Err("benchmark sweep is a separate matched Lava-Gun route stress only".into());}
     if let Some(mode)=bench_mode{
         let pilot_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()==Ok("1");
         let lease_on=std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
@@ -756,7 +783,7 @@ fn install_heat(app:&mut App,slot:PathBuf,out:PathBuf,size:&str,economy:&ForestE
         hold_min_s:(f64::from(t.pulse_s)*2.2).max(0.7),..default()});
     println!("HEAT_PROOF selected_case id={id} burst={} remote={remote} configured={configured} cadence_s={} reach_m={}",burst.is_some(),t.pulse_s,t.reach_m);
     let now=Instant::now();app.insert_resource(HeatProof{start:now,phase_since:now,phase:HeatPhase::Release,
-        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:(live_heightfield||bench_mode.is_some()).then(||LiveHeightfieldProof{lease,bench:bench_mode.map(RouteBench::new),..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
+        asked:false,slot,out,tool:id.to_owned(),burst,live_heightfield:(live_heightfield||bench_mode.is_some()).then(||LiveHeightfieldProof{lease,bench:bench_mode.map(|mode|RouteBench::new(mode,bench_sweep)),..default()}),chunk:None,baseline:None,selected:None,equipped:None,target:None,shot_base:None,row_before:None,launched:None,
         impacts:Vec::new(),offers:0,healthy:0,frames:0,gameplay_frames:0,blank:0,physical_wait:0,impact_captured:0,last_gate:None,
         motion:default(),hud:HudContinuity{enabled:hud_enabled,..default()},capture_press:false,pending:default(),complete:default(),captures:default(),final_capture:None,finishing:None,error:None,finished:false})
         .add_systems(Update,heat_capture_input.after(native_fresh_homebase_view).before(native_session_input))
@@ -795,6 +822,7 @@ fn heat_capture_input(world:&mut World){
                 mouse.press(MouseButton::Left);
                 let mut proof=world.resource_mut::<HeatProof>();let b=proof.burst.as_mut().unwrap();b.held_button=true;
                 if b.mode==BurstMode::Stress{b.timing.start.get_or_insert_with(Instant::now);}
+                if let Some(sweep)=proof.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|b|b.sweep.as_mut()){sweep.press.get_or_insert_with(Instant::now);}
             }
             return;
         }
@@ -1049,6 +1077,26 @@ fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed
 /// Deterministic near-centre actual contact hints for the matched dry route.
 /// Keep the 800m² configured cap away from the chunk edge; each hint must
 /// resolve through the existing first-hit geometry. This runs before timing.
+fn bench_sweep_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId)->Result<Vec<DVec3>,String>{
+    let stream=world.get_resource::<GlobalStreamRender>().ok_or("missing actual route stream")?;let center=stream.state().grid().center(foot).ok_or("missing actual route center")?;
+    let view=world.get_resource::<WorldView>().ok_or("missing actual route terrain")?;let radius=view.terrain.radius_m();
+    let camera=world.get_resource::<NativeSessionPlay>().ok_or("missing actual route camera")?.bridge.runtime().camera();
+    let tangent=center.cross(DVec3::Y).try_normalize().ok_or("invalid dry route tangent")?;let second=center.cross(tangent).try_normalize().ok_or("invalid dry route tangent")?;
+    let mut anchors=Vec::with_capacity(BENCH_SWEEP_TARGETS);
+    // Fixed body-space 8m ring, 12 evenly spaced points, same angle order in
+    // all render modes. No alternate ring or arbitrary new targets if blocked.
+    let a=8./radius;
+    for i in 0..BENCH_SWEEP_TARGETS{
+        let angle=i as f64*std::f64::consts::TAU/BENCH_SWEEP_TARGETS as f64;let d=tangent*angle.cos()+second*angle.sin();let ray=(center*a.cos()+d*a.sin()).normalize();
+        let sample=view.terrain.sample(ray).ok_or("missing actual sweep terrain sample")?;
+        if sample.water_surface_radius_m.is_some()||sample.slope_radians()>35f64.to_radians()||view.support.walkable_ground(&view.terrain,ray).is_none(){return Err(format!("actual matched sweep anchor {i} not dry walkable terrain"));}
+        let target=sample.ground_position();let aim=(target-camera.origin_body).try_normalize().ok_or("invalid sweep aim")?;
+        let (_,hit)=burst_ground(world,scene,id,aim,foot,false).ok_or_else(||format!("actual matched sweep anchor {i} first-hit ground obstructed"))?;
+        if hit.direction.distance(center)*radius>10.||hit.point.distance(target)>1.||anchors.iter().any(|a:&DVec3|a.distance(hit.point)<3.){return Err(format!("actual sweep anchor {i} lies outside the dry interior or overlaps a prior anchor"));}
+        anchors.push(hit.point);
+    }
+    Ok(anchors)
+}
 fn bench_acquire(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,foot:ChunkId,prior:Option<DVec3>)->Option<DVec3>{
     let stream=world.get_resource::<GlobalStreamRender>()?;let center=stream.state().grid().center(foot)?;
     let view=world.get_resource::<WorldView>()?;let radius=view.terrain.radius_m();
@@ -1194,7 +1242,18 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         }
         let mut candidate=None;
         let mut aligned=false;
-        let fixed_bench_aim=p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).and_then(|b|b.aim).filter(|_|phase==HeatPhase::Burst);
+        let fixed_bench_aim=if phase==HeatPhase::Burst{
+            p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|bench|{
+                if let Some(sweep)=bench.sweep.as_mut(){
+                    let slot=sweep.slot();let point=*sweep.anchors.get(slot)?;
+                    if sweep.press.is_some(){
+                        sweep.offered_mask|=1u16<<slot;
+                        if sweep.last_slot!=Some(slot){println!("HEIGHTFIELD_ROUTE_BENCH sweep_slot={} target={point:?} elapsed_ms={}",slot,sweep.press.unwrap().elapsed().as_millis());sweep.last_slot=Some(slot);}
+                    }
+                    Some(point)
+                }else{bench.aim}
+            })
+        }else{None};
         if let Some(target)=fixed_bench_aim{
             // Fixed genuine acquired target from Seek, ordinary camera steering;
             // real gameplay independently resolves every current ray. No survey
@@ -1217,7 +1276,16 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     // hint. Reacquire a distinct nearby real receiver; no
                     // stale target is accepted when the current ray blocks.
                     burst_object_survey(world,&scene,&p.tool,p.target,tree_only,recent,p.frames)
-                }else if route_benchmark{bench_acquire(world,&scene,&p.tool,foot,p.target)}else{p.target.and_then(|target|{
+                }else if route_benchmark{
+                    if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).is_some_and(|b|b.sweep.is_some()){
+                        if p.live_heightfield.as_ref().and_then(|l|l.bench.as_ref()).and_then(|b|b.sweep.as_ref()).is_some_and(|s|s.anchors.is_empty()){
+                            let anchors=bench_sweep_acquire(world,&scene,&p.tool,foot)?;
+                            println!("HEIGHTFIELD_ROUTE_BENCH sweep_preacquired actual_anchors={anchors:?} dwell_ms={BENCH_SWEEP_DWELL_MS}");
+                            p.live_heightfield.as_mut().unwrap().bench.as_mut().unwrap().sweep.as_mut().unwrap().anchors=anchors;
+                        }
+                        p.live_heightfield.as_ref().unwrap().bench.as_ref().unwrap().sweep.as_ref().unwrap().anchors.first().copied()
+                    }else{bench_acquire(world,&scene,&p.tool,foot,p.target)}
+                }else{p.target.and_then(|target|{
                     let aim=(target-camera.origin_body).try_normalize()?;
                     burst_ground(world,&scene,&p.tool,aim,foot,remote).map(|(_,hit)|hit.point)
                 }).or_else(||burst_survey(world,&scene,&p.tool,foot,remote))};
@@ -1409,6 +1477,9 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
         if p.impacts.len()>=4096{return Err("bounded burst receipt evidence capacity exceeded".into());}
         b.last_source=Some(row.sequence);b.hits.insert(chunk);accepted+=1;
         p.impacts.push(HeatImpact{serial:row.sequence,point:receipt.contact.point,area:now.area,source:row.sequence,delta:receipt.delta.newly_thawed_m2});
+        if let Some(sweep)=p.live_heightfield.as_mut().and_then(|l|l.bench.as_mut()).and_then(|b|b.sweep.as_mut()){
+            sweep.actual_receipt(receipt.contact.point,receipt.delta.newly_thawed_m2)?;
+        }
         println!("ALL_TOOL_PROOF receipt tool={} phase={:?} sequence={} chunk={chunk:?} foot={foot:?} area={} delta_m2={} actual_contact={:?}",
             p.tool,p.phase,row.sequence,now.area,receipt.delta.newly_thawed_m2,receipt.contact.point);
     }
@@ -1593,7 +1664,11 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
         }else{true};
         let bench_ok=if let Some(bench)=live.bench.as_ref(){
             let interval=bench.first.zip(bench.last).filter(|((a,t),(b,u))|b>a&&u-t>=8000.);
-            let pass=ok&&live_ok&&lease_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
+            let sweep_ok=bench.sweep.as_ref().is_none_or(BenchSweep::passed);
+            if let Some(sweep)=bench.sweep.as_ref(){
+                println!("HEIGHTFIELD_ROUTE_BENCH SWEEP_RESULT pass={sweep_ok} targets={} offered_mask={} receipt_time_bins={:?} area_time_bins_m2={:?} anchor_receipts={:?} between_receipts={} first_positive_ms={:?} last_positive_ms={:?} actual_anchors={:?} dwell_ms={BENCH_SWEEP_DWELL_MS}",sweep.anchors.len(),sweep.offered_mask,sweep.receipt_bins,sweep.area_bins,sweep.anchor_receipts,sweep.between_receipts,sweep.first_receipt_ms,sweep.last_receipt_ms,sweep.anchors);
+            }
+            let pass=ok&&live_ok&&lease_ok&&sweep_ok&&bench.warmup_ready&&bench.window_complete&&bench.survey_queries==0&&interval.is_some()&&p.chunk==Some(BENCH_DRY_CHUNK)&&bench.aim.is_some();
             if let Some(((first,start),(last,end)))=interval{
                 let mode=if p.burst.as_ref().is_some_and(|b|b.configured){"configured"}else{"sustained"};
                 println!("SNOW_HEIGHTFIELD_BENCH_WINDOW mode={mode} qpc_start_ms={start:.6} qpc_end_ms={end:.6} survey_queries_in_window={} warmup_ready={}",bench.survey_queries,bench.warmup_ready);
