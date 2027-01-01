@@ -512,11 +512,65 @@ fn camera(world: &World) -> Option<Entity> {
     let (e, c, l) = q.single(world).ok()?;
     (c.is_active && l.is_none_or(|x| x.intersects(&RenderLayers::layer(0)))).then_some(e)
 }
+/// Deliberately exclude every chunk with an actual native water mesh,
+/// wet original support or an unverified local thermal-support sample.
+/// A dense same-chart survey uses the authoritative terrain API, not a
+/// procedural substitute. This is a conservative rendered dry eligibility
+/// check, not an analytic proof about sub-grid continuum extrema.
+fn rendered_dry_chunk(
+    terrain: &ForestTerrain,
+    grid: streaming::ChunkGrid,
+    geometry: &preview_streaming_mesh::ChunkGeometry,
+) -> Result<(), String> {
+    if !geometry.water.is_empty() || !geometry.water_sources.is_empty() {
+        return Err("actual-water-mesh".into());
+    }
+    let dry = |d: DVec3| {
+        terrain.water_kind(d) == Some(terrain::WaterKind::Dry)
+            && terrain
+                .ground_radius_m(d)
+                .zip(terrain.frost_support_radius_m(d))
+                .is_some_and(|(ground, support)| {
+                    ground.is_finite() && ground.to_bits() == support.to_bits()
+                })
+    };
+    if geometry
+        .earth
+        .vertices
+        .iter()
+        .any(|v| v.water_kind != terrain::WaterKind::Dry || !dry(v.direction))
+    {
+        return Err("non-dry-authoritative-original-support".into());
+    }
+    // The global elevation bound is rigorous; when it does not certify
+    // dry terrain globally, also inspect all points of the maximum native
+    // supported chart lattice. Reject any ambiguous/wet sample.
+    let settings = terrain.settings();
+    if settings.elevation_bounds_m().0 <= settings.lake_level_m + settings.wetland_height_m {
+        for y in 0..=128 {
+            for x in 0..=128 {
+                let d = grid
+                    .vertex_direction(geometry.spec.id, x, y, 128)
+                    .ok_or("invalid dry survey point")?;
+                if !dry(d) {
+                    return Err("non-dry-authoritative-chart-sample".into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn active_without_water(world: &World, key: Key) -> bool {
+    world
+        .get_resource::<GlobalStreamRender>()
+        .and_then(|stream| stream.active_entities(key.id))
+        == Some((key.parent, None))
+}
 fn stage(
     world: &mut World,
     state: &mut PilotState,
     key: Key,
-    mut page: SnowHeightfieldPage,
+    page: SnowHeightfieldPage,
     origin: DVec3,
 ) -> Option<Candidate> {
     let [width, height] = page.texture_dimensions();
@@ -525,6 +579,7 @@ fn stage(
         || !page.pristine_boundary.iter().all(|b| *b)
         || !valid_dims(width, height, page.texels.len())
         || !full_edge_ring(&page.texels, width as usize, height as usize)
+        || !active_without_water(world, key)
         || world.get::<RenderLayers>(key.fallback).is_some()
     {
         return None;
@@ -644,8 +699,16 @@ fn stage(
     probe.ack.store(0, Ordering::Release);
     probe.request = Some(witness);
     info!(
-        "SNOW_HEIGHTFIELD_PILOT staged chunk={:?} source={} token={} texture={}x{}",
-        key.id, key.source, token, width, height
+        "SNOW_HEIGHTFIELD_PILOT staged chunk={:?} source={} token={} texture={}x{} mesh={:?} mask={:?} staged_material={:?} active_material={:?}",
+        key.id,
+        key.source,
+        token,
+        width,
+        height,
+        mesh.id(),
+        mask.id(),
+        staged.id(),
+        active.id()
     );
     Some(Candidate {
         key,
@@ -697,6 +760,7 @@ fn restore_fallback(world: &mut World, c: &mut Candidate) {
 }
 fn candidate_geometry_valid(world: &World, c: &Candidate) -> bool {
     camera(world) == Some(c.camera)
+        && active_without_water(world, c.key)
         && world
             .get::<ChildOf>(c.entity)
             .is_some_and(|p| p.parent() == c.key.parent)
@@ -857,6 +921,7 @@ fn synchronize(world: &mut World) {
         if state.maps.as_ref().is_none_or(|maps|maps.iter().any(|h|world.resource::<Assets<Image>>().get(h).is_none())){return;}
         if camera(world).is_none(){return;}
         let terrain=Arc::clone(&world.resource::<WorldView>().terrain);
+        let layout=Arc::clone(&world.resource::<WorldView>().layout);
         let grid=world.resource::<GlobalStreamRender>().state().grid();
         let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("current pilot key requires live Frost");
         let bounded=SnowHeightfieldRect::for_chunk(key.request.spec,frost.face_resolution()).ok().is_some_and(|rect|{
@@ -866,7 +931,13 @@ fn synchronize(world: &mut World) {
         let frost:FrostSurface=frost.clone();
         if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
         let task=AsyncComputeTaskPool::get().spawn(async move{
+            // Existing CPU snow tint uses this exact road-cap admission.
+            // Until the experimental shader carries the same packed-road
+            // tint contract, refuse rather than silently alter the road.
+            let bound=grid.bounds(key.id).ok_or("invalid pilot chart bounds")?;
+            if layout.road_near(bound.center,bound.cap_radius_rad*terrain.radius_m()+1.).is_some(){return Err("packed-road-tint-unmatched".into());}
             let geometry=build_chunk_mesh(&terrain,grid,key.request.spec).map_err(str::to_owned)?;
+            rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
             SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source).map(|page|(page,origin))
         });
@@ -1042,13 +1113,15 @@ fn apply_gpu_patch(
     }
     progress.next_rect = end;
     info!(
-        "SNOW_HEIGHTFIELD_PILOT gpu_patch_slice token={} target={} blocks={}..{}/{} bytes={}",
+        "SNOW_HEIGHTFIELD_PILOT gpu_patch_slice token={} target={} blocks={}..{}/{} bytes={} texture_id={:?} image={:?}",
         batch.token,
         batch.target,
         start,
         end,
         batch.rects.len(),
-        frame_bytes
+        frame_bytes,
+        texture,
+        asset
     );
     if end == batch.rects.len() {
         current.revision = batch.target;
@@ -1212,6 +1285,50 @@ mod tests {
         assert!(scope.includes(key(thaw::FrostFace::PosX, 4, 2)));
         assert!(!scope.includes(key(thaw::FrostFace::PosX, 0, 2)));
         assert!(!scope.includes(key(thaw::FrostFace::NegX, 2, 2)));
+    }
+    #[test]
+    fn actual_fixed_dry_support_is_admitted_and_water_mesh_rejected() {
+        let grid = streaming::ChunkGrid::new(56).unwrap();
+        let spec = preview_streaming_mesh::ChunkMeshSpec::new(
+            ChunkId(18185),
+            grid,
+            streaming::ChunkLod::Near,
+            8,
+            [8; 4],
+        )
+        .unwrap();
+        let recipe = terrain::SelectedPlanetRecipe {
+            size_id: 1,
+            version: 2,
+            face_resolution: 262144,
+            graph_face_side: 56,
+            village_count: 24,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+            biome_version: terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let make = |mean_elevation_m| {
+            ForestTerrain::with_selected_recipe(
+                7,
+                2000.,
+                terrain::ForestTerrainSettings {
+                    mean_elevation_m,
+                    broad_amplitude_m: 0.,
+                    hill_amplitude_m: 0.,
+                    detail_amplitude_m: 0.,
+                    ..default()
+                },
+                recipe,
+            )
+            .unwrap()
+        };
+        let dry = make(8.);
+        let geometry = build_chunk_mesh(&dry, grid, spec).unwrap();
+        assert!(rendered_dry_chunk(&dry, grid, &geometry).is_ok());
+        let wet = make(-2.);
+        let geometry = build_chunk_mesh(&wet, grid, spec).unwrap();
+        assert!(!geometry.water.is_empty());
+        assert!(rendered_dry_chunk(&wet, grid, &geometry).is_err());
     }
     #[test]
     fn pilot_caps_full_exact_allocation() {
