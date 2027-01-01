@@ -1,0 +1,78 @@
+<!doctype html><meta charset=utf-8><script type=module>
+// Nachbau der Spielfenster aus echten PNGs, Schriften, Massen und Farben des Rust-Codes. Kein Spielfoto.
+import {lade,save,finish} from './bild.js';
+const A='/assets/',U=A+'ui/alw/',IC=U+'icons/raster/',F=U+'foundation/',B={},bild=async u=>B[u]??=await lade(u);
+const INK='#183c45',CREAM='#fff1d6',ICE='#99d5e7',WARM='#f8b85a',MUT='#bcd9d8',TXT='rgb(54,85,81)',ACC='rgb(131,57,38)',OK='rgb(38,92,66)',GRUEN='#b5e5b1';
+for(const[n,f]of[['N','Nunito-Bold'],['R','FiraSans-Regular'],['B','FiraSans-Bold']]){const x=new FontFace(n,`url(/assets/fonts/${f}.ttf)`);await x.load();document.fonts.add(x)}
+let fr=(await(await fetch('/src/menu/brand.rs')).text());const farbe=n=>{const m=fr.match(new RegExp(`const ${n}\\s*:\\s*Color\\s*=\\s*Color::srgb_u8\\((\\w+),\\s*(\\w+),\\s*(\\w+)\\)`));return m?`rgb(${+m[1]},${+m[2]},${+m[3]})`:null};
+const disp=fr.match(/FONT_DISPLAY[^"]*"([^"]+)"/)[1];{const x=new FontFace('D',`url(/assets/${disp})`);await x.load();document.fonts.add(x)}
+const K={INK:farbe('INK')??INK,CREAM:farbe('CREAM')??CREAM,ICE:farbe('ICE')??ICE,WARM:farbe('WARM')??WARM,MUT:farbe('MUTED')??MUT,GRUEN:farbe('SUCCESS')??GRUEN};
+let g;const S=1.5;
+function flaeche(w,h){const c=document.createElement('canvas');c.width=w*S;c.height=h*S;g=c.getContext('2d');g.scale(S,S);g.imageSmoothingQuality='high';return c}
+const I=async(u,x,y,w,h,a=1)=>{const b=await bild(u);g.globalAlpha=a;g.drawImage(b,x,y,w,h);g.globalAlpha=1};
+function T(s,x,y,w,z,f,c,al='left'){g.font=`${z}px ${f}`;g.fillStyle=c;g.textBaseline='alphabetic';g.textAlign=al;const X=al=='left'?x:al=='right'?x+w:x+w/2;const lh=z*(f=='N'?1.364:1.2);let y0=y+lh*.5+z*.35;
+ for(const abs of String(s).split('\n')){let l='';for(const t of abs.split(' ')){if(l&&g.measureText(l+' '+t).width>w){g.fillText(l,X,y0);y0+=lh;l=t}else l=l?l+' '+t:t}g.fillText(l,X,y0);y0+=lh}}
+async function neun(u,x,y,w,h,[l,r,t,b],max,a=1){const i=await bild(u),W=i.width,H=i.height,k=Math.min(w/W,h/H,max),sx=[0,l,W-r,W],sy=[0,t,H-b,H],dx=[x,x+l*k,x+w-r*k,x+w],dy=[y,y+t*k,y+h-b*k,y+h];g.globalAlpha=a;
+ const o=document.createElement('canvas');o.width=w*S;o.height=h*S;const q=o.getContext('2d');q.imageSmoothingQuality='high';q.scale(S,S);const R=v=>Math.round(v*S)/S;
+ for(let m=0;m<3;m++)for(let n=0;n<3;n++){const X=R(dx[m]-x),Y=R(dy[n]-y);q.drawImage(i,sx[m],sy[n],sx[m+1]-sx[m],sy[n+1]-sy[n],X,Y,R(dx[m+1]-x)-X,R(dy[n+1]-y)-Y)}
+ g.drawImage(o,x,y,w,h);g.globalAlpha=1}
+const plak=(x,y,w,h,a=1)=>{const r=w/h;if(r>=2152/526)return neun(F+'plaque-ivory.png',x,y,w,h,[500,400,120,120],1,a);if(r>=540/263)return neun(F+'plaque-short.png',x,y,w,h,[250,200,60,60],1,a)};
+const sheet=(n,x,y,w,h)=>neun(F+`sheet-${n}.png`,x,y,w,h,[200,160,136,132],.5);
+const knopf=(x,y,w,h,z='normal')=>neun(F+`button-secondary-${z}.png`,x,y,w,h,[24,24,24,24],.5);
+const P=(x,y,w,h,c,r=0)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+const welt=async(u,w,h)=>{const b=await bild(u),q=.84,W=b.width*q,H=W*h/w;g.drawImage(b,b.width-W,b.height-H,W,H,0,0,w,h)};
+const WELT='/docs/abnahme/E244-global-native/02-village.png',WALD='/docs/abnahme/E244-global-native/01-road-before.png';
+const nur=new URLSearchParams(location.search).get('nur');
+const ansicht=async(n,w,h,f)=>{if(nur&&!nur.split(',').includes(n))return;const c=flaeche(w,h);await f(w,h);await save(n,c,'jpg')};
+
+await ansicht('shop',1600,900,async(w,h)=>{await welt(WELT,w,h);const v=g.createLinearGradient(0,0,w,0);for(const[o,a]of[[0,.97],[.52,.95],[1,.9]])v.addColorStop(o,`rgba(12,29,34,${a})`);g.fillStyle=v;g.fillRect(0,0,w,h);g.translate(100,60);
+ await I(F+'logo.png',42,18,210,105);
+ T('Werkbank',280,28,720,54,'D',K.CREAM);T('128,40 €',1032,42,262,30,'N',K.WARM,'right');await I(F+'brand-seal.png',1307,38,48,48);
+ for(const[i,t]of['Anfang','Brenner','Lava','Plasma'].entries()){const x=42+165*i;if(i==1)await plak(x,146,158,58);T(t,x+58*.46,146+(58-21*1.4)/2,158-58*.46-6,21,'N',i==1?K.INK:i==3?K.MUT:K.CREAM,'center')}
+ const R=[['bunsenbrenner','Bunsenbrenner','Im Besitz',0],['unkrautbrenner','Unkrautbrenner','Im Besitz',0],['doppel_unkrautbrenner','Doppel-Unkrautbrenner','84,00 €',1],['flammenwerfer','Flammenwerfer','260,00 €',2],['grosser_flammenwerfer','Großer Flammenwerfer','720,00 €',2]];
+ for(const[i,[k,n,p,s]]of R.entries()){const y=226+82*i,sel=i==2;if(sel)await plak(42,y,658,76);else P(42+23,y+77,612,1,'rgba(153,213,231,.16)');await I(IC+k+'-192.png',55,y+6,64,64);T(n,133,y+21,355,25,'N',sel?K.INK:K.CREAM);
+  T(p,492,y+22,175,22,'N',sel?ACC:s==0?K.GRUEN:K.MUT,'right');if(s==2){g.strokeStyle=K.MUT;g.lineWidth=2;g.beginPath();g.roundRect(486.4,y+27,11.2,13,6);g.stroke();P(482,y+34.6,20,12.4,K.MUT,3)}}
+ await I(U+'shop/equipment-stage.png',867,118,346,346);await I(IC+'doppel_unkrautbrenner-512.png',890,141,300,300);
+ T('Heizleistung im Vergleich',725,474,630,22,'N',K.ICE);
+ for(const[k,x,v,c,f,d]of[['unkrautbrenner',725,'1,20 kW',K.ICE,.5,'2,0 m Reichweite'],['doppel_unkrautbrenner',1070,'2,40 kW',K.WARM,1,'2,0 m Reichweite']]){await I(IC+k+'-96.png',x,512,48,48);T(v,x+59,512,246,26,'N',c);P(x+59,552,222,11,'rgb(35,86,99)',6);P(x+59,552,222*f,11,c,6);T(d,x,569,310,18,'R',K.MUT)}T('›',1030,513,40,24,'B',K.MUT,'center');
+ T('‹ Zurück',48,676+22,246,23,'N',K.CREAM,'center');T('Versorgung & Forschung ›',316,698,378,23,'N',K.CREAM,'center');
+ await plak(725,676,630,76);T('Kaufen',795,676+18.6,290,31,'N',K.INK);T('84,00 €',1085,694.6,225,31,'N',K.INK,'right')});
+
+await ansicht('hud',1280,720,async(w,h)=>{await welt(WELT,w,h);const H=U+'hud/';
+ await I(H+'pouch.png',14,14,232,54);T('128,40 €',14+57,14+11,160,23,'N',K.INK);
+ await I(H+'price.png',14,74,232,52);T('Doppel-Unkrautbrenner\nnoch 31,60 €',14+51,74+9,166,13,'N',K.INK);
+ await I(H+'radio.png',w-204,14,190,48);T('Basis 240 m',w-204+52,14+13,124,16,'N',K.INK);
+ await I(H+'instrument.png',w-266,h-106,252,92);const x=w-266,y=h-106;await I(IC+'unkrautbrenner-96.png',x+13,y+24,48,48);T('Werkzeug',x+78,y+19,150,11.5,'N',TXT);T('Unkrautbrenner',x+78,y+31,154,18,'N',K.INK);T('Gas 68 %',x+78,y+51,154,13,'N',K.INK);g.save();g.beginPath();g.rect(x+78,y+68,95,5);g.clip();await I(H+'track.png',x+78,y+68,140,5);g.restore();
+ await I(H+'scan.png',14,h-104,244,90);await I(IC+'ice-snow-96.png',27,h-79,44,44);T('Bodenprobe',84,h-85,154,11.5,'N',TXT);T('Verharschter Schnee',84,h-72,154,16,'N',K.INK);T('noch 42 %',84,h-49,154,13,'R',K.INK);
+ await I(H+'notice.png',w/2-200,h-190,400,68);T('Dorf 3 ist frei. 12,50 € sind in der Teamkasse.',w/2-134,h-175,312,14.5,'N',K.INK);await I(H+'reticle.png',w/2-11.5,h/2-11.5,23,23)});
+
+await ansicht('fahrzeug',1280,720,async(w,h)=>{await welt(WALD,w,h);const H=U+'hud/';await I(H+'pouch.png',14,14,252,59);T('Teamkasse',78,25,170,11,'N',TXT);T('4.812,00 €',78,36,170,21,'N',K.INK);await I(H+'price.png',14,71,232,52);T('Stufe 2: Unimog',65,87,166,14,'N',K.INK);
+ const x=w-358,y=h-122;await I(H+'vehicle.png',x,y,344,108);T('38',x+60,y+31,62,24,'N',K.INK);T('km/h',x+61,y+62,57,13,'N',K.INK);T('Geländewagen',x+128,y+25,190,18,'N',K.INK);T('Heizung an · 3,2 m',x+128,y+49,190,15,'N',TXT);P(x+128,y+76,105,7,'rgb(235,140,45)',3);
+ await plak(w/2-317,h-190,634,46);T('Zum Heizen auf höchstens 6,0 m sinken',w/2-261,h-179,556,16,'N',K.INK)});
+
+await ansicht('garage',1280,720,async(w,h)=>{await welt(WALD,w,h);g.translate((w-884)/2,(h-562)/2);await sheet('night',0,0,884,562);T('Fahrzeughalle',106,22,342,30,'D',K.CREAM);T('4.812,00 €',535,31,313,19,'N',K.WARM,'right');
+ for(const[x,b,s]of[[31,232,'STUFE   /   FAHRZEUG'],[309,96,'SPUR'],[412,114,'MAX. FLÄCHE'],[553,114,'PREIS'],[696,154,'GARAGE']])T(s,x,74,b,13,'N',K.GRUEN);
+ for(const[i,[k,n,d,b,a,p,s]]of[['g_klasse','Geländewagen','Heizbalken','3,2 m','28 m²/s','900,00 €','In der Halle'],['unimog','Unimog','Breiter Heizbalken','5,0 m','45 m²/s','3.400,00 €','Kaufbar'],['hovercraft','Hovercraft','Warmluftkissen','7,5 m','90 m²/s','9.800,00 €','Gesperrt'],['cessna','Buschflugzeug','Abwurfbrenner','12,0 m','260 m²/s','24.000,00 €','Gesperrt'],['ufo','Ufo','Strahlenkranz','20,0 m','620 m²/s','80.000,00 €','Gesperrt']].entries()){const y=99+64*i,s1=i==1;if(s1)await plak(22,y,840,59);P(38,y+14,27,31,'rgb(35,86,99)');T(i+1,45,y+16,20,19,'N',K.CREAM);await I(IC+k+'-96.png',70,y+2,53,53);
+  const c=s1?K.INK:K.CREAM;T(n,133,y+9,173,19,'N',c);T(d,133,y+32,174,14,'R',s1?TXT:K.MUT);T(b,315,y+17,93,18,'N',c);T(a,418,y+17,135,18,'N',c);T(p,559,y+17,133,18,'N',s1?ACC:K.WARM);T(s,698,y+17,146,17,'N',c)}
+ T('Unimog: 5,0 m Spur, bis 60 km/h',40,427,804,17,'N',K.CREAM);T('Gegenüber dem Geländewagen 1,8 m breiter',40,453,804,15,'R',K.GRUEN);await plak(34,484,816,50);T('Enter   Kaufen für 3.400,00 €',96,496,730,17,'N',K.INK)});
+
+await ansicht('karte',1280,720,async(w,h)=>{await welt(WALD,w,h);const pw=1120,mh=Math.min(h-32-103-175,400),mw=mh*2,ph=mh+278,ox=(pw-mw)/2,end=103+mh;g.translate((w-pw)/2,(h-ph)/2);await sheet('night',0,0,pw,ph);
+ for(const[i,x]of[[0,ox],[1,ox+mw/2]]){g.save();g.beginPath();g.arc(x+mw/4,103+mh/2,mh/2-6,0,7);g.clip();const q=g.createRadialGradient(x+mw/4-60,103+mh/2-70,20,x+mw/4,103+mh/2,mh/2);q.addColorStop(0,'#f2f7f8');q.addColorStop(1,'#9cc3d1');g.fillStyle=q;g.fillRect(x,103,mw/2,mh);g.fillStyle='#7ea65a';for(const[a,b,r]of i?[[210,120,38]]:[[130,150,64],[230,240,40],[260,110,26]]){g.beginPath();g.arc(x+a,103+b,r,0,7);g.fill()}g.strokeStyle='#b06a3a';g.lineWidth=3;g.beginPath();g.moveTo(x+40,290);g.bezierCurveTo(x+130,220,x+190,330,x+330,230);g.stroke();g.restore()}
+ const r=[['Weltkarte',132,20,24,'N',K.CREAM],['3 von 24 Dörfern frei',104,52,16,'N',K.CREAM],['Deine Seite',ox+4,81,13,'R',K.MUT],['Gegenseite',ox+mw/2+4,81,13,'R',K.MUT],['Dorf = Haus     frei = grün     Rest = blau',28,end+8,13,'R',K.CREAM],['Homebase: 240 m',57,end+51,16,'N',K.CREAM],['Ziel: Dorf 4, 610 m',28,end+79,16,'N',K.CREAM],['M schließt die Karte',119,end+113,12,'R',K.CREAM]];for(const[s,x,y,z,f,c]of r)T(s,x,y,900,z,f,c);
+ await I(IC+'nav-map-64.png',104,24,24,24);await I(IC+'nav-homebase-64.png',28,end+50,24,24);await I(IC+'ice-snow-64.png',90,end+110,24,24)});
+
+const buch=async(w,h)=>{await welt(WALD,w,h);P(0,0,w,h,'rgba(7,24,29,.65)');g.translate((w-1160)/2,(h-660)/2);await sheet('ivory',0,0,1160,660)};
+await ansicht('spuren',1280,720,async(w,h)=>{await buch(w,h);P(579,62,2,542,'rgba(24,60,69,.16)');T('WALDPLANET     /     FELDBUCH',87,53,373,15,'N',ACC);T('Frostspuren',85,71,347,38,'D',K.INK);T('24 m Umkreis',84,131,172,16,'N',ACC);
+ g.fillStyle='#e9f1f2';g.beginPath();g.arc(303,325,160,0,7);g.fill();g.fillStyle='#8db06b';for(const[a,b,r]of[[270,300,60],[350,380,45],[340,260,30]]){g.beginPath();g.arc(a,b,r,0,7);g.fill()}
+ const kn=async(s,x0,y0,x1,y1,lit,on=1)=>{lit?await plak(x0,y0,x1-x0,y1-y0):await knopf(x0,y0,x1-x0,y1-y0);T(s,x0+(lit?14:0),(y0+y1)/2-12,x1-x0-(lit?14:0),17,'N',lit?K.INK:K.CREAM,'center')};
+ await kn('O    Standort  ›',282,496,528,543);await kn('Weltkarte',830,544,1071,598);await kn('N    Nahbereich',79,553,302,602);await kn('Z    Lupe',317,553,525,602);await kn('Reste zuerst   ·   Tab',622,48,932,103);await kn('R    Weg aus',626,544,824,598,1);
+ for(const[x,s]of[[980,'‹'],[1040,'›']]){P(x-20,55,40,40,K.INK,20);T(s,x-20,61,40,24,'B',K.CREAM,'center')}T('5 Reste im Umkreis',637,114,357,17,'N',TXT);
+ for(let i=0;i<5;i++){const y=147+70*i,s=i==1;if(s)await plak(627,y-2,445,67);else P(636,y+62,428,1,'rgba(69,69,46,.28)');P(641,y+16,30,30,s?ACC:K.INK,15);T(i+1,641,y+20,30,16,'N',K.CREAM,'center');T(['Birke am Weg','Hausdach','Zaunpfosten','Schneewehe','Findling'][i],681,y+8,249,20,'N',K.INK);T([4,7,9,12,18][i]+' m',924,y+9,126,18,'N',K.INK,'right');T('noch '+[12,31,8,54,20][i]+' % vereist',681,y+32,368,17,'R',K.INK)}});
+await ansicht('museum',1280,720,async(w,h)=>{await buch(w,h);const M=A+'museum/paper/';T('W A L D P L A N E T     /     F U N D B U C H',88,55,404,15,'N',ACC);T('Heimatmuseum',85,74,398,41,'D',K.INK);T('9 von 48 geborgen',88,141,228,20,'N',TXT);P(300,149,215,9,'rgb(220,201,158)');P(300,149,40,9,'rgb(54,128,112)');
+ for(let i=0;i<7;i++){const x=78+i%4*112,y=179+(i/4|0)*143;await I(M+'slot.png',x,y,108,138);T(['3 / 9','2 / 7','1 / 6','0 / 8','2 / 5','1 / 7','0 / 6'][i],x+8,y+102,94,19,'N',TXT,'center');if(i==1)await I(M+'selection.png',x-3,y-3,114,144)}await I(M+'seal.png',424,341,88,88);T('5 von 7 Tafeln',301,477,237,24,'N',K.INK);T('‹   Zurück',91,564,150,20,'N',TXT);T('Weiter   ›',420,564,120,20,'N',TXT);
+ T('TAFEL 02    /    WERKZEUG',635,64,313,17,'N',ACC);T('selten',910,62,155,20,'N',TXT,'right');await I(M+'stand.png',711,91,270,270);T('Alte Sturmlaterne',637,353,445,33,'N',K.INK);T('Hing jahrelang am Schuppen hinter dem Waldweg. Das Glas ist heil geblieben.',639,402,427,19,'R',K.INK);T('In der Sammlung',639,550,254,19,'N',TXT);T('Schließen   ×',941,549,146,20,'N',TXT)});
+await ansicht('versorgung',592,742,async(w,h)=>{P(0,0,w,h,'#24505b');await neun(F+'dialog-normal.png',0,0,w,h,[48,48,48,48],.5);for(const[i,t]of['Strom','Gas','Roboter','Forschung'].entries()){const x=74+111*i;if(i==0)await plak(x,232,108,48);else await knopf(x,232,108,48);T(t,x+21,232+14,81,14,'N',i?K.CREAM:K.INK,'center')}
+ for(const[x,t]of[[74,'‹'],[468,'›']]){await knopf(x,283,48,52);T(t,x+14,294,28,21,'N',K.CREAM,'center')}for(const[i,t]of['Speicher','Solarzelle','Generator'].entries()){const x=126+114*i;if(i==1)await plak(x,283,110,52);else await knopf(x,283,110,52);T(t,x+22,300,84,12,'N',i==1?K.INK:K.CREAM,'center')}
+ T('Strom: 4,2 kW frei',83,357,426,14,'R',K.INK);P(74,412,442,138,'rgba(24,60,69,.07)',24);await I(U+'shop/industry-stage.png',79,420,113,113);await I(IC+'solarzelle-192.png',86,428,99,99);T('Solarzelle',197,420,303,21,'N',K.INK);T('Liefert tagsüber 1,5 kW. Platz neben der Hütte nötig.',197,470,303,17,'R',K.INK);T('Verfügbar',83,555,426,16,'R',TXT);await plak(74,591,442,52);T('Kaufen  ·  45,00 €',134,605,350,20,'N',K.INK)});
+await finish();
+</script>

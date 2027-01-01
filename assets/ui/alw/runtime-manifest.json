@@ -281,10 +281,35 @@
       "sha256": "98961e90a50e9abee935fec6d460af6ab25a229bf1c4061336bf3a71164d51a3",
       "bytes": 1909668
     },
+    "assets/ui/alw/foundation/plaque-focus.png": {
+      "git_blob": "b468252ba4559e52e95e83df228d0d4a8ccfaadc",
+      "sha256": "3205e07c6c40983012ac53305502983b3d8cb0a9a05cba7adb8d927480573fdc",
+      "bytes": 51768
+    },
     "assets/ui/alw/foundation/plaque-ivory.png": {
       "git_blob": "6bb688354d0062e8994e01929b47ac8d26203416",
       "sha256": "eef88af101ccfa92e2bfd80eeb95453fb9be26f8f60b2fd88a6fc89f4a436a84",
       "bytes": 1492273
+    },
+    "assets/ui/alw/foundation/plaque-short-focus.png": {
+      "git_blob": "f8bc43dfbb8baa8f6f1e28961ec3405bec999106",
+      "sha256": "000d8b09e0936c0e2704e5a5384b827a173b770cb38070a6e67560cedf15531b",
+      "bytes": 29678
+    },
+    "assets/ui/alw/foundation/plaque-short.png": {
+      "git_blob": "ea8685f9c921b45f477d95deb1262f879e4fcc8e",
+      "sha256": "03e3504cbac89e597883f2c04ae44ca052718d670335041d6e73c98d66279af7",
+      "bytes": 256178
+    },
+    "assets/ui/alw/foundation/sheet-ivory.png": {
+      "git_blob": "8c6ac27a2f81d9ff0c95ced57e238f888d50c67b",
+      "sha256": "72bc7bc7484c6fd08286cd0d0b57ed912cca24b7b8d2ab9ade313330d1f9dd85",
+      "bytes": 498227
+    },
+    "assets/ui/alw/foundation/sheet-night.png": {
+      "git_blob": "6dc51f1a17641190d37d3339ffee47659a0ad537",
+      "sha256": "77a985f33e9ddc59be4c9b9c195c1d006e23644fadccc57bc0ad97e9efe7dc03",
+      "bytes": 249836
     },
     "assets/ui/alw/foundation/tab-disabled.png": {
       "git_blob": "a16b6640d588407a8846cfc8687de914a5140e70",
@@ -407,29 +432,29 @@
       "bytes": 9223
     },
     "assets/ui/alw/hud/instrument.png": {
-      "git_blob": "9241348b6ba4d44eadbfe641ed6a8bbc70702f01",
-      "sha256": "9b47bc71e393f790bf0c1b5ebd4d3052701573d7b954e75cb855318a18954b20",
-      "bytes": 42359
+      "git_blob": "5b957565fb5f6c90090df289a6d78cec6dc15ecf",
+      "sha256": "c5b613a60fc499a5daa7be54076beebd067f5e08f36b40ba518e6393b021c63a",
+      "bytes": 158539
     },
     "assets/ui/alw/hud/notice.png": {
-      "git_blob": "8e3f4124315d7def08a6af3e102370734389da64",
-      "sha256": "bcc6b700981a7cc0b33dc5b46c25a0574da6eb99c3a045aac785f094e9a7b7f7",
-      "bytes": 57232
+      "git_blob": "73c283a1a3ebd1e718ac7f2a21fefc3a7a27528a",
+      "sha256": "3394ec2014f9597dbb2d5e62ac69cbdf3ccad7245105e86953054814d7383664",
+      "bytes": 193214
     },
     "assets/ui/alw/hud/pouch.png": {
-      "git_blob": "cfdc29a99d0ead01bb99f6474f750ef434c56946",
-      "sha256": "b7737d8087a40ae6f6ea4bfbb89373a92a7dbe2d9de8f2b8002f930595bb817f",
-      "bytes": 42454
+      "git_blob": "9c77d3677f0cee85f3b25719645c292bb3f9f8de",
+      "sha256": "8febb8c1567ebe549bc939797aa9852a947b82f99116d56be6ed45319cb95af8",
+      "bytes": 96565
     },
     "assets/ui/alw/hud/price.png": {
-      "git_blob": "c34b009346eea101a8bb34235ea6d334029e0d02",
-      "sha256": "281b644003a35fafb492b1221df497fbef1fc85196329ee4aa2b8819738d2ad0",
-      "bytes": 30453
+      "git_blob": "5331fa4cd7a1733912481ea0a38e1a6d36ed3384",
+      "sha256": "c55133ceb7fbe7584b465d67ba57ef074f47522f1d7d2aa0f54846dafbfadded",
+      "bytes": 91978
     },
     "assets/ui/alw/hud/radio.png": {
-      "git_blob": "6d04bf6c902829905cae0a64a4d16055a89d2911",
-      "sha256": "4aa9579277a2d0b8f742953f1b61b6497053851e76e8e78878bf3848cdaf2309",
-      "bytes": 27283
+      "git_blob": "4d8ae8a75c3a4f89044be09f26b79930e43c853f",
+      "sha256": "a5de32d314b3cfeafa33cd7dc9ce2ac40ab69a2b649d7ec12114ffe14b0644ab",
+      "bytes": 73488
     },
     "assets/ui/alw/hud/reticle.png": {
       "git_blob": "c6e0deb01696d28e3d7f55a078e02e24775c355c",
@@ -437,14 +462,19 @@
       "bytes": 1208
     },
     "assets/ui/alw/hud/scan.png": {
-      "git_blob": "5a8e36eec0eafb7fffde4e66be99d2203cd2e4a2",
-      "sha256": "f3925249775def81af884976aabb517d4965efb31af159e2b3a8c31e3e053198",
-      "bytes": 46983
+      "git_blob": "1999d21a78b43760e89451a6bde2dcfa6dd2d0f9",
+      "sha256": "81cbad48decc7f793c5af4b4e30bef060172c4ff146fe243432367100d40cf8f",
+      "bytes": 156411
     },
     "assets/ui/alw/hud/track.png": {
-      "git_blob": "72edb69c40800e854a630ce00c81c487a90af3c2",
-      "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
-      "bytes": 791
+      "git_blob": "fd43c12d7db33538cfab035cf5d44a23f1216391",
+      "sha256": "4543d90d6314449ab20d03bf7c507bb4eebce78c8837d0d74fe4ed528f028178",
+      "bytes": 453
+    },
+    "assets/ui/alw/hud/vehicle.png": {
+      "git_blob": "d11c1cd818bb8d3e0f76a94fb9a3b5d67124fbc3",
+      "sha256": "99cba2f9503e398149785f09fc52777df6b7999ad18976c607c4b7d1debc6a2c",
+      "bytes": 254151
     },
     "assets/ui/alw/icons/raster/atem-128.png": {
       "git_blob": "954bd360af32d241c5baa032c7ee4805e9185c89",

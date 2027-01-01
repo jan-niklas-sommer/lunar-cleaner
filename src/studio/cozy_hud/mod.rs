@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use bevy::{text::{Justify,LineBreak},ui::UiTransform};
 #[path = "../../menu/brand.rs"]
 pub(crate) mod brand;
-use brand::{CREAM,MUTED};
+use brand::{INK,IVORY_TEXT};
 const ROOT: &str = "ui/alw/hud";
 const PIECES: [&str; 8] = [
     "pouch",
@@ -69,6 +69,8 @@ pub struct NoticeView {
     pub id: u64,
     pub text: String,
 }
+/// Length of the groove painted into the instrument plate.
+const GAUGE: f32 = 140.;
 fn fraction(f: f32) -> f32 {
     if f.is_finite() { f.clamp(0., 1.) } else { 0. }
 }
@@ -88,7 +90,6 @@ pub struct HudArt {
     pieces: BTreeMap<&'static str, Handle<Image>>,
     normal: Handle<Font>,
     bold: Handle<Font>,
-    mono: Handle<Font>,
 }
 impl HudArt {
     pub fn loaded(&self, srv: &AssetServer) -> bool {
@@ -97,7 +98,6 @@ impl HudArt {
             .all(|h| srv.is_loaded_with_dependencies(h.id()))
             && srv.is_loaded_with_dependencies(self.normal.id())
             && srv.is_loaded_with_dependencies(self.bold.id())
-            && srv.is_loaded_with_dependencies(self.mono.id())
     }
 }
 #[derive(Component)]
@@ -119,11 +119,11 @@ impl Dock {
     fn size(self) -> Vec2 {
         let (w, h) = match self {
             Self::Wallet => (232., 54.),
-            Self::Goal => (232., 44.),
+            Self::Goal => (232., 52.),
             Self::Radio => (190., 48.),
-            Self::Device => (252., 78.),
-            Self::Scan => (244., 76.),
-            Self::Notice => (400., 62.),
+            Self::Device => (252., 92.),
+            Self::Scan => (244., 90.),
+            Self::Notice => (400., 68.),
             Self::Aim => (23., 23.),
         };
         Vec2::new(w, h)
@@ -239,7 +239,7 @@ fn label(
         Text::new(s),
         if matches!(k,Some(Label::Notice|Label::Goal)){TextLayout::new(Justify::Left,LineBreak::WordOrCharacter)}else{TextLayout::no_wrap()},
         TextFont {
-            font: if matches!(k,Some(Label::Wallet)){a.mono.clone()}else if bold {a.bold.clone()}else{a.normal.clone()}.into(),
+            font: if bold {a.bold.clone()}else{a.normal.clone()}.into(),
             ..TextFont::from_font_size(fs)
         },
         TextColor(color),
@@ -259,8 +259,7 @@ fn spawn(mut c: Commands, srv: Res<AssetServer>) {
             .map(|&s| (s, srv.load(format!("{ROOT}/{s}.png"))))
             .collect(),
         normal: srv.load(brand::FONT_BODY),
-        bold: srv.load(brand::FONT_HEAD),
-        mono: srv.load(brand::FONT_METRIC),
+        bold: srv.load(brand::FONT_ACTION),
     };
     c.spawn((
         Name::new("A Little Warmer: existing Lunex safe area"),
@@ -300,28 +299,28 @@ fn spawn(mut c: Commands, srv: Res<AssetServer>) {
             .id();
         img(&mut c, p, a.pieces[key].clone(), 0., 0., sz.x, sz.y);
         match dock {
-            Dock::Wallet => label(&mut c,p,&a,Some(Label::Wallet),"",54.,10.,163.,34.,24.,true,CREAM),
-            Dock::Goal => label(&mut c,p,&a,Some(Label::Goal),"",33.,5.,191.,34.,14.,true,CREAM),
-            Dock::Radio => label(&mut c,p,&a,Some(Label::Radio),"",46.,10.,135.,27.,16.,true,CREAM),
+            Dock::Wallet => label(&mut c,p,&a,Some(Label::Wallet),"",57.,11.,160.,34.,23.,true,INK),
+            Dock::Goal => label(&mut c,p,&a,Some(Label::Goal),"",51.,9.,166.,37.,13.,true,INK),
+            Dock::Radio => label(&mut c,p,&a,Some(Label::Radio),"",52.,13.,124.,27.,16.,true,INK),
             Dock::Device => {
                 c.spawn((ChildOf(p),HudIcon{scan:false,path:String::new()},ImageNode::default(),Pickable::IGNORE,
-                    pos(16.,15.,43.,43.),Visibility::Hidden));
-                label(&mut c,p,&a,Some(Label::DeviceCategory),"",73.,7.,166.,15.,12.,true,MUTED);
-                label(&mut c,p,&a,Some(Label::DeviceName),"",73.,19.,164.,23.,18.,true,CREAM);
-                label(&mut c,p,&a,Some(Label::DeviceMeter),"",73.,42.,165.,18.,13.,true,CREAM);
+                    pos(13.,24.,48.,48.),Visibility::Hidden));
+                label(&mut c,p,&a,Some(Label::DeviceCategory),"",78.,19.,150.,17.,11.5,true,IVORY_TEXT);
+                label(&mut c,p,&a,Some(Label::DeviceName),"",78.,31.,154.,25.,18.,true,INK);
+                label(&mut c,p,&a,Some(Label::DeviceMeter),"",78.,51.,154.,17.,13.,true,INK);
                 let g=c.spawn((ChildOf(p),Gauge::default(),Pickable::IGNORE,
-                    Node{overflow:Overflow::clip(),..pos(73.,60.,0.,7.)})).id();
+                    Node{overflow:Overflow::clip(),..pos(78.,68.,0.,5.)})).id();
                 // Reveal a printed master; never stretch the pigment or create GPU assets per tick.
-                img(&mut c,g,a.pieces["track"].clone(),0.,0.,166.,7.);
+                img(&mut c,g,a.pieces["track"].clone(),0.,0.,GAUGE,5.);
             }
             Dock::Scan => {
-                label(&mut c,p,&a,Some(Label::ScanTitle),"",62.,8.,168.,18.,12.,true,MUTED);
-                label(&mut c,p,&a,Some(Label::Material),"",62.,22.,170.,24.,18.,true,CREAM);
-                label(&mut c,p,&a,Some(Label::Detail),"",62.,47.,171.,22.,13.,false,CREAM);
+                label(&mut c,p,&a,Some(Label::ScanTitle),"",70.,19.,154.,17.,11.5,true,IVORY_TEXT);
+                label(&mut c,p,&a,Some(Label::Material),"",70.,32.,154.,25.,17.,true,INK);
+                label(&mut c,p,&a,Some(Label::Detail),"",70.,55.,154.,20.,13.,false,INK);
                 c.spawn((ChildOf(p),HudIcon{scan:true,path:String::new()},ImageNode::default(),Pickable::IGNORE,
-                    pos(16.,25.,35.,35.),Visibility::Hidden));
+                    pos(13.,25.,44.,44.),Visibility::Hidden));
             }
-            Dock::Notice => label(&mut c,p,&a,Some(Label::Notice),"",43.,9.,343.,43.,15.,true,CREAM),
+            Dock::Notice => label(&mut c,p,&a,Some(Label::Notice),"",66.,15.,312.,42.,14.5,true,INK),
             Dock::Aim => {}
         }
     }
@@ -353,8 +352,8 @@ fn update_content(
     }
     for (kind, mut cached, mut s, mut font) in &mut txt {
         let (value, limit, normal, small) = match kind {
-            Label::Wallet => (v.wallet.as_deref().unwrap_or(""), 18, 24., 14.),
-            Label::Goal => (v.next_goal.as_deref().unwrap_or(""), 60, 14., 12.),
+            Label::Wallet => (v.wallet.as_deref().unwrap_or(""), 18, 23., 15.),
+            Label::Goal => (v.next_goal.as_deref().unwrap_or(""), 60, 13., 11.5),
             Label::Radio => (v.radio.as_deref().unwrap_or(""), 22, 16., 12.),
             Label::DeviceCategory => (
                 v.device.as_ref().map_or("", |d| d.category.as_str()),
@@ -465,7 +464,7 @@ fn update_meter(v:Res<HudSnapshot>,time:Res<Time>,mut bars:Query<(&mut Gauge,&mu
         let goal=bar.target.unwrap_or(0.);
         let value=meter_step(bar.current,goal,v.reduced_motion,time.delta_secs());
         if bar.current!=value{bar.current=value;}
-        let width=px(166.*fraction(value));if node.width!=width{node.width=width;}
+        let width=px(GAUGE*fraction(value));if node.width!=width{node.width=width;}
     }
 }
 fn update_reveal(v: Res<HudSnapshot>, time: Res<Time>, mut r: ResMut<Reveal>) {
@@ -608,7 +607,7 @@ mod tests {
     #[test]
     fn original_hud_masters_have_the_declared_rgba_dimensions(){
         let directory=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(ROOT);
-        for (name,w,h) in [("pouch",232,54),("price",232,44),("radio",190,48),("instrument",252,78),("scan",244,76),("notice",400,62),("reticle",23,23),("track",166,7)]{
+        for (name,w,h) in [("pouch",232,54),("price",232,52),("radio",190,48),("instrument",252,92),("scan",244,90),("notice",400,68),("reticle",23,23),("track",140,5)]{
             let bytes=std::fs::read(directory.join(format!("{name}.png"))).unwrap();
             assert_eq!(&bytes[..8],b"\x89PNG\r\n\x1a\n");assert_eq!(&bytes[12..16],b"IHDR");
             assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()),w*2);

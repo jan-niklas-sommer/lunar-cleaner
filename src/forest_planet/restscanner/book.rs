@@ -2,7 +2,7 @@
 //! gameplay focus flag. M/Esc, pause, disconnect and rearm stay with E265.
 pub(crate) use crate::restscanner::page::*;
 use crate::{
-    cozy_menu::FieldbookCamera,
+    cozy_menu::{FieldbookCamera, brand},
     restscanner::{areas::Scope, chart, survey::Order},
 };
 use bevy::{
@@ -25,40 +25,46 @@ pub struct Art {
     pub map: Handle<Image>,
     paper: Handle<Image>,
     pub lens: Handle<Image>,
-    hot: Handle<Image>,
-    rest: Handle<Image>,
+    display: Handle<Font>,
+    plaque: [Handle<Image>; 2],
+    rest: [Handle<Image>; 2],
     pub slip: Handle<Image>,
 }
 impl Art {
     pub fn font(&self, size: f32, bold: bool) -> TextFont {
-        TextFont::from_font_size(size).with_font(if bold {
+        // Page titles share the main menu's display face.
+        TextFont::from_font_size(size).with_font(if bold && size >= 34. {
+            self.display.clone()
+        } else if bold {
             self.bold.clone()
         } else {
             self.regular.clone()
         })
     }
     pub fn ready(&self, server: &AssetServer) -> bool {
-        [&self.regular, &self.bold]
+        [&self.regular, &self.bold, &self.display]
             .iter()
             .all(|h| server.is_loaded_with_dependencies(h.id()))
-            && [&self.lens, &self.hot, &self.rest, &self.slip]
-                .iter()
+            && [&self.lens, &self.slip]
+                .into_iter()
+                .chain(&self.plaque)
+                .chain(&self.rest)
                 .all(|h| server.is_loaded_with_dependencies(h.id()))
     }
 }
 
 pub fn install(app: &mut App) -> Result<(), String> {
-    // Already authored Fieldbook paper, embedded from its original file.
-    // Keep the existing sealed E247 asset inventory untouched.
+    // The main menu's painted frame in its ivory reading version, embedded
+    // so the sealed E247 asset inventory stays untouched.
     let paper = Image::from_buffer(
-        include_bytes!("../../../assets/museum/paper/book.png"),
+        include_bytes!("../../../assets/ui/alw/foundation/sheet-ivory.png"),
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
         true,
         ImageSampler::linear(),
         RenderAssetUsages::RENDER_WORLD,
     )
-    .map_err(|e| format!("museum/paper/book.png: {e}"))?;
+    .map_err(|e| format!("ui/alw/foundation/sheet-ivory.png: {e}"))?;
     let mut images = app.world_mut().resource_mut::<Assets<Image>>();
     let book = images.add(paper);
     let map = images.add(chart::texture(
@@ -68,13 +74,18 @@ pub fn install(app: &mut App) -> Result<(), String> {
     let server = app.world().resource::<AssetServer>();
     let art = Art {
         regular: server.load("fonts/FiraSans-Regular.ttf"),
-        bold: server.load("fonts/FiraSans-Bold.ttf"),
+        bold: server.load(brand::FONT_ACTION),
+        display: server.load(brand::FONT_DISPLAY),
         map,
         paper: book,
         lens: server.load("ui/alw/icons/raster/ice-snow-96.png"),
-        hot: server.load("studio/cozy/menus/button-hot.png"),
-        rest: server.load("studio/cozy/menus/button-rest.png"),
-        slip: server.load("studio/cozy/hud/notice.png"),
+        plaque: [brand::Plaque::Long, brand::Plaque::Short].map(|p| server.load(p.path())),
+        rest: [brand::State::Normal, brand::State::Disabled].map(|state| {
+            server.load(
+                brand::material(brand::SurfaceKind::Button, brand::Tone::Secondary, state).path,
+            )
+        }),
+        slip: server.load(brand::PLAQUE),
     };
     app.insert_resource(art)
         .init_resource::<Page>()
@@ -248,19 +259,40 @@ fn button(
 ) {
     let on = page.enabled(b);
     let focus = on && page.hover == Some(b);
-    let image = if focus || active { &a.hot } else { &a.rest };
-    let id = picture(
-        c,
-        parent,
-        image,
-        rect(r.min.x, r.min.y, r.width(), r.height()),
-    );
-    let color = if focus {
-        RUST
-    } else if on {
-        INK
-    } else {
-        MOSS
+    let lit = focus || active;
+    // Same rule as the main menu: the plaque marks the choice. Square page
+    // arrows are too narrow for it and use the warm button instead.
+    let shape = brand::Plaque::for_size(r.width(), r.height());
+    let plain = |image: &Handle<Image>, tone, state| {
+        brand::material(brand::SurfaceKind::Button, tone, state).image(image.clone())
+    };
+    let image = match (lit, shape) {
+        (true, Some(shape)) => {
+            ImageNode::new(a.plaque[usize::from(shape == brand::Plaque::Short)].clone())
+                .with_mode(shape.mode())
+        }
+        (true, None) => {
+            let mut image = plain(&a.rest[0], brand::Tone::Secondary, brand::State::Normal);
+            image.color = Color::srgb(1.35, 1.25, 1.05);
+            image
+        }
+        (false, _) if on => plain(&a.rest[0], brand::Tone::Secondary, brand::State::Normal),
+        (false, _) => plain(&a.rest[1], brand::Tone::Secondary, brand::State::Disabled),
+    };
+    let id = c
+        .spawn((
+            ChildOf(parent),
+            Pickable::IGNORE,
+            image,
+            rect(r.min.x, r.min.y, r.width(), r.height()),
+        ))
+        .id();
+    let color = match (lit && shape.is_some(), on) {
+        (true, true) if focus => RUST,
+        (true, true) => INK,
+        (true, false) => MOSS,
+        (false, true) => brand::CREAM,
+        (false, false) => brand::MUTED,
     };
     text(
         c,
@@ -281,7 +313,7 @@ fn button(
             id,
             Vec2::new(0.35 * r.width(), r.height() - 8.),
             Vec2::new(0.65 * r.width(), r.height() - 8.),
-            RUST,
+            color,
             2.,
         );
     }
@@ -351,7 +383,20 @@ fn draw(
         return;
     }
     let book = picture(&mut c, root, &a.paper, rect(0., 0., SIZE.x, SIZE.y));
-    c.entity(book).insert((Sheet, UiTransform::default()));
+    c.entity(book).insert((
+        Sheet,
+        UiTransform::default(),
+        ImageNode::new(a.paper.clone()).with_mode(brand::sheet_mode()),
+    ));
+    // Quiet separation between chart and list instead of a ring binding.
+    line(
+        &mut c,
+        book,
+        Vec2::new(580., 62.),
+        Vec2::new(580., 604.),
+        INK.with_alpha(0.16),
+        2.,
+    );
     let c = &mut c;
     text(
         c,
@@ -585,12 +630,17 @@ fn draw(
         let selected = item.id == page.selected;
         let hover = page.hover == Some(Action::Pick(item.id));
         if selected || hover {
-            picture(
-                c,
-                book,
-                if selected { &a.hot } else { &a.rest },
+            let mut plaque = ImageNode::new(a.plaque[0].clone())
+                .with_mode(brand::Plaque::Long.mode());
+            if !selected {
+                plaque.color = Color::WHITE.with_alpha(0.45);
+            }
+            c.spawn((
+                ChildOf(book),
+                Pickable::IGNORE,
+                plaque,
                 rect(r.min.x - 5., r.min.y - 2., r.width() + 9., r.height() + 5.),
-            );
+            ));
         } else {
             line(
                 c,
@@ -602,14 +652,14 @@ fn draw(
             );
         }
         number(c, book, a, item.id, Vec2::new(656., r.center().y), selected);
-        let color = if selected { RUST } else { INK };
+        let color = INK;
         text(
             c,
             book,
             a,
             &item.title,
             681.,
-            r.min.y + 5.,
+            r.min.y + 8.,
             249.,
             20.,
             true,
@@ -622,7 +672,7 @@ fn draw(
             a,
             &item.right,
             924.,
-            r.min.y + 6.,
+            r.min.y + 9.,
             126.,
             18.,
             true,
@@ -635,7 +685,7 @@ fn draw(
             a,
             &item.note,
             681.,
-            r.min.y + 31.,
+            r.min.y + 32.,
             368.,
             17.,
             false,

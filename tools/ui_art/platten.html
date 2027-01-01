@@ -1,0 +1,55 @@
+<!doctype html><meta charset=utf-8><script type=module>
+// Formt HUD-Platten, Reiter und Fensterrahmen aus den Pixeln der freigegebenen Hauptmenue-Plakette.
+import {lade,ausschnitt,kleiner,save,finish} from './bild.js';
+const A='/assets/ui/alw/',Q=await lade(A+'foundation/plaque-ivory.png'),W0=2152,H0=526,L=500,R=400;
+const neu=(w,h)=>{const c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);return[c,c.getContext('2d')]};
+// Saum mit verschwindend kleinem Alpha entfernen
+const [P,pg]=neu(W0,H0);pg.drawImage(Q,0,0);{const d=pg.getImageData(0,0,W0,H0);for(let i=3;i<d.data.length;i+=4)if(d.data[i]<24)d.data[i]=0;else if(d.data[i]>200)d.data[i]=255;pg.putImageData(d,0,0)}
+// Plakette mit beliebigem Seitenverhaeltnis >= 1.9: Kappen unverzerrt, nur die Mitte gestaucht
+const px=pg.getImageData(0,0,W0,H0).data,rand=x=>{let a=0,b=H0-1;while(px[(a*W0+x)*4+3]<128)a++;while(px[(b*W0+x)*4+3]<128)b--;return[a,b]};
+// Unter 3:1 wuerde die gewellte Mitte knicken: dann ruhige Spalten weich zwischen die Kappen spannen
+function plakette(aspekt){const w=Math.round(H0*aspekt),[c,g]=neu(w,H0);g.drawImage(P,0,0,L,H0,0,0,L,H0);const n=w-L-R;
+ if(aspekt>=3)g.drawImage(P,L,0,W0-L-R,H0,L-.5,0,n+1,H0);
+ else{const k=40,A=rand(L-1),B=rand(W0-R),Av=rand(L-1-k),Bn=rand(W0-R+k),h=(t,i)=>{const d=n/k,t2=t*t,t3=t2*t;return(2*t3-3*t2+1)*A[i]+(t3-2*t2+t)*(A[i]-Av[i])*d+(3*t2-2*t3)*B[i]+(t3-t2)*(Bn[i]-B[i])*d};
+  const fl=(sx,f)=>{const[u,v]=rand(sx);return x=>{const t=x/n,o=h(t,0),q=h(t,1);f.drawImage(P,sx,u,1,v-u,L+x,o,1.6,q-o)}};
+  for(let x=0;x<n;x++)fl(Math.round(1010+x*180/n),g)(x);
+  // weiche Uebergaenge zu beiden Kappen
+  for(let x=0;x<n/2;x++){g.globalAlpha=(1-x/(n/2))**1.5;fl(L-2,g)(x);fl(W0-R+1,g)(n-1-x);g.globalAlpha=1}}g.drawImage(P,W0-R,0,R,H0,w-R,0,R,H0);return c}
+const auf=(c,w,h)=>kleiner(c,0,0,c.width,c.height,w,h);
+async function motiv(g,url,cx,cy,s){const b=await lade(url),[x,y,w,h]=ausschnitt(b),k=s/Math.max(w,h);const q=kleiner(b,x,y,w,h,Math.round(w*k),Math.round(h*k));g.save();g.shadowColor='rgba(18,45,52,.55)';g.shadowBlur=5;g.shadowOffsetY=2.5;g.drawImage(q,Math.round(cx-q.width/2),Math.round(cy-q.height/2));g.restore()}
+// Tiefe Rille fuer Messwerte
+function rille(g,x,y,w,h){const r=h/2;g.save();g.beginPath();g.roundRect(x-3,y-3,w+6,h+6,r+3);g.fillStyle='#8a5a34';g.fill();g.beginPath();g.roundRect(x-1.5,y-1.5,w+3,h+3,r+1.5);g.fillStyle='#163d47';g.fill();g.restore()}
+const S='/art/ui-grafik/symbole/',M=A+'icons/masters/';
+async function hud(name,w,h,icon,cx,cy,s,mehr){const c=auf(plakette(w/h),w*2,h*2),g=c.getContext('2d');if(icon)await motiv(g,icon,cx*2,cy*2,s*2);mehr?.(g);await save(name,c)}
+await hud('pouch',232,54,S+'muenze.png',31,28,33);
+await hud('price',232,52,M+'thermodynamik.png',28,27,31);
+await hud('radio',190,48,M+'nav-homebase.png',29,25,33);
+await hud('notice',400,68,S+'sprechblase.png',38,35,36);
+await hud('instrument',252,92,null,0,0,0,g=>rille(g,156,136,280,10));
+await hud('scan',244,90,null);
+await hud('vehicle',344,108,null,0,0,0,g=>rille(g,256,152,300,14));
+{const[c,g]=neu(280,10);const f=g.createLinearGradient(0,0,0,10);f.addColorStop(0,'#ffd98a');f.addColorStop(.45,'#f8a63a');f.addColorStop(1,'#cf5f22');g.fillStyle=f;g.beginPath();g.roundRect(0,0,280,10,5);g.fill();await save('track',c)}
+// Reiter: kurze Plakette, 3-fach fuer 158x76
+await save('plaque-short',auf(plakette(2.05),540,263));
+// Fokusrahmen folgt der Plakettenform, 24 px Rand ringsum
+for(const[n,a]of[['plaque-focus',W0/H0],['plaque-short-focus',2.05]]){const p=plakette(a),[c,g]=neu(p.width+48,H0+48),[f,fg]=neu(p.width,H0);fg.drawImage(p,0,0);fg.globalCompositeOperation='source-in';fg.fillStyle='#bfeeff';fg.fillRect(0,0,f.width,H0);
+ for(let i=0;i<48;i++){const t=i/48*Math.PI*2;g.drawImage(f,24+20*Math.cos(t),24+20*Math.sin(t))}g.globalCompositeOperation='destination-out';for(let i=0;i<24;i++){const t=i/24*Math.PI*2;g.drawImage(f,24+5*Math.cos(t),24+5*Math.sin(t))}
+ await save(n,auf(c,Math.round(c.width/2),Math.round(c.height/2)))}
+// Fensterrahmen als Neun-Felder-Bild: oben Schnee, unten Eis und Glut, dazwischen ruhige Kanten
+function rahmen(nacht){const w=1600,h=1300,[c,g]=neu(w,h),lang=plakette(w/H0),oben=270,unten=h-252,B=76;
+ const[s,sg]=neu(w,30),[k,kg]=neu(B,30);kg.drawImage(P,W0-B,264,B,30,0,0,B,30);kg.globalCompositeOperation='destination-in';const m=kg.createLinearGradient(0,0,26,0);m.addColorStop(0,'#0000');m.addColorStop(1,'#000');kg.fillStyle=m;kg.fillRect(0,0,B,30);
+ sg.drawImage(P,1000,262,60,30,40,0,w-80,30);sg.drawImage(k,w-B,0);sg.translate(w,0);sg.scale(-1,1);sg.drawImage(k,w-B,0);
+ g.drawImage(s,0,0,w,30,0,oben-2,w,unten-oben+4);
+ const teil=(sy,sh,dy,von,bis)=>{const[t,tg]=neu(w,sh);tg.drawImage(lang,0,sy,w,sh,0,0,w,sh);tg.globalCompositeOperation='destination-in';const m=tg.createLinearGradient(0,von,0,bis);m.addColorStop(0,'#000');m.addColorStop(1,'#0000');tg.fillStyle=m;tg.fillRect(0,0,w,sh);g.drawImage(t,0,dy)};
+ teil(0,340,0,oben,338);teil(200,326,h-326,70,6);
+ // Ruhige Innenflaeche weich ueber die Nahtstellen legen
+ {const[f,fg]=neu(w,h);fg.drawImage(P,760,150,760,230,60,120,w-120,h-240);fg.globalCompositeOperation='destination-in';const q=(x0,y0,x1,y1,...st)=>{const m=fg.createLinearGradient(x0,y0,x1,y1);for(const[o,a]of st)m.addColorStop(o,`rgba(0,0,0,${a})`);fg.fillStyle=m;fg.fillRect(0,0,w,h)};
+  q(0,120,0,h-120,[0,0],[.22,1],[.76,1],[1,0]);q(60,0,w-60,0,[0,0],[.1,.12],[.27,1],[.93,1],[1,0]);g.drawImage(f,0,0)}
+ const[e,eg]=neu(w,h);eg.drawImage(c,0,0);eg.globalCompositeOperation='destination-in';for(let i=0;i<32;i++){const t=i/32*Math.PI*2;eg.drawImage(c,64*Math.cos(t),64*Math.sin(t))}
+ if(nacht){const[v,vg]=neu(w,h);vg.filter='blur(7px)';vg.drawImage(c,0,0);const weich=vg.getImageData(0,0,w,h).data;const d=g.getImageData(0,0,w,h),m=eg.getImageData(0,0,w,h).data,p=d.data;
+  for(let i=0;i<p.length;i+=4){const r=p[i],gr=p[i+1],b=p[i+2],x=(i/4)%w,y=i/4/w|0;const schnee=x<465&&y<(x<180?290-(x-60)*.625:x<300?215-(x-180)*.54:150-(x-300)*.255);const a=(schnee?0:1)*m[i+3]/255*Math.min(1,Math.max(0,(weich[i]-weich[i+2]+1)/13));if(a<=0)continue;
+   const korn=(r*.3+gr*.59+b*.11-222)*.05,gl=Math.exp(-(((w-150-x)/330)**2+((h-120-y)/210)**2))*.5,li=Math.exp(-(((x-w*.4)/900)**2+((y-h*.25)/620)**2));
+   const z=[17+11*li+korn+125*gl,51+22*li+korn+52*gl,61+23*li+korn+6*gl];for(let k=0;k<3;k++)p[i+k]=p[i+k]*(1-a)+z[k]*a}g.putImageData(d,0,0)}
+ return auf(c,640,520)}
+await save('sheet-night',rahmen(true));await save('sheet-ivory',rahmen(false));await finish();
+</script>

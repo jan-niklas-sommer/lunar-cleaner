@@ -1,5 +1,8 @@
 //! Optional page for the existing Lunex fieldbook. The caller owns focus,
 //! key bindings, simulation and camera. This page never pauses another player.
+#[allow(dead_code)]
+#[path = "../../menu/brand.rs"]
+mod brand;
 use super::{Family, FindId, MuseumCase, notes};
 use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_lunex::prelude::{Ab, Dimension, UiLayout, UiLayoutRoot, UiSystems};
@@ -206,7 +209,7 @@ pub(crate) struct Art {
     pub paper: BTreeMap<&'static str, Handle<Image>>,
     plates: BTreeMap<(Family, bool), Handle<Image>>,
     details: BTreeMap<(Family, u16), Handle<Image>>,
-    fonts: [Handle<Font>; 2],
+    fonts: [Handle<Font>; 3],
 }
 
 impl Art {
@@ -222,8 +225,10 @@ impl Art {
                 .all(|f| server.is_loaded_with_dependencies(f.id()))
     }
     pub(crate) fn font(&self, size: f32, bold: bool) -> TextFont {
+        // Page titles share the main menu's display face.
+        let face = if bold && size >= 34. { 2 } else { usize::from(bold) };
         TextFont {
-            font: self.fonts[usize::from(bold)].clone().into(),
+            font: self.fonts[face].clone().into(),
             ..TextFont::from_font_size(size)
         }
     }
@@ -300,12 +305,21 @@ fn prepare(mut c: Commands, s: Res<AssetServer>) {
             "stand",
         ]
         .into_iter()
-        .map(|name| (name, s.load(format!("museum/paper/{name}.png"))))
+        .map(|name| {
+            // The album lies in the main menu's painted ivory frame.
+            let path = if name == "book" {
+                brand::SHEET_IVORY.to_owned()
+            } else {
+                format!("museum/paper/{name}.png")
+            };
+            (name, s.load(path))
+        })
         .collect(),
         plates,
         fonts: [
             s.load("fonts/FiraSans-Regular.ttf"),
-            s.load("fonts/FiraSans-Bold.ttf"),
+            s.load(brand::FONT_ACTION),
+            s.load(brand::FONT_DISPLAY),
         ],
     });
     c.spawn((
@@ -472,7 +486,10 @@ fn draw(
         &a.paper["book"],
         rect(0., 0., SIZE.x, SIZE.y),
     );
-    c.entity(p).insert(Paper);
+    c.entity(p).insert((
+        Paper,
+        ImageNode::new(a.paper["book"].clone()).with_mode(brand::sheet_mode()),
+    ));
     let known = s
         .selected
         .filter(|id| id.family == s.family && book.contains(*id))

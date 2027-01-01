@@ -91,7 +91,7 @@ impl MapOverlayLayout {
         // compact sheet give more height to the globe rather than padding.
         // Header, key, confirmed base/target and close hint remain readable.
         let compact=width<760.||view.y<600.;
-        let (header,footer)=if compact{(90.,140.)}else{(103.,157.)};
+        let (header,footer)=if compact{(90.,158.)}else{(103.,175.)};
         let map_h = (view.y - 32. - header - footer).min((width - 40.) / 2.).min(400.);
         let map_size = Vec2::new(map_h * 2., map_h);
         Ok(Self {
@@ -106,21 +106,23 @@ impl MapOverlayLayout {
         let mid=self.map_origin.x+self.map_size.x*0.5;
         let hem=self.map_size.x*0.5-8.;
         if self.compact(){([
-            [47.,8.,w-65.,28.], [18.,36.,w-36.,34.],
+            [132.,14.,w-160.,26.], [104.,40.,w-132.,30.],
             [self.map_origin.x+4.,70.,hem,20.], [mid+4.,70.,hem,20.],
-            [18.,end+5.,w-36.,36.], [47.,end+43.,w-65.,20.],
-            [18.,end+65.,w-36.,31.], [47.,end+98.,w-65.,34.],
+            [28.,end+5.,w-56.,36.], [57.,end+43.,w-85.,20.],
+            [28.,end+65.,w-56.,31.], [119.,end+98.,w-150.,34.],
         ],[21.,14.,12.,12.,12.,14.,13.,12.])}else{([
-            [47.,14.,w-65.,33.],[18.,49.,w-36.,32.],
+            [132.,20.,w-160.,32.],[104.,52.,w-132.,29.],
             [self.map_origin.x+4.,81.,hem,22.],[mid+4.,81.,hem,22.],
-            [18.,end+8.,w-36.,42.],[47.,end+51.,w-65.,26.],
-            [18.,end+79.,w-36.,29.],[47.,end+113.,w-65.,34.],
+            [28.,end+8.,w-56.,42.],[57.,end+51.,w-85.,26.],
+            [28.,end+79.,w-56.,29.],[119.,end+113.,w-150.,34.],
         ],[24.,16.,13.,13.,13.,16.,16.,12.])}
     }
     fn icon_y(self,i:usize)->f32{
         let end=self.map_origin.y+self.map_size.y;
-        if self.compact(){[8.,end+41.,end+96.][i]}else{[16.,end+50.,end+111.][i]}
+        if self.compact(){[15.,end+41.,end+98.][i]}else{[24.,end+50.,end+110.][i]}
     }
+    /// The first and last symbol stand clear of the painted snow and ice.
+    const fn icon_x(i:usize)->f32{[104.,28.,90.][i]}
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapUiMarker {
@@ -757,7 +759,7 @@ impl GlobalMapUi {
         let assets = world
             .get_resource::<AssetServer>()
             .ok_or("map asset server missing")?;
-        let bold: Handle<Font> = assets.load(brand::FONT_HEAD);
+        let bold: Handle<Font> = assets.load(brand::FONT_ACTION);
         let regular: Handle<Font> = assets.load(brand::FONT_BODY);
         let icons: [Handle<Image>; 3] = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID]
             .map(|id| assets.load(format!("ui/alw/icons/raster/{id}-64.png")));
@@ -772,10 +774,10 @@ impl GlobalMapUi {
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
         );
-        // Use the identical E345 card material. Embedded local art keeps
+        // The main menu's painted frame in its dark version. Embedded art keeps
         // the sealed legacy Map AssetServer stage compatible and fail-closed.
         let plate = Image::from_buffer(
-            include_bytes!("../../assets/ui/alw/foundation/card-normal.png"),
+            include_bytes!("../../assets/ui/alw/foundation/sheet-night.png"),
             ImageType::Extension("png"),CompressedImageFormats::NONE,true,
             ImageSampler::linear(),RenderAssetUsages::MAIN_WORLD|RenderAssetUsages::RENDER_WORLD,
         ).map_err(|e| format!("ALW map card PNG: {e}"))?;
@@ -783,7 +785,6 @@ impl GlobalMapUi {
             let mut images=world.get_resource_mut::<Assets<Image>>().ok_or("map image assets missing")?;
             (images.add(texture),images.add(plate))
         };
-        let plate_material=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
         let root = world
             .spawn((
                 Name::new("Global confirmed map overlay"),
@@ -804,14 +805,9 @@ impl GlobalMapUi {
         let panel = world
             .spawn((
                 ChildOf(root),
-                Node {
-                    border_radius: BorderRadius::all(px(14.)),
-                    border: UiRect::all(px(2.)),
-                    ..default()
-                },
-                BackgroundColor(plate_material.fallback),
-                BorderColor::all(plate_material.edge),
-                plate_material.image(owned_plate.clone()),
+                // The silhouette is painted; a filled box would show its corners.
+                Node::default(),
+                ImageNode::new(owned_plate.clone()).with_mode(brand::sheet_mode()),
                 Pickable::IGNORE,
             ))
             .id();
@@ -1121,7 +1117,7 @@ impl GlobalMapUi {
         let mut query = world.query::<(&MapUiIcon, &ChildOf, &mut Node)>();
         for (i, p, mut n) in query.iter_mut(world) {
             if p.parent() == self.panel {
-                *n = rect(18., l.icon_y(i.0), 24., 24.);
+                *n = rect(MapOverlayLayout::icon_x(i.0), l.icon_y(i.0), 24., 24.);
             }
         }
     }
@@ -1192,7 +1188,7 @@ mod map_ui_tests {
             let names = ["Map icon", "Homebase icon", "Frost sample icon"];
             assert_eq!(name.as_str(), names[i.0]);
             assert_eq!(node.image.id(), ui.required_icons[i.0].id());
-            assert_eq!(pos.left, px(18.));
+            assert_eq!(pos.left, px(MapOverlayLayout::icon_x(i.0)));
             assert_eq!(pos.top, px(layout.icon_y(i.0)));
             assert_eq!(pos.width, px(24.));
             assert_eq!(pos.height, px(24.));
@@ -1232,7 +1228,7 @@ mod map_ui_tests {
         assert_eq!(seen.len(), 3);
         assert_ne!(ui.required_fonts[0].id(), ui.required_fonts[1].id());
         for (i, h) in ui.required_fonts.iter().enumerate() {
-            let rel = ["fonts/FiraSans-Bold.ttf", "fonts/FiraSans-Regular.ttf"][i];
+            let rel = ["fonts/Nunito-Bold.ttf", "fonts/FiraSans-Regular.ttf"][i];
             assert_eq!(h.path().unwrap().path(), std::path::Path::new(rel));
             assert!(
                 w.resource::<AssetServer>()
@@ -1241,13 +1237,13 @@ mod map_ui_tests {
             let f = w
                 .resource::<Assets<Font>>()
                 .get(h)
-                .expect("actual loaded Fira font");
+                .expect("actual loaded map font");
             let data: &[u8] = f.data.as_ref();
             assert_eq!(data, std::fs::read(root.join(rel)).unwrap());
-            assert_eq!(data.len(), [473876, 440984][i]);
+            assert_eq!(data.len(), [132148, 440984][i]);
             assert_eq!(
                 pixel_fingerprint(data),
-                [0xfdd43a0e2c38aa1b, 0x203e704df4160d7e][i]
+                [0x0e4d3a77cac4bcd4, 0x203e704df4160d7e][i]
             );
         }
         for (i, e) in ui.texts.iter().enumerate() {

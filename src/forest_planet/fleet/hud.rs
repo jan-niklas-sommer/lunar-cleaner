@@ -5,11 +5,11 @@ use crate::{locale::Language,cozy_menu::brand};
 #[path="hud_locale.rs"]
 mod hud_locale;
 
-const INK: Color = Color::srgb_u8(25, 62, 65);
+const INK: Color = brand::INK;
 const PAPER: Color = Color::srgb_u8(255, 242, 207);
 const GOLD: Color = Color::srgb_u8(249, 194, 115);
 const MINT: Color = Color::srgb_u8(168, 229, 199);
-const RUST: Color = Color::srgb_u8(131, 64, 35);
+const RUST: Color = brand::IVORY_ACCENT;
 
 #[derive(Component)]
 pub(super) struct Viewport;
@@ -74,16 +74,28 @@ pub(super) struct LanguagePaintCache{open:bool,language:Option<Language>}
 pub(super) enum Tint {
     Battery,
     Tier(usize),
-    SelectionMarker(usize),
 }
-#[derive(Component,Clone)]
-pub(super) struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
-impl GarageCardSkin{
-    fn new(assets:&AssetServer)->Self{
-        let material=|state|brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,state);
-        Self{normal:assets.load(material(brand::State::Normal).path),
-            selected:assets.load(material(brand::State::Selected).path)}
+/// Same selection rule as the main menu: the chosen row carries the painted
+/// plaque, all others are lettering on the dark sheet.
+const fn tier_row(label:&Label)->Option<usize>{
+    match label{
+        Label::TierName(i)|Label::TierDevice(i)|Label::TierWidth(i)|Label::TierArea(i)|Label::TierPrice(i)|Label::Status(i)=>Some(*i),
+        _=>None,
     }
+}
+fn tier_ink(label:&Label,selected:bool)->Color{
+    match (label,selected){
+        (Label::TierDevice(_),true)=>brand::IVORY_TEXT,
+        (Label::TierPrice(_),true)=>brand::IVORY_ACCENT,
+        (_,true)=>brand::INK,
+        (Label::TierDevice(_),false)=>brand::MUTED,
+        (Label::TierPrice(_),false)=>brand::WARM,
+        (_,false)=>brand::CREAM,
+    }
+}
+fn plaque(assets:&AssetServer)->ImageNode{
+    let shape=brand::Plaque::Long;
+    ImageNode::new(assets.load(shape.path())).with_mode(shape.mode())
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
@@ -128,6 +140,7 @@ fn swatch(c: &mut Commands, p: Entity, box_: [f32; 4], color: Color) -> Entity {
 }
 struct Fonts {
     bold: Handle<Font>,
+    display: Handle<Font>,
     regular: Handle<Font>,
 }
 impl Fonts {
@@ -144,7 +157,14 @@ impl Fonts {
         color: Color,
     ) {
         let [x, y, w] = bounds;
-        let face = if bold { &self.bold } else { &self.regular };
+        // Only window titles are this large; they share the menu's display face.
+        let face = if bold && size >= 30. {
+            &self.display
+        } else if bold {
+            &self.bold
+        } else {
+            &self.regular
+        };
         let mut line = c.spawn((
             ChildOf(p),
             Pickable::IGNORE,
@@ -182,7 +202,8 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         Pickable::IGNORE,
     ));
     let font = Fonts {
-        bold: assets.load(brand::FONT_HEAD),
+        bold: assets.load(brand::FONT_ACTION),
+        display: assets.load(brand::FONT_DISPLAY),
         regular: assets.load(brand::FONT_BODY),
     };
     let art = |c: &mut Commands, p: Entity, key: &str, node: Node| {
@@ -190,19 +211,19 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             ChildOf(p),
             Pickable::IGNORE,
             node,
-            ImageNode::new(assets.load(format!("studio/cozy/hud/{key}.png"))),
+            ImageNode::new(assets.load(format!("ui/alw/hud/{key}.png"))),
         ));
     };
     let p = panel(&mut c, Dock::Wallet, Color::NONE);
-    art(&mut c, p, "price", rect(7., 73., 235., 34.));
-    art(&mut c, p, "pouch", rect(0., 0., 252., 78.));
+    art(&mut c, p, "price", rect(0., 57., 232., 52.));
+    art(&mut c, p, "pouch", rect(0., 0., 252., 59.));
     font.line(
         &mut c,
         p,
         None,
         "WALDPLANET    /    KONTO",
-        [78., 15., 156.],
-        12.,
+        [64., 12., 170.],
+        11.,
         true,
         INK,
     );
@@ -211,7 +232,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         p,
         Some(Label::Wallet),
         "",
-        [77., 31., 163.],
+        [64., 22., 170.],
         22.,
         true,
         INK,
@@ -221,92 +242,89 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         p,
         Some(Label::Area),
         "",
-        [35., 81., 205.],
+        [51., 73., 166.],
         14.,
         true,
         RUST,
     );
     let p = panel(&mut c, Dock::Instrument, Color::NONE);
-    art(&mut c, p, "instrument", rect(0., 0., 344., 108.));
+    art(&mut c, p, "vehicle", rect(0., 0., 344., 108.));
     font.line(
         &mut c,
         p,
         Some(Label::Speed),
         "",
-        [29., 35., 60.],
-        21.,
+        [60., 31., 62.],
+        24.,
         true,
         INK,
     );
-    font.line(&mut c, p, None, "km/h", [31., 60., 57.], 13., true, RUST);
+    font.line(&mut c, p, None, "km/h", [61., 62., 57.], 13., true, RUST);
     font.line(
         &mut c,
         p,
         Some(Label::Name),
         "",
-        [107., 18., 222.],
+        [128., 25., 190.],
         18.,
         true,
-        PAPER,
+        INK,
     );
     font.line(
         &mut c,
         p,
         Some(Label::Meter),
         "",
-        [107., 45., 222.],
+        [128., 49., 190.],
         15.,
         true,
-        MINT,
+        brand::IVORY_TEXT,
     );
-    let bar = swatch(&mut c, p, [109., 74., 187., 8.], MINT);
+    let bar = swatch(&mut c, p, [128., 76., 150., 7.], MINT);
     c.entity(bar).insert(Tint::Battery);
-    let p = panel(&mut c, Dock::Guide, INK);
-    swatch(&mut c, p, [13., 12., 5., 45.], GOLD);
+    let p = panel(&mut c, Dock::Guide, Color::NONE);
+    c.entity(p).insert(plaque(&assets));
     font.line(
         &mut c,
         p,
         Some(Label::Guide),
         "",
-        [33., 10., 832.],
+        [76., 12., 772.],
         17.,
         true,
-        PAPER,
+        INK,
     );
     font.line(
         &mut c,
         p,
         Some(Label::Keys),
         "",
-        [33., 37., 832.],
+        [76., 35., 772.],
         15.,
         false,
-        MINT,
+        brand::IVORY_TEXT,
     );
-    let p = panel(&mut c, Dock::Message, PAPER);
-    swatch(&mut c, p, [12., 10., 6., 26.], GOLD);
+    let p = panel(&mut c, Dock::Message, Color::NONE);
+    c.entity(p).insert(plaque(&assets));
     font.line(
         &mut c,
         p,
         Some(Label::Message),
         "",
-        [31., 12., 591.],
+        [56., 11., 556.],
         17.,
         true,
         RUST,
     );
 
-    let p = panel(&mut c, Dock::Garage, brand::EDGE);
-    let dialog=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
-    c.entity(p).insert(dialog.image(assets.load(dialog.path)));
-    let skin=GarageCardSkin::new(&assets);
-    let row_material=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
+    let p = panel(&mut c, Dock::Garage, Color::NONE);
+    c.entity(p).insert(ImageNode::new(assets.load(brand::SHEET_NIGHT)).with_mode(brand::sheet_mode()));
     font.line(
         &mut c,
         p,
         Some(Label::GarageTitle),
         if f.unified {"Feldservice"} else {"Fahrzeughalle"},
-        [29., 19., 342.],
+        [106., 22., 342.],
         30.,
         true,
         PAPER,
@@ -316,7 +334,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         p,
         Some(Label::Account),
         "",
-        [545., 29., 313.],
+        [535., 31., 313.],
         19.,
         true,
         GOLD,
@@ -331,12 +349,10 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(&mut c, p, Some(Label::GarageHeader(i)), s, [x, 74., w], 13., true, MINT);
     }
     for (i, tier) in f.profiles.tiers.iter().enumerate() {
-        let row = swatch(&mut c,p,[16.,99.+i as f32*64.,852.,59.],brand::CARD);
-        c.entity(row).insert((Tint::Tier(i),skin.clone(),row_material.image(skin.normal.clone())));
-        // Explicit shape + digit read gives the selected state even without
-        // colour perception. This is not a fake mouse purchase button.
-        let marker=swatch(&mut c,row,[5.,5.,8.,49.],brand::WARM);
-        c.entity(marker).insert(Tint::SelectionMarker(i));
+        let row = swatch(&mut c,p,[22.,99.+i as f32*64.,840.,59.],Color::NONE);
+        // The plaque's own silhouette + digit give the selected state even
+        // without colour perception. This is not a fake mouse purchase button.
+        c.entity(row).insert((Tint::Tier(i),plaque(&assets).with_color(Color::NONE)));
         swatch(&mut c,row,[16.,14.,27.,31.],brand::EDGE);
         font.line(&mut c,row,None,&(i+1).to_string(),[23.,16.,20.],19.,true,brand::CREAM);
         // IDs come from the frozen real garage catalogue, not filenames read
@@ -357,7 +373,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             row,
             Some(Label::TierName(i)),
             &tier.name,
-            [111., 6., 173.],
+            [111., 9., 173.],
             19.,
             true,
             brand::CREAM,
@@ -367,7 +383,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             row,
             Some(Label::TierDevice(i)),
             &tier.device,
-            [111., 31., 174.],
+            [111., 32., 174.],
             14.,
             false,
             brand::MUTED,
@@ -411,7 +427,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             row,
             Some(Label::Status(i)),
             "",
-            [680., 17., 157.],
+            [676., 17., 146.],
             17.,
             true,
             brand::CREAM,
@@ -422,21 +438,20 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         p,
         Some(Label::Selection),
         "",
-        [31., 435., 823.],
+        [40., 427., 804.],
         17.,
         true,
         PAPER,
     );
-    font.line(&mut c,p,Some(Label::Comparison),"",[31.,462.,823.],15.,false,MINT);
-    let action=swatch(&mut c,p,[27.,492.,831.,49.],brand::WARM);
-    let accent=brand::material(brand::SurfaceKind::Button,brand::Tone::Primary,brand::State::Normal);
-    c.entity(action).insert(accent.image(assets.load(accent.path)));
+    font.line(&mut c,p,Some(Label::Comparison),"",[40.,453.,804.],15.,false,MINT);
+    let action=swatch(&mut c,p,[34.,484.,816.,50.],Color::NONE);
+    c.entity(action).insert(plaque(&assets));
     font.line(
         &mut c,
         p,
         Some(Label::Action),
         "",
-        [45., 505., 798.],
+        [96., 496., 730.],
         17.,
         true,
         INK,
@@ -529,8 +544,8 @@ pub(super) fn paint(
     old: Query<&ChildOf, With<GlobalHud>>,
     mut original: Query<&mut Node, (Without<Dock>, Without<Tint>)>,
     mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
-    mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor,Option<&GarageCardSkin>,Option<&mut ImageNode>), Without<Dock>>,
-    mut lines: Query<(&Label, &mut Text)>,
+    mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor,Option<&mut ImageNode>), Without<Dock>>,
+    mut lines: Query<(&Label, &mut Text, &mut TextColor)>,
     mut progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
         Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
         Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>,Option<Res<ControlSettings>>),
@@ -654,24 +669,19 @@ pub(super) fn paint(
     let flight=f.driven&&f.arcade_aircraft(i);
     let throttle=f.aircraft.map_or(0.,|s|s.throttle);
     let fraction=if energy_free{0.}else{(f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.)};
-    for (k, mut node, mut bg,skin,image) in &mut tints {
+    for (k, mut node, mut bg,image) in &mut tints {
         let color = match k {
             Tint::Tier(j) => {
-                if let (Some(skin),Some(mut image))=(skin,image){
-                    let handle=if *j==f.choice{&skin.selected}else{&skin.normal};
-                    if image.image!=*handle{image.image=handle.clone();}
+                if let Some(mut image)=image{
+                    let tint=if *j==f.choice{Color::WHITE}else{Color::NONE};
+                    if image.color!=tint{image.color=tint;}
                 }
-                brand::CARD
-            }
-            Tint::SelectionMarker(j)=>{
-                let display=if *j==f.choice{Display::Flex}else{Display::None};
-                if node.display!=display{node.display=display;}
-                brand::WARM
+                Color::NONE
             }
             Tint::Battery => {
                 let display=if energy_free&&!flight{Display::None}else{Display::Flex};
                 if node.display!=display{node.display=display;}
-                let width = px(187. * if flight {throttle as f32} else {fraction as f32});
+                let width = px(150. * if flight {throttle as f32} else {fraction as f32});
                 if node.width != width {
                     node.width = width;
                 }
@@ -689,7 +699,8 @@ pub(super) fn paint(
         format!("{:.2} €", play.economy.balance()).replace('.', ",")
     };
     let english_choice=(english&&f.menu).then(||hud_locale::model_name(choice,Language::En));
-    for (k, mut text) in &mut lines {
+    for (k, mut text, mut ink) in &mut lines {
+        if let Some(row)=tier_row(k){ink.set_if_neq(TextColor(tier_ink(k,row==f.choice)));}
         if k.static_garage(){
             // No per-frame formatting of immutable rows. Reopening or an
             // actual language change refreshes them from the real profile.
