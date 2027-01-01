@@ -80,6 +80,10 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 - Candidate 934e67d3dfde46c256d4aaab961177c261be1c66 global_movement.rs only: existing exact water_kind for support/classification/retained state; four redundant elevation probes eliminated per affected ground query. Authored bit-parity/threshold/retention tests, rustfmt parse and diff checks green, no actual Rust/native run yet.
 - Next source: PERF-WORLDPACK-FOUNDATION-DOT, one versioned immutable bake foundation for the existing three curated Seed42 worlds. Exact sampler+geometry reuse and bounded region pack, offline writer/validated reader and executable example. Central Earth/Snow integration remains core. No parallel changes to existing E353 paths.
 
-### 2027-01-01 14:52 UTC – Doti – PERF-WORLDPACK-FOUNDATION-DOT
+### 2027-01-01 13:57 UTC – Doti – PERF-WORLDPACK-FOUNDATION-DOT
 - Candidate 84c0ae7739853461013cef09304c40d7164a358b on feature/doti-performance-sequential-20270101: exact offline original terrain/shore samples, compact shared 33x33 lattice, 8/16/32 existing topology, bounded read+validation and CPU example. Independent QA, normalized source hash including Cargo.toml, elevation/origin/shore bounds and real coastal seam gate. Three Rustfmt parse checks+patch/diff checks passed; actual build/pilot/bake and central native adoption not performed.
 - Source CLI/test and adapter instructions in candidate docs/world-design/worldpack.md. Next B16 exact cached GasCatalogue identity; no changes to core save/profile.
+
+### 2027-01-01 14:00 UTC – Doti – PERF-B16-WORLD-IDENTITY-DOT
+- Candidate b852ba27b452b7b20094902b7a642701a04fcafc: bounded exact profile validation result cache, strong immutable terrain+layout Arc pair, thickness bits, fail closed. No per-frame full identity rehash for unchanged inputs. Rustfmt parse + diff check passed, authored native Rust test pending.
+- Next B8 exact LOD dependency traversal in own ROUND4-STREAM, no core snow/terrain changes.
