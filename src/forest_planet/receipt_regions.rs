@@ -125,6 +125,15 @@ fn unit(d: DVec3) -> Option<DVec3> {
     let max = d.abs().max_element();
     (max > 0.).then(|| (d / max).normalize())
 }
+/// Read the scalar of a checked tile-local coordinate. Frozen omission and
+/// Clear remain semantically identical to the canonical FrostSurface lookup.
+fn tile_scalar(state: Option<&FrostTileState>, index: usize) -> u8 {
+    match state {
+        None => FULL_FROST,
+        Some(FrostTileState::Clear) => 0,
+        Some(FrostTileState::Mixed(values)) => values[index],
+    }
+}
 fn units(area: f64) -> Result<AreaUnits, RegionError> {
     AreaUnits::from_cumulative_m2_floor(area)
         .map_err(|_| RegionError::InvalidPartition("area not representable"))
@@ -693,6 +702,11 @@ impl RegionPartition {
             let x0 = tile.key.x * edge;
             let y0 = tile.key.y * edge;
             let block = self.block_owner(tile.key.face, x0, y0, edge);
+            // A whole checked tile lookup is exactly the same post-state
+            // witness as frost_cell, without redoing the Morton/map query
+            // and local-index calculation up to edge*edge times.
+            let actual_tile = after.tile_state(tile.key)
+                .ok_or(RegionError::InvalidDelta("not canonical post-receipt tile"))?;
             // Both sides are actual owner-supplied tile evidence, not a
             // guessed uniform scalar or a first-cell sample. All cells share
             // this analytically proven region, and E243 already uses the
@@ -700,7 +714,7 @@ impl RegionPartition {
             if let BlockOwner::Uniform(owner) = block
                 && matches!(&tile.state, FrostTileState::Clear)
                 && paired_before.is_some_and(|b| b.was_pristine_tile(tile.key) == Some(true))
-                && after.tile_is_clear(tile.key) == Some(true)
+                && matches!(actual_tile, Some(FrostTileState::Clear))
             {
                 let cells = u64::from(edge) * u64::from(edge);
                 let amount = after.tile_area_m2(tile.key)
@@ -713,7 +727,16 @@ impl RegionPartition {
                 continue;
             }
             // Mixed preimages, boundaries, or noncanonical/missing evidence
-            // still go through the full old per-cell check below.
+            // still go through the same full scalar checks in the same order.
+            // For a uniform region, carry its existing compensated sum AND
+            // correction across this tile and add each changed cell directly.
+            // This changes only the number of ordered-map accesses; a per-tile
+            // subtotal would alter the historic floating reduction order.
+            let mut uniform_total = match block {
+                BlockOwner::Uniform(owner) => totals.get(&owner).copied(),
+                BlockOwner::Mixed => None,
+            };
+            let changed_before = changed;
             for y in 0..edge {
                 for x in 0..edge {
                     let c = FrostCell {
@@ -721,13 +744,13 @@ impl RegionPartition {
                         x: x0 + x,
                         y: y0 + y,
                     };
-                    let next = match &tile.state {
-                        FrostTileState::Clear => 0,
-                        FrostTileState::Mixed(v) => v[(y * edge + x) as usize],
-                    };
-                    if after.frost_cell(c) != Some(next) {
+                    let index = (y * edge + x) as usize;
+                    let next = tile_scalar(Some(&tile.state), index);
+                    if tile_scalar(actual_tile, index) != next {
                         return Err(RegionError::InvalidDelta("not canonical post-receipt tile"));
                     }
+                    // Keep the existing paired or generic pre-state callback,
+                    // including its exact invocation and failure order.
                     let old = previous_frost(c).ok_or(RegionError::MissingPrevious(c))?;
                     if old < next {
                         return Err(RegionError::ScalarIncrease(c));
@@ -746,10 +769,18 @@ impl RegionPartition {
                         .ok_or(RegionError::InvalidDelta("invalid canonical cell"))?
                         * f64::from(steps)
                         / f64::from(FULL_FROST);
-                    let entry = totals.entry(owner).or_default();
+                    let entry = match block {
+                        BlockOwner::Uniform(_) => uniform_total.get_or_insert_with(Default::default),
+                        BlockOwner::Mixed => totals.entry(owner).or_default(),
+                    };
                     entry.0.add(amount);
                     entry.1 += u64::from(steps);
                 }
+            }
+            if let BlockOwner::Uniform(owner) = block
+                && changed != changed_before
+            {
+                totals.insert(owner, uniform_total.expect("changed uniform tile"));
             }
         }
         if changed != delta.changed_cells {
@@ -1564,6 +1595,62 @@ mod tests {
         assert!(matches!(p.partition_delta_with_before(&frost, &wrong, &before),
             Err(RegionError::ChangedCountMismatch { .. })));
     }
+    #[test]
+    fn tile_local_post_reads_keep_legacy_receipt_and_bucket_bits() {
+        for compact in [false, true] {
+            let mut frost = if compact { FrostSurface::new_compact(20., 32).unwrap() }
+                else { FrostSurface::new(20., 32).unwrap() };
+            let partition = RegionPartition::from_territories(42, 1, &frost, caps(20.)).unwrap();
+            let mut paired_ledger = RegionAccumulator::new(partition.clone());
+            let mut callback_ledger = RegionAccumulator::new(partition.clone());
+            // Seam + overlapping mixed preimages, and distant uniform tiles.
+            // Partial scalar steps cannot enter the whole-pristine-clear shortcut.
+            for (i,(direction, radius, scalar)) in [
+                (DVec3::new(1.,0.06,1.), 3., 37),
+                (DVec3::new(1.,0.07,1.), 3.5, 59),
+                (DVec3::NEG_Y, 2., 17),
+                (DVec3::NEG_Y, 2.5, 13),
+            ].into_iter().enumerate() {
+                let prior = frost.clone();
+                let (delta,before) = frost.apply_disc_with_before(direction,radius,scalar).unwrap();
+                assert!(delta.changed_cells > 0);
+                assert!(delta.changed_tiles.iter().all(|tile| matches!(&tile.state, FrostTileState::Mixed(_))));
+                let paired = partition.partition_delta_with_before(&frost,&delta,&before).unwrap();
+                let generic = partition.partition_between(&prior,&frost,&delta).unwrap();
+                // Independent pre-optimization loop: one canonical cell read,
+                // one compensated sum/map entry per changed cell, in wire
+                // tile order then y/x order. It does not call either adapter.
+                let edge=frost.tile_edge();
+                let mut legacy = BTreeMap::<RegionOwner,(Sum,u64)>::new();
+                for tile in &delta.changed_tiles {
+                    let x0=tile.key.x*edge; let y0=tile.key.y*edge;
+                    let block=partition.block_owner(tile.key.face,x0,y0,edge);
+                    for y in 0..edge { for x in 0..edge {
+                        let c=FrostCell{face:tile.key.face,x:x0+x,y:y0+y};
+                        let steps=prior.frost_cell(c).unwrap()-frost.frost_cell(c).unwrap();
+                        if steps==0 {continue;}
+                        let owner=match block{
+                            BlockOwner::Uniform(owner)=>owner,
+                            BlockOwner::Mixed=>partition.owner_cell(c).unwrap(),
+                        };
+                        let entry=legacy.entry(owner).or_default();
+                        entry.0.add(frost.cell_area_m2(c).unwrap()*f64::from(steps)/f64::from(FULL_FROST));
+                        entry.1+=u64::from(steps);
+                    }}
+                }
+                let legacy_buckets:Vec<_>=legacy.into_iter()
+                    .map(|(owner,(sum,scalar_steps))|BucketDelta{owner,area_m2:sum.value,scalar_steps}).collect();
+                // Serialization checks exact IEEE bits, not an area tolerance.
+                assert_eq!(postcard::to_stdvec(&paired.buckets).unwrap(),postcard::to_stdvec(&legacy_buckets).unwrap());
+                assert_eq!(postcard::to_stdvec(&paired).unwrap(),postcard::to_stdvec(&generic).unwrap());
+                paired_ledger.apply(i as u64+1,paired).unwrap();
+                callback_ledger.apply(i as u64+1,generic).unwrap();
+                assert_eq!(postcard::to_stdvec(&paired_ledger.snapshot()).unwrap(),
+                    postcard::to_stdvec(&callback_ledger.snapshot()).unwrap());
+            }
+        }
+    }
+
     #[test]
     fn subunit_receipts_carry_residual_and_save_exactly() {
         let mut frost = FrostSurface::new(0.025, 8).unwrap();
