@@ -2359,8 +2359,11 @@ mod tests {
                     11,
                 ));
             }
-            ops.push((from_tile(key, 0), 23));
-            ops.push((from_tile(key, 1), 31));
+            // The real partial-cap cursor visits each cell once per receipt.
+            // Revisit its evicted TILE via two other cells, preserving the
+            // production changed_cells = unique changed scalar invariant.
+            ops.push((from_tile(key, 1), 23));
+            ops.push((from_tile(key, 2), 31));
             for i in 0..len {
                 ops.push((from_tile(clear_key, i), 1));
             }
@@ -2436,7 +2439,11 @@ mod tests {
             let before = before.unwrap();
             assert_eq!(before.tiles, expected_before.unwrap().tiles);
             assert_eq!(before.frost_cell(from_tile(key, 0)), Some(123));
-            assert_eq!(s.frost_cell(from_tile(key, 0)), Some(83));
+            assert_eq!(before.frost_cell(from_tile(key, 1)), Some(FULL_FROST));
+            assert_eq!(before.frost_cell(from_tile(key, 2)), Some(FULL_FROST));
+            assert_eq!(s.frost_cell(from_tile(key, 0)), Some(106));
+            assert_eq!(s.frost_cell(from_tile(key, 1)), Some(232));
+            assert_eq!(s.frost_cell(from_tile(key, 2)), Some(224));
             assert_eq!(s.tile_is_clear(clear_key), Some(true));
             verify_before(&pinned, &s, &d, &before);
             if compact {
