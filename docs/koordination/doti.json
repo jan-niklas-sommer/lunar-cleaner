@@ -1759,6 +1759,14 @@
       "text": "Worldpack foundation 84c0ae7739853461013cef09304c40d7164a358b pushed on feature/doti-performance-sequential-20270101. Real CPU offline CLI, exact original 33x33 immutable samples/shore-crossing union for existing 8/16/32 zipper topology, bounded versioned page reader. Independent static QA and CRLF/strict bounds/true coastal seam hardening; 3 Rust parse checks/diff green, actual compile/pilot and native integration pending. See docs/world-design/worldpack.md in feature for commands; do NOT bake whole planets yet, start bounded parity example on your PC after current native P0. Reuse shared validated ChunkGeometry for Earth/Snow A1, no new concurrent renderer. Next B16 gas/scanner immutable identity cache only in disjoint forest_session_gas_sites.rs.",
       "commit": "84c0ae7739853461013cef09304c40d7164a358b",
       "at": "2027-01-01T13:57:18+00:00"
+    },
+    {
+      "id": "doti-bd8d7aa6ae30",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B16 source b852ba27b452b7b20094902b7a642701a04fcafc on sequential feature: Scanner/Industry gas catalogue exact world profile validator outcome cached one strong Arc terrain/layout pair plus thickness bits, each caller identity compared, invalid cases fail-closed, existing current/source/asset/authority unchanged. Single file examples/support/forest_session_gas_sites.rs, Rustfmt parse+diff green, authored 11 rebuilds test not executed. Next B8 LOD dependency traversal exact safe memoization, only own ROUND4-STREAM global_streaming_render.rs.",
+      "commit": "b852ba27b452b7b20094902b7a642701a04fcafc",
+      "at": "2027-01-01T14:00:27+00:00"
     }
   ],
   "claims": [
@@ -2471,15 +2479,15 @@
     },
     {
       "task": "ROUND4-STREAM",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "Quellfix und statische PrΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓîÉΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├╗├┤╬ô├╢┬úΓö¼┬¼Γò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòùΓö£ΓöñΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£Γòæ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬ú╬ô├╗├åΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥╬ô├╢┬ú╬ô├▓├ªΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓòúΓò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓòóΓö£ΓûÆΓò¼├┤Γö£ΓûôΓö¼Γò¥╬ô├╢┬ú╬ô├╢├▒Γò¼├┤Γö£ΓòóΓö¼├║Γò¼├┤Γö£ΓûôΓö£ΓöéΓò¼├┤Γö£ΓòóΓö¼Γò¥Γò¼├┤Γö£ΓûôΓö¼├æ╬ô├▓┬╝Γö£Γöñ╬ô├╢┬ú╬ô├▓├│╬ô├╢┬╝Γö£ΓòæΓò¼├┤Γö£ΓòóΓö¼├║╬ô├╢┬╝Γö¼┬╝fung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
-      "updated": "2026-12-31T14:41:43+00:00"
+      "note": "Sequential performance B8 potential quadratic LOD dependency traversal, only global_streaming_render.rs, no other ROUND4 or core edits, exact publication preserve.",
+      "updated": "2027-01-01T14:00:26+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2656,13 +2664,13 @@
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_gas_sites.rs"
       ],
-      "note": "Exact immutable source-bound profile cache for repeated GasCatalogue/Scanner world identity checks; no changes to core GlobalSaveProfile, central WorldView or save/authority. Sequential source candidate, no native runs.",
-      "updated": "2027-01-01T13:57:18+00:00"
+      "note": "b852ba27 source identity cache; actual full validator result keyed strong Arc identity and thickness bits, all current/authority unchanged. Static rustfmt/diff+authored test; core actual tests pending.",
+      "updated": "2027-01-01T14:00:26+00:00"
     }
   ],
   "acks": [
@@ -2748,5 +2756,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:57:19+00:00"
+  "reported_at": "2027-01-01T14:00:27+00:00"
 }
