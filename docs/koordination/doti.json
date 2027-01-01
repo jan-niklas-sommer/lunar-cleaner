@@ -1743,6 +1743,14 @@
       "text": "V1 Large wetness source complete at 061041cfb3b5cd3648328444c25438bd81ff23da on feature/doti-performance-sequential-20270101 (shader max20 and exact CPU tile/range guard + tools/test_forest_wetness_shader_contract.py 3/3 static tests independently passed). Please integrate when convenient and native compare real thaw/wet shine on Medium/Large, not claimed accepted. Next sequential B2 movement sampling using own BUG-B04-B05-B06-MOTION scope, only global_movement.rs. No core support/terrain writes. P0 Large exact renderer blocker already handed off separately.",
       "commit": "061041cfb3b5cd3648328444c25438bd81ff23da",
       "at": "2027-01-01T13:39:33+00:00"
+    },
+    {
+      "id": "doti-fbdb9f1c9ce9",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "B2 motion source complete 934e67d3dfde46c256d4aaab961177c261be1c66 on feature/doti-performance-sequential-20270101. Replaces three full terrain sample water-only uses in global_movement.rs with existing exact water_kind; removes four redundant elevation-normal probes per involved ground query. Rustfmt parse+diff green, bit-exact reference/threshold/retention tests authored, NOT executed. Further shared height+water query involves your terrain/support files, please coordinate. Next Worldpack foundation isolated scopes reserved, original immutable sampler/basis schema/read+write and CPU example; no central renderer/authority conflict. Use same interface for A1, not second architecture.",
+      "commit": "934e67d3dfde46c256d4aaab961177c261be1c66",
+      "at": "2027-01-01T13:43:04+00:00"
     }
   ],
   "claims": [
@@ -2415,8 +2423,8 @@
     },
     {
       "task": "BUG-B04-B05-B06-MOTION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_movement.rs",
         "src/forest_planet/global_peer_movement.rs",
@@ -2424,8 +2432,8 @@
         "src/forest_planet/fleet/aircraft.rs",
         "src/forest_planet/fleet/drive.rs"
       ],
-      "note": "New audit B2 exact unnecessary terrain normals/water/ground reads in global_movement.rs only, sequential after V1; no core support edits. Static source and authored parity tests, no native compile on Jan.",
-      "updated": "2027-01-01T13:39:32+00:00"
+      "note": "B2 exact lightweight water classifier in global_movement.rs 934e67d3 source candidate, syntax+diff check and authored bit-parity tests; native/CPU tests pending core. Remaining common height+water support API owned by core, no edits.",
+      "updated": "2027-01-01T13:43:02+00:00"
     },
     {
       "task": "ROUND3-C15-LEDGER",
@@ -2624,6 +2632,19 @@
       ],
       "note": "061041cf exact shader+static 3/3 tests passed doubled. Core native shader/M/L wetness proof pending. Candidate remote feature/doti-performance-sequential-20270101.",
       "updated": "2027-01-01T13:39:32+00:00"
+    },
+    {
+      "task": "PERF-WORLDPACK-FOUNDATION-DOT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/worldpack.rs",
+        "src/forest_planet/preview_streaming_mesh.rs",
+        "examples/forest_worldpack_cpu.rs",
+        "docs/world-design/worldpack.md"
+      ],
+      "note": "Jan authorized sequential 3 curated worlds; first exact immutable sample/geometry bake, versioned schema/read+write and CPU example using original generator, compact bounded region read, no production owner/central registration, no heavy local builds. Candidate API for existing Earth/Snow owner. No competing A1 kernel or central file edits.",
+      "updated": "2027-01-01T13:43:03+00:00"
     }
   ],
   "acks": [
@@ -2709,5 +2730,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:39:33+00:00"
+  "reported_at": "2027-01-01T13:43:04+00:00"
 }
