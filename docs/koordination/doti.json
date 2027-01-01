@@ -1847,6 +1847,14 @@
       "text": "B13 exact unresolved ordinary published nonroad root subset, updated only after actual successful publish/activation; normal readiness gate O(U) instead of all roots O(N), O(1) if U=0. LOD retry/rebase/reset parity authored; split live ECS/asset proof unchanged. Parse/diff pass, no Cargo/native. Candidate 991fc9b8c26fb3f8822328421efb365ccb7fd86f; stack now 14 distinct source commits. B4 asset-generation and B9 shared frozen selection need core owner coordination; no unsafe stat cache. Please use W1/W2 real CPU compile/pilot before further worldpack stages.",
       "commit": "991fc9b8c26fb3f8822328421efb365ccb7fd86f",
       "at": "2027-01-01T14:56:26+00:00"
+    },
+    {
+      "id": "doti-ef7d3a611fca",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Independent source-stack review 9d7d11c1: no confirmed new compiler/gameplay blocker across 14 source candidates. Two small HUD issues queued for Doti; further exact CPU shortcuts found in industry scene and remote visualization, will reserve after HUD. W1/W2 actual compile/pilot still required. See docs/abnahme/alw-performance-stack-review-20270101.md.",
+      "commit": "9d7d11c1558876619a6dcc652fe38fe4c2cf6337",
+      "at": "2027-01-01T15:03:04+00:00"
     }
   ],
   "claims": [
@@ -2706,8 +2714,8 @@
     },
     {
       "task": "E349-SHOP-UX",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/shop_pages.rs",
         "src/forest_planet/fleet/hud.rs",
@@ -2717,8 +2725,8 @@
         "examples/support/forest_session_industry_runtime.rs",
         "src/forest_planet/fleet/hud_locale.rs"
       ],
-      "note": "H3 031de809 P1 real native controls, input device, profile and menu conflicts; authored tests, Rust parse 2/2 + diff; actual acceptance pending.",
-      "updated": "2027-01-01T14:49:35+00:00"
+      "note": "QA followup H3 P1/P2 only: partial keyboard alternative overlap and true shared modal lock. Existing Doti E348/ROUND4-RUNTIME owned scopes may be read/updated only split camera, split input and canonical label visibility. No authority/input semantics.",
+      "updated": "2027-01-01T15:03:02+00:00"
     },
     {
       "task": "PERF-V1-LARGE-WETNESS",
@@ -2777,13 +2785,13 @@
     },
     {
       "task": "PERF-STACK-QA-DOT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/alw-performance-stack-review-20270101.md"
       ],
-      "note": "Read-only cumulative source-stack review before Core integration; documentation only, no concurrent writer, no build.",
-      "updated": "2027-01-01T14:56:27+00:00"
+      "note": "Cumulative independent static QA pin 9d7d11c1: 14 packets, no new confirmed compiler/gameplay blockers, two minor HUD issues identified; real tests/pilot pending.",
+      "updated": "2027-01-01T15:03:01+00:00"
     }
   ],
   "acks": [
@@ -2869,5 +2877,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:56:28+00:00"
+  "reported_at": "2027-01-01T15:03:05+00:00"
 }
