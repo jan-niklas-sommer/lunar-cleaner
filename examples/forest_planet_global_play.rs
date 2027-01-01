@@ -57,6 +57,8 @@ mod forest_road_walk_proof;
 mod forest_snow_pages;
 use forest_snow_async::{SnowAsync, SnowJobKey, SnowGroupKey, SnowGroupLink, SnowGroupReady, MAX_ACTIVE_SNOW_GROUP, TraceSnowPending};
 use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, SnowDirtyQueue, SnowStageProfiler, SnowPhase, dirty_snow_chunks, route_confirmed_receipts};
+#[path = "support/forest_snow_heightfield_pilot.rs"]
+mod forest_snow_heightfield_pilot;
 #[path = "support/forest_snow_transition.rs"]
 mod forest_snow_transition;
 #[path = "../src/forest_planet/global_object_area_economy.rs"]
@@ -221,6 +223,10 @@ mod global_decor_runtime;
 mod global_decor_stream;
 #[path = "../src/forest_planet/global_frost_render.rs"]
 mod global_frost_render;
+#[path = "../src/forest_planet/global_snow_heightfield.rs"]
+mod global_snow_heightfield;
+#[path = "../src/forest_planet/global_snow_heightfield_material.rs"]
+mod global_snow_heightfield_material;
 #[path = "../src/forest_planet/global_frost_scene.rs"]
 mod global_frost_scene;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
@@ -2640,6 +2646,9 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     ))
     .add_plugins(global_material_review::MaterialReview)
     .add_systems(Startup, setup);
+    if paired_snow && std::env::var("FOREST_SNOW_HEIGHTFIELD_PILOT").as_deref()==Ok("1") {
+        forest_snow_heightfield_pilot::install(&mut app);
+    }
     if let Some(bank)=owner_bank {native_owner_trees::install_candidate(&mut app,bank).expect("verified HD tree contact presenter");}
     if hd_combined_v17{
         // Stage only the exact authenticated Guest dynamic originals before
