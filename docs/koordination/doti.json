@@ -1815,6 +1815,14 @@
       "text": "B15 candidate a1f2d884addb1979ba67176969e00d99dbe277ad on sequential feature: P2 actual components compare before write, lower own logical viewport ratio, Ignore tags only when different, traversal kept live to preserve late children/leases/LOD. Authored ECS change/raster/foreign/restore tests, parse/diff green, no native measured. Next H3/H4 P2 display actual bindings and stable equipment locale, moved own split_input scope from ROUND4-RUNTIME to E348, added split.rs; no central interface.",
       "commit": "a1f2d884addb1979ba67176969e00d99dbe277ad",
       "at": "2027-01-01T14:36:37+00:00"
+    },
+    {
+      "id": "doti-0d08ecf5bf76",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H3/H4 P2: actual settings from same split input snapshot, honest menu and control hints, actual catalogue tool ID+name and locale-aware prices, no authority or gameplay change. Tests authored, Rust parse 3/3 and strict diff pass; no build/native. Candidate on feature/doti-performance-sequential-20270101, 282ac0531974742a966421aad8dd6a0ecc00124d",
+      "commit": "282ac0531974742a966421aad8dd6a0ecc00124d",
+      "at": "2027-01-01T14:43:45+00:00"
     }
   ],
   "claims": [
@@ -2626,8 +2634,8 @@
     },
     {
       "task": "E348-HUD",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_hud/mod.rs",
         "examples/support/forest_session_split_camera.rs",
@@ -2636,8 +2644,8 @@
         "examples/support/forest_session_split.rs",
         "examples/support/forest_session_split_input.rs"
       ],
-      "note": "B15 a1f2d884 ready candidate; next H3/H4 P2 actual control labels/EN stable tool localization and locale price, only split_camera.rs split.rs split_input.rs. Preserve input and authority, no central interface.",
-      "updated": "2027-01-01T14:36:36+00:00"
+      "note": "H3/H4 282ac053 P2 real pad bindings and stable equipment locale, authored ECS/rebind tests; Rust parse 3/3 + diff pass; actual tests/native pending.",
+      "updated": "2027-01-01T14:43:44+00:00"
     },
     {
       "task": "E350-MAP-SETTINGS",
@@ -2674,18 +2682,19 @@
     },
     {
       "task": "E349-SHOP-UX",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/shop_pages.rs",
         "src/forest_planet/fleet/hud.rs",
         "assets/ui/alw/shop/",
         "docs/abnahme/E349-doti.md",
         "tickets/E349.md",
-        "examples/support/forest_session_industry_runtime.rs"
+        "examples/support/forest_session_industry_runtime.rs",
+        "src/forest_planet/fleet/hud_locale.rs"
       ],
-      "note": "d48b03c7 H5 neutral comparison and B17 skip hidden modern Fleet UI work. Authored comparison/visibility tests, rustfmt parse/diff green; native visual and actual Rust tests pending.",
-      "updated": "2027-01-01T14:09:35+00:00"
+      "note": "Next H3 P1 existing Fleet HUD real semantic binding hints, only fleet/hud.rs + hud_locale.rs; no changes to input or authority.",
+      "updated": "2027-01-01T14:43:45+00:00"
     },
     {
       "task": "PERF-V1-LARGE-WETNESS",
@@ -2816,5 +2825,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:36:38+00:00"
+  "reported_at": "2027-01-01T14:43:46+00:00"
 }
