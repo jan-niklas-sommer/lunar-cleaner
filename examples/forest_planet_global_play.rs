@@ -673,35 +673,85 @@ struct PendingSnowRefinement {
     request: ChunkMeshRequest,
     cache: ExactRefinementCache,
     attempts: usize,
+    progress: SnowRetryProgress,
     // Opt-in capacity diagnosis runs at most once for this exact row/frontier.
     page_diagnostic_done: bool,
     local_frontier: u64,
     last_used_tick: u64,
 }
+/// A finite progress allowance for this exact row/frontier. A retry earns
+/// credit only when the actual complete original-triangle witness set grows
+/// beyond its former high-water mark with at least one never-seen ID. Reorder,
+/// eviction/recomputation, same-size replacement and log counters earn no credit.
+#[derive(Default)]
+struct SnowRetryProgress {
+    original_count: usize,
+    seen: Vec<u64>,
+    high_water: usize,
+    no_progress: usize,
+}
+impl SnowRetryProgress {
+    const MAX_NO_PROGRESS_RETRIES:usize=64;
+    fn can_retry(&self,attempts:usize)->bool {
+        self.no_progress<Self::MAX_NO_PROGRESS_RETRIES
+            && attempts<self.original_count.saturating_add(Self::MAX_NO_PROGRESS_RETRIES)
+    }
+    fn record(&mut self,original_count:usize,exact:&[usize])->bool {
+        // Largest supported chunk is 128x128 cells, two original triangles
+        // each. The actual generated count may be smaller at stitched edges.
+        let progress=(|| {
+            if original_count==0||original_count>2*128*128||exact.len()>original_count
+                ||(self.original_count!=0&&self.original_count!=original_count){return None;}
+            let mut observed=vec![0u64;original_count.div_ceil(64)];
+            for &id in exact {
+                if id>=original_count{return None;}
+                let word=&mut observed[id/64];let bit=1u64<<(id%64);
+                if *word&bit!=0{return None;}
+                *word|=bit;
+            }
+            if self.original_count==0 {self.original_count=original_count;self.seen=vec![0;observed.len()];}
+            let novel=observed.iter().zip(&self.seen).any(|(new,old)|new&!old!=0);
+            let grew=novel&&exact.len()>self.high_water;
+            for (known,now) in self.seen.iter_mut().zip(observed){*known|=now;}
+            self.high_water=self.high_water.max(exact.len());
+            Some(grew)
+        })().unwrap_or(false);
+        if !progress{self.no_progress=self.no_progress.saturating_add(1);}
+        progress
+    }
+}
+struct SnowDeferred {
+    detail:String,
+    original_count:usize,
+    // Actual accepted exact original IDs from the complete candidate scan,
+    // not requested rows, cache count, diagnostic sample or publication.
+    exact:Vec<usize>,
+}
 impl PendingSnowRefinement {
-    const MAX_SAME_FRONTIER_RETRIES: usize = 64;
     fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> Self {
         let mut row = row.filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, page_diagnostic_done:false, local_frontier, last_used_tick: 0 });
-        if row.local_frontier != local_frontier { row.attempts = 0; row.page_diagnostic_done=false; row.local_frontier = local_frontier; }
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, progress:SnowRetryProgress::default(), page_diagnostic_done:false, local_frontier, last_used_tick: 0 });
+        if row.local_frontier != local_frontier { row.attempts = 0; row.progress=SnowRetryProgress::default(); row.page_diagnostic_done=false; row.local_frontier = local_frontier; }
         row
     }
     fn eligible(&self, local_frontier: u64) -> bool {
-        self.attempts < Self::MAX_SAME_FRONTIER_RETRIES || self.local_frontier != local_frontier
+        self.progress.can_retry(self.attempts) || self.local_frontier != local_frontier
     }
     fn retain_live(rows: &mut BTreeMap<ChunkId, Self>, wanted: &BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>) {
         rows.retain(|id, r| wanted.get(id) == Some(&(r.parent, r.request)));
     }
-    fn defer(mut self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, detail: &str) -> bool {
+    fn defer(mut self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, deferred: &SnowDeferred) -> bool {
         self.attempts = self.attempts.saturating_add(1);
+        let detail=&deferred.detail;
+        let _grew=self.progress.record(deferred.original_count,&deferred.exact);
         if self.attempts == 1 || self.attempts % 60 == 0 {
-            info!("E247_CONTOUR_RETRY id={id:?} attempt={} {detail}", self.attempts);
+            info!("E247_CONTOUR_RETRY id={id:?} attempt={} no_progress={} exact_high_water={} {detail}", self.attempts,self.progress.no_progress,self.progress.high_water);
         }
         // The first near jobs get persistent work; bounds survive arbitrarily
         // many newly dirty chunks. Remaining jobs take a freed slot later.
-        let blocked = self.attempts >= Self::MAX_SAME_FRONTIER_RETRIES;
+        let blocked = !self.progress.can_retry(self.attempts);
         if blocked {
-            warn!("E247_CONTOUR_BLOCKED id={id:?} exact contour still pending; {detail}");
+            warn!("E247_CONTOUR_BLOCKED id={id:?} attempts={} no_progress={} exact_high_water={} exact contour still pending; {detail}",self.attempts,self.progress.no_progress,self.progress.high_water);
         }
         if blocked || rows.values().filter(|row| row.cache.allocated_payload_bytes() > 0).count() >= SNOW_BUILDS_PER_FRAME {
             // Keep the tiny retry/blocked marker for every live request, but
@@ -730,6 +780,7 @@ impl GlobeSnow {
         row.completed(id);
         if row.cache.allocated_payload_bytes() == 0 { return; }
         row.attempts = 0;
+        row.progress=SnowRetryProgress::default();
         row.last_used_tick = tick;
         self.completed_refinement.insert((staged,id),row);
         while self.completed_refinement.len() > SNOW_BUILDS_PER_FRAME
@@ -758,8 +809,8 @@ mod snow_frontier_regressions{
         let mut dirty=SnowDirtyQueue::default();dirty.receipt([a]).unwrap();let f=dirty.frontier(a);
         let mut active=PendingSnowRefinement::take(None,parent,old,f);
         let mut staged=PendingSnowRefinement::take(None,parent,next,f);
-        active.attempts=PendingSnowRefinement::MAX_SAME_FRONTIER_RETRIES;
-        staged.attempts=PendingSnowRefinement::MAX_SAME_FRONTIER_RETRIES;
+        active.progress.no_progress=SnowRetryProgress::MAX_NO_PROGRESS_RETRIES;
+        staged.progress.no_progress=SnowRetryProgress::MAX_NO_PROGRESS_RETRIES;
         dirty.receipt([b]).unwrap();
         assert!(!active.eligible(dirty.frontier(a)));assert!(!staged.eligible(dirty.frontier(a)));
         dirty.insert(a);assert_eq!(dirty.frontier(a),f);
@@ -769,6 +820,41 @@ mod snow_frontier_regressions{
         assert!(staged.eligible(dirty.frontier(a)));
         let staged=PendingSnowRefinement::take(Some(staged),parent,next,dirty.frontier(a));
         assert_eq!(staged.attempts,0);
+    }
+    #[test]fn advancing_dense_frontier_is_not_discarded_at_64_but_cycles_stop(){
+        let id=ChunkId(0);let r=request(id,32,streaming::ChunkLod::Near);
+        let parent=Entity::PLACEHOLDER;let mut rows=BTreeMap::new();
+        let mut row=PendingSnowRefinement::take(None,parent,r,2);
+        // Real candidate witness progression, four leaves per bounded pass,
+        // matching the observed dense shape (without claiming mesh success).
+        for attempt in 1..=256 {
+            let progress=SnowDeferred{detail:"fixture".into(),original_count:2048,exact:(0..attempt*4).collect()};
+            assert!(!row.defer(&mut rows,id,&progress));
+            row=rows.remove(&id).unwrap();
+        }
+        assert_eq!(row.attempts,256);assert_eq!(row.progress.high_water,1024);
+        assert_eq!(row.progress.no_progress,0);
+        // Same/reordered witnesses, even if exact count remains high, do not
+        // reset allowance; once exhausted the real row remains pending.
+        for idle in 1..=SnowRetryProgress::MAX_NO_PROGRESS_RETRIES {
+            let repeated=SnowDeferred{detail:"fixture".into(),original_count:2048,exact:(0..1024).rev().collect()};
+            assert_eq!(row.defer(&mut rows,id,&repeated),idle==SnowRetryProgress::MAX_NO_PROGRESS_RETRIES);
+            row=rows.remove(&id).unwrap();
+        }
+        assert!(!row.eligible(2));assert!(row.eligible(3));
+        let reset=PendingSnowRefinement::take(Some(row),parent,r,3);
+        assert_eq!(reset.attempts,0);assert_eq!(reset.progress.no_progress,0);assert!(reset.progress.seen.is_empty());
+    }
+    #[test]fn replacement_and_malformed_witnesses_cannot_earn_retry_credit(){
+        let mut p=SnowRetryProgress::default();
+        assert!(p.record(32,&[0,1]));
+        assert!(!p.record(32,&[2,3])); // same count, never-seen IDs alone insufficient
+        assert!(!p.record(32,&[0,0,1])); // duplicate IDs invalid
+        assert!(!p.record(16,&[0,1,2])); // changed generated geometry invalid
+        assert!(!p.record(32,&[32]));
+        assert!(!p.record(32,&[0,1,2])); // larger, but entirely already seen
+        assert!(p.record(32,&[0,1,2,4]));
+        assert_eq!(p.no_progress,5);
     }
     #[test]fn page_overflow_probe_is_once_per_actual_frontier(){
         let id=ChunkId(0);let parent=Entity::PLACEHOLDER;let r=request(id,16,streaming::ChunkLod::Near);
@@ -794,10 +880,10 @@ fn contour_detail_if(complete:bool,missing_prior:bool,logging:bool,make:impl FnO
 }
 enum SnowCandidate {
     Ready(Option<Mesh>, Vec<usize>),
-    Deferred(String),
+    Deferred(SnowDeferred),
     // Diagnostic-only result remains a genuine Deferred candidate. Never
     // grants a readiness flag, pair permit or visible asset publication.
-    DeferredPaged(String, forest_snow_pages::PageOverflowReport),
+    DeferredPaged(SnowDeferred, forest_snow_pages::PageOverflowReport),
 }
 struct SnowResident {
     request: ChunkMeshRequest,
@@ -5591,7 +5677,7 @@ fn build_snow_candidate_cpu(
         // hidden next-LOD request: stable prior IDs alone are insufficient.
         // Old exact shell retains its owner while this candidate retries.
         if !complete {
-            let detail=detail.expect("actual incomplete contour diagnostic");
+            let detail=SnowDeferred{detail:detail.expect("actual incomplete contour diagnostic"),original_count:count,exact:refined_original};
             // Only a *measured* aggregate Mesh deferral can request the
             // private page diagnostic. Work/unknown/neighbor/complexity
             // failures remain the original retry path. The current native
