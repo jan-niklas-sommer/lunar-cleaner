@@ -946,15 +946,66 @@ struct SnowOpticalWitness {
     request: ChunkMeshRequest,
     shell: Entity,
 }
+/// Prior fully admitted visible local owner, advanced only after the actual
+/// rollback-safe movement-only integrator returns its committed body.
+#[derive(Clone,Copy)]
+pub(super) struct SnowMotionPrior {
+    owner:SnowFrostOwner,epoch:u64,frame:LocalFrame,foot:DVec3,
+}
+impl SnowMotionPrior {
+    fn matches(self,owner:SnowFrostOwner,epoch:u64,frame:LocalFrame,foot:DVec3)->bool {
+        !owner.replaces(self.owner)&&self.epoch==epoch&&self.frame==frame&&self.foot==foot
+    }
+    pub(super) fn advance(&mut self,frame:LocalFrame,foot:DVec3){self.frame=frame;self.foot=foot;}
+}
+/// Exact physical-preparation gate used only by the original owner-tree reader
+/// and movement dispatcher. The old snow shell is visual only, but the live
+/// Earth, existing canonical history and actual current collider source are
+/// independent. No equality here claims a completed new snow contour.
+pub(super) fn pending_snow_motion_pair(world:&World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender)->bool {
+    (|| {
+        let prior=play.snow_motion_prior?;
+        let view=world.get_resource::<WorldView>()?;let snow=world.get_resource::<GlobeSnow>()?;
+        let loading=world.get_resource::<LoadingScreen>()?;
+        let fleet=world.get_resource::<fleet::Fleet>()?;
+        if play.snow_ready||loading.blocks_input()||loading.pending()||play.shop||play.fatal_visual
+            ||!world.get_resource::<cozy_menu::FieldState>()?.is_hidden()||play.bridge.fault().is_some()
+            ||play.bridge.role()!=SessionRole::Solo||play.bridge.local_split_selected()
+            ||play.bridge.station_solo_pending()||play.bridge.station_solo_seated()
+            ||play.normal_tree_tag.is_none()||play.bridge.hd_sandbox_world().is_some()
+            ||fleet.seated()||fleet.garage_open()||!play.history_ready
+            ||play.bridge.surface().is_none_or(|f|!f.is_compact()||!play.bridge.profile().matches_frost_geometry(f))
+            ||view.center.is_none()||!native_split::primary_scene_ready(&play.bridge,stream)
+            ||!view.terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)
+            ||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
+            ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
+            ||play.bridge.guest_session()!=play.object_guest_session{return None;}
+        let identity=play.bridge.scene_world_identity()?;
+        if play.bridge.station_solo_world()!=Some(identity){return None;}
+        let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(&play.bridge),extended:Some(identity)};
+        let old=snow.frost_owner?;let foot=play.bridge.runtime().movement().foot_body();
+        if owner.replaces(old)||old.replaces(owner)||!prior.matches(owner,snow.async_snow.epoch(),pilot.frame,foot)
+            ||!foot.is_finite()||foot.try_normalize()?.distance_squared(pilot.dir)>1e-20{return None;}
+        let cell=stream.state().grid().cell_for(pilot.dir)?;
+        if !play.pending.contains(&cell)||!stream.visible_earth_at(world,pilot.dir){return None;}
+        let row=snow.resident.get(&cell)?;let earth=stream.active_entities(cell)?.0;
+        if row.parent!=earth||Some(row.request)!=stream.active_request(cell){return None;}
+        let (shell,handle)=row.part.as_ref()?;
+        if world.get::<ChildOf>(*shell)?.parent()!=earth||world.get::<Visibility>(*shell)!=Some(&Visibility::Inherited)
+            ||world.get::<Mesh3d>(*shell)?.0!=*handle||world.get_resource::<Assets<Mesh>>()?.get(handle).is_none(){return None;}
+        Some(())
+    })().is_some()
+}
 /// Require the actual same active pair, not a queued candidate or staged LOD.
 /// The dirty shell stays old visually; no current snow or contact claim.
 impl SnowOpticalLease {
+    pub(super) fn motion_prior(&self)->Option<SnowMotionPrior>{self.0.map(|w|SnowMotionPrior{owner:w.owner,epoch:w.epoch,frame:w.frame,foot:w.foot})}
     pub(super) fn observe(
         &mut self, play: Option<&NativeSessionPlay>, pilot:&Pilot, view:&WorldView,
         stream:&GlobalStreamRender, snow:Option<&GlobeSnow>, loading:Option<&LoadingScreen>,
         rows:&Query<(&Visibility,&Mesh3d,Option<&ChildOf>,Option<&GlobalStreamChunkPart>),(Without<GlobalHudPanel>,Without<GlobeCrosshair>)>,
         meshes:&Assets<Mesh>, fleet:Option<&fleet::Fleet>, camera:&Transform,
-        menu:bool, normal_ready:bool, visible_world:bool,
+        menu:bool, normal_ready:bool, motion_ready:bool, visible_world:bool,
     )->bool {
         let current=(|| {
             let play=play?;let snow=snow?;let loading=loading?;
@@ -995,8 +1046,12 @@ impl SnowOpticalLease {
             self.0=(visible_world&&!dirty).then_some(now);
             return false;
         }
-        let keep=dirty && self.0.is_some_and(|prior|prior.same_stationary_pair(now));
-        if !keep {self.0=None;}
+        // A movement-only observer is allowed to renew the optical witness
+        // only after the new exact physical stamp was independently built.
+        let moved=motion_ready&&play.and_then(|p|p.snow_motion_prior)
+            .is_some_and(|prior|prior.matches(now.owner,now.epoch,now.frame,now.foot));
+        let keep=dirty && (moved||self.0.is_some_and(|prior|prior.same_stationary_pair(now)));
+        if keep {self.0=Some(now);}else{self.0=None;}
         keep
     }
 }
@@ -1014,6 +1069,18 @@ mod snow_optical_lease_tests {
     use crate::streaming::{ChunkLod, ChunkTicket};
     use crate::preview_streaming_mesh::ChunkMeshSpec;
 
+    #[test]
+    fn movement_prior_requires_actual_advanced_body_and_same_nonrollback_owner() {
+        let foot=DVec3::Y*2000.;let frame=LocalFrame::from_radial(foot,DVec3::Y).unwrap();
+        let mut prior=SnowMotionPrior{owner:SnowFrostOwner::Legacy{revision:2},epoch:3,frame,foot};
+        let newer=SnowFrostOwner::Legacy{revision:3};
+        let next=foot+DVec3::X;let next_frame=LocalFrame::from_radial(next,next.normalize()).unwrap();
+        assert!(prior.matches(newer,3,frame,foot));assert!(!prior.matches(newer,3,next_frame,next));
+        prior.advance(next_frame,next);
+        assert!(prior.matches(newer,3,next_frame,next));assert!(!prior.matches(newer,3,frame,foot));
+        assert!(!prior.matches(newer,4,next_frame,next));
+        assert!(!prior.matches(SnowFrostOwner::Legacy{revision:1},3,next_frame,next));
+    }
     #[test]
     fn lease_only_retains_same_pair_and_stationary_camera_without_rollback() {
         let cell=ChunkId(1);

@@ -2785,24 +2785,30 @@ fn book_visibility(
 ) {
     let menu=!state.is_hidden()||play.is_none()||play.as_ref().is_some_and(|p|p.bridge.station_solo_pending()||p.bridge.hd_network_quarantined());
     let selected=play.as_ref().is_some_and(|p|p.normal_tree_tag.is_some());
-    let mut normal_ready=false;
+    let mut normal_ready=false;let mut motion_ready=false;
     if let Some(play)=play.as_deref_mut().filter(|p|p.normal_tree_tag.is_some()){
         // Latest actual scene + snow and complete HD prefix, after world
         // propagation. A current prefix can still contain an unavailable
         // individual near tree; admit the actual stationary capsule only on
         // positively Clear. Compute once, consume next dispatch/save.
-        play.normal_foot_ready=None;play.normal_station_parked=None;
-        let source_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&view.center.is_some()&&play.history_ready&&play.snow_ready
+        play.normal_foot_ready=None;play.normal_station_parked=None;play.snow_motion_stamp=None;
+        // The owner-tree reader independently checked the actual pending
+        // current pair before constructing any alternative collision prefix.
+        // Its stamp below remains separate from all normal/action readers.
+        let motion_candidate=!play.snow_ready&&play.snow_motion_prior.is_some()&&!menu
+            &&play.bridge.role()==SessionRole::Solo&&play.bridge.station_solo_world().is_some()
+            &&!play.bridge.local_split_selected()&&!play.bridge.station_solo_pending();
+        let source_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&view.center.is_some()&&play.history_ready&&(play.snow_ready||motion_candidate)
             && !play.fatal_visual&&play.bridge.fault().is_none()&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
             && play.bridge.guest_session()==play.object_guest_session;
         if source_ready{
             let station=selected_station_body_world(&play.bridge).is_some();
             let seated=station&&gate.as_deref().zip(fleet.as_deref()).is_some_and(|(g,f)|g.owns_seat(play,f));
-            if seated{
+            if seated&&play.snow_ready{
                 // No on-foot stamp while current actual selected seat drives.
                 normal_ready=normal_body_current(play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref());
-            }else if let Some(stamp)=normal_foot_stamp(play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref()){
+            }else if !seated&&let Some(stamp)=normal_foot_stamp(play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref()){
                 let margin=native_owner_trees::curve_margin(stamp.foot,stamp.foot,stamp.height_m,play.bridge.runtime().settings());
                 if let Some((collision,margin))=hd.as_deref().zip(margin){
                     let inside=collision.sweep_foot(stamp.world,stamp.view,stamp.foot,stamp.foot,stamp.height_m,0.30,margin);
@@ -2814,7 +2820,8 @@ fn book_visibility(
                     })}else{None};
                     let support_clear=if station||play.bridge.hd_combined_network_terms().is_some(){!view.support.movement_blocked(stamp.foot,stamp.foot,stamp.height_m,0.)}else{!view.support.blocked(stamp.foot)};
                     if !inside.blocked()&&support_clear&&(!station||parked.is_some()){
-                        play.normal_foot_ready=Some(stamp);play.normal_station_parked=parked;normal_ready=true;
+                        if play.snow_ready {play.normal_foot_ready=Some(stamp);play.normal_station_parked=parked;normal_ready=true;}
+                        else if motion_candidate&&let Some(parked)=parked{play.snow_motion_stamp=Some((stamp,parked));motion_ready=true;}
                     }
                 }
             }
@@ -2822,14 +2829,20 @@ fn book_visibility(
     }
     let combined_current=play.as_ref().is_none_or(|p|p.bridge.hd_combined_network_terms().is_none()
         ||combined_static.as_ref().is_some_and(|s|s.matches(p,pilot.frame)));
-    normal_ready&=combined_current;
+    normal_ready&=combined_current;motion_ready&=combined_current;
     let (entity,camera,layers,transform)=&mut *camera;
     // Do not blank an already admitted stationary local scene merely because
     // its actual same-owner snow shell awaits the next exact mesh. Physics,
     // input, heat and progression still consume only normal_ready above.
     let optical_snow=snow_optical.observe(play.as_deref(),&pilot,&view,&stream,snow.as_deref(),loading.as_deref(),
-        &rows,&meshes,fleet.as_deref(),transform,menu,normal_ready,
+        &rows,&meshes,fleet.as_deref(),transform,menu,normal_ready,motion_ready,
         owner.camera_layers.is_none()&&layers.is_none_or(|l|l.intersects(&RenderLayers::layer(0))));
+    if let Some(play)=play.as_deref_mut(){
+        play.snow_motion_prior=snow_optical.motion_prior();
+        // No physical-only step if its actual visible witness was revoked;
+        // the next input/dispatch cannot use an isolated stale prefix.
+        if !optical_snow||!motion_ready{play.snow_motion_stamp=None;}
+    }
     if menu||(selected&&!normal_ready&&!optical_snow) {
         if owner.camera_layers.is_none() {owner.camera_layers=Some((*layers).cloned());}
         commands.entity(*entity).insert(RenderLayers::none());

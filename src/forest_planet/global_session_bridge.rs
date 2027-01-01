@@ -3556,6 +3556,35 @@ impl GlobalSessionBridge {
         Ok(())
     }
 
+    /// Selected V2 local station's narrowly separated physical-only step
+    /// while old visual snow remains resident. Current native collision stamp
+    /// is checked by the caller; this independently binds the real owner and
+    /// current authority before accessing the same rollback-safe integrator.
+    /// No normal session/economy/tool/extended-frame tick occurs here.
+    pub(crate) fn step_selected_solo_snow_motion(
+        &mut self,world:WorldIdentity,source:u64,terrain:&ForestTerrain,support:&WorldSupport,
+        movement:MovementInput,dt_s:f64,obstacle:impl FnMut(DVec3,DVec3,f64)->bool,
+    )->Result<crate::global_gameplay_runtime::MovementOnlyTick,String>{
+        self.validate_frame(terrain,dt_s)?;
+        if self.role()!=SessionRole::Solo||self.local_split_selected()
+            ||self.station_solo_pending||self.station_solo_seated
+            ||self.station_solo_world!=Some(world)||self.extended_authority!=Some(world)
+            ||self.source_sequence()!=Some(source)||self.extended_active_frame.is_some()
+            ||self.hd_sandbox_world().is_some()||self.confirmed_world_time().is_none()
+            ||!terrain.selected_planet_recipe().is_some_and(|r|r.version()==2)
+            ||self.surface().is_none_or(|f|!f.is_compact()||!self.profile.matches_frost_geometry(f)){
+            return Err("foreign/stale selected Solo pending-snow movement owner".into());
+        }
+        // Defensive action boundary: no jump, sprint, posture transition,
+        // tool/Jetpack input or newly admitted effect. Body heading and
+        // ordinary walking use the existing exact swept terrain integrator.
+        let movement=MovementInput{forward:movement.forward,right:movement.right,
+            yaw_rad:movement.yaw_rad,pitch_rad:movement.pitch_rad,
+            crouch:self.runtime.movement().crouched(),..Default::default()};
+        self.invalidate_configured_scene();
+        self.runtime.step_movement_only_with_evidence_and_sweep(terrain,support,movement,dt_s.min(0.20),obstacle)
+    }
+
     /// Actual unified Solo scene boundary. The caller supplies the current
     /// propagated native scene query and frame, not a purported hit, camera,
     /// budget or cooldown. This invokes the one existing runtime cadence and
