@@ -94,7 +94,7 @@ impl SnowAsyncResult {
             // Deliberately independent of generic timing logging. Stale
             // detached results are labelled and can never become permits.
             bevy::log::info!("E247_SNOW_PAGE_OVERFLOW_DIAGNOSTIC id={:?} frontier={} current={} selected={} staged={} scanned_cells={} vertices={} indices={} payload_bytes={} witness_bytes={} peak_held_cpu_bytes={} outer_required={} local_group_complete={} private_assets_remaining={} elapsed_us={} published=false status={:?} monolithic={:?}",
-                self.key.id,self.key.frontier,current,proof.selected,proof.staged,proof.scanned_cells,proof.vertices,proof.indices,proof.mesh_payload_bytes,proof.witness_bytes,proof.peak_held_cpu_bytes,proof.outer_required,proof.local_group_complete,proof.private_assets_remaining,proof.elapsed_us,proof.status,detail);
+                self.key.id,self.key.frontier,current,proof.selected,proof.staged,proof.scanned_cells,proof.vertices,proof.indices,proof.mesh_payload_bytes,proof.witness_bytes,proof.peak_held_cpu_bytes,proof.outer_required,proof.local_group_complete,proof.private_assets_remaining,proof.elapsed_us,proof.status,detail.detail);
         }
         if profile_enabled() {
             let (outcome, vertices, indices, refined) = match &self.candidate {
