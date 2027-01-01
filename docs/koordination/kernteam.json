@@ -2648,14 +2648,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Urgent actual user playtest fell back on roads, exact CPU active pair hits 263228 vertices and 1429920 indices, froze; prepare bounded opt-in simplified fallback source, no authority changes",
-      "updated": "2027-01-01T20:17:36+00:00"
+      "note": "ee248eb bounded visual source ready, native integration pending",
+      "updated": "2027-01-01T20:22:11+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -3267,6 +3267,16 @@
       ],
       "note": "Exact one-row lease excludes only validated active CPU job; real pending/debt and failclosed fallback retained. Only global_play edits; atomic safety, no receipt/collision/Koop changes. Coordinate typed API with pilot.",
       "updated": "2027-01-01T18:02:20+00:00"
+    },
+    {
+      "task": "SNOW-BOUNDED-TEST-FIXTURE-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/robot_visuals/native_ground.rs"
+      ],
+      "note": "One field in existing test-only SnowResident initializer for explicit bounded visual provenance",
+      "updated": "2027-01-01T20:22:14+00:00"
     }
   ],
   "acks": [
@@ -3509,9 +3519,12 @@
     "doti-b82bfae7e45d",
     "doti-27905c5b7a0e",
     "doti-9009779c8850",
-    "doti-c14cd5e8d624"
+    "doti-c14cd5e8d624",
+    "doti-bbab65cba296",
+    "doti-2c7b967b8055",
+    "doti-61622fa99d53"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T20:17:38+00:00"
+  "reported_at": "2027-01-01T20:22:15+00:00"
 }
