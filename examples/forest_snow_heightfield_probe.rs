@@ -36,9 +36,40 @@ const WALL_STAGES:[(&str,usize,bool,bool);5]=[
     ("zero-wall-shadow",2,true,true),("frozen-wall-shadow",1,true,true),
     ("mixed-wall-no-shadow-repeat",0,true,false),
 ];
+/// Read-only geometric opportunity count. No emitted segment or shader
+/// record is changed. Each hypothetical span would still need a separate
+/// exact per-cell sign guard; a common endpoint is not authorization to merge.
+fn report_collinear_potential(records:&[global_snow_heightfield::SnowContourWallRecord]){
+    use std::collections::BTreeMap;
+    use thaw::{FrostFace,FrostTileKey};
+    type Group=(FrostTileKey,u32,[u32;3],FrostFace,u8,u32,bool);
+    type Span=(u32,[f32;3],[f32;3]);
+    let mut groups:BTreeMap<Group,Vec<Span>>=BTreeMap::new();
+    let mut skipped=0usize;
+    for r in records {
+        let p=r.positive;let z=r.zero;
+        let Some((axis,line,side,along))=(if p.face!=z.face{None}else if p.x.abs_diff(z.x)==1&&p.y==z.y{Some((0,p.x.max(z.x),p.x<z.x,p.y))}else if p.y.abs_diff(z.y)==1&&p.x==z.x{Some((1,p.y.max(z.y),p.y<z.y,p.x))}else{None})else{skipped+=1;continue;};
+        groups.entry((r.owner_tile,r.source_triangle,r.support,p.face,axis,line,side)).or_default().push((along,r.bary_a,r.bary_b));
+    }
+    let common=|a:[f32;3],b:[f32;3]|a.into_iter().zip(b).all(|(x,y)|(x-y).abs()<=1e-6);
+    let mut joins=0usize;let mut ambiguous=0usize;
+    for spans in groups.values_mut(){
+        spans.sort_by_key(|s|s.0);
+        for (i,pair) in spans.windows(2).enumerate(){
+            let (ix,a,b)=pair[0];let (jx,c,d)=pair[1];
+            if ix.checked_add(1)!=Some(jx){continue;}
+            // Duplicate clipped records in the same canonical edge interval
+            // are deliberately not counted as safely coalescible candidates.
+            if (i>0&&spans[i-1].0==ix)||(i+2<spans.len()&&spans[i+2].0==jx){ambiguous+=1;continue;}
+            if common(a,c)||common(a,d)||common(b,c)||common(b,d){joins+=1;}
+        }
+    }
+    println!("SNOW_HEIGHTFIELD_WALL_COALESCE_DIAGNOSTIC actual_records={} eligible_adjacent_same_support={} hypothetical_geometric_records={} excluded_crossface_or_nonadjacent={} ambiguous_pairs={} groups={} applied=false shader_sign_proof_required=true",records.len(),joins,records.len().saturating_sub(joins),skipped,ambiguous,groups.len());
+}
 fn wall_records(page:&global_snow_heightfield::SnowHeightfieldPage,mesh:&Mesh,frame:preview_streaming_mesh::LocalFrame)->Result<Vec<global_snow_heightfield_material::SnowContourWallRecord>,String>{
     use global_snow_heightfield_material::{SnowContourWallRecord,MAX_SNOW_CONTOUR_WALL_SEGMENTS};
     let extraction=page.extract_contour_walls(None,MAX_SNOW_CONTOUR_WALL_SEGMENTS)?;
+    report_collinear_potential(&extraction.records);
     // Use the identical actual uploaded f32 top mesh support attributes, not
     // a second interpolated terrain representation.
     let Some(VertexAttributeValues::Float32x3(positions))=mesh.attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("missing exact top POSITION".into());};
