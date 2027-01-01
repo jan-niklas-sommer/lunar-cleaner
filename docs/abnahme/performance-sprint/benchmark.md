@@ -527,3 +527,116 @@ Gleicher expliziter lokaler Medium-V2-500k-Solo-Routenpräfix (RoadId(7810827526
 | 722 | 67.772 ms | Update 57.240 ms | game_decor_tick 55.576 / game_road_patch 44.374 / game_road_mesh_cpu 40.699 ms |
 
 Die CPU-Render-Lane liegt in diesen Intervallen bei ca. 6–9 ms; keine Messung der GPU-Zeit. Keine kausale A/B-Zuschreibung des Trace-Overheads: derselbe normale 3959-Build ohne Screenshot/Chrome hatte p95 13.989/p99 28.115 und vier >50 ms, max87.581. Die Diagnose weist jedoch sämtliche vier größten Hänger direkt den oben genannten realen CPU-Systemen zu. Unterphase innerhalb des Objektfrosts noch nicht bewiesen: reale Mark-Revision 0, ca.495–500 Vegetationskappen/386–438k cap-Vertices, keine Building-Reads/Dächer im Lauf. Vegetations-Quellgeometrie-Wiederverwendung und Straßen-Algorithmus separat optimieren ohne optische/physische Genauigkeit oder bisherige Null-Flimmer-Korrektur zu opfern; anschließend echten normalen Lauf und gezielt die Trace-Unterphasen erneut messen. Beleg lokal: `E353-hd-chrome-42d5e432-native.log`, private Laufkennung `road-walk-42d5e432-medium-chrome-20270101-002608219553` (chrome-cpu.json, frames.csv). Strikter Offline-Parser bestätigt tatsächlichen Exit, Archivgrößen und alle 741 Intervalle; 49/49 Python-Tests auf Agent-Branch `d5616197`.
+
+
+### 2027-01-01: closed post-plasma walk trace, and a distinct continuous-heat regression
+
+Offline inspection only; no new native run, no product acceptance. The actual
+closed Medium V2 local Solo trace `road-walk-ed82aa96-medium-chrome-20270101-015659686`
+is pinned to source `ed82aa9631d0c8f8b020112acac30d558d98bb1e` and diagnostic
+EXE SHA256 `5bc69d27e8f4976a852242f7daa1d6a15593158cf9b1000286bf319c6169dfbc`,
+the same Rust as the scoped normal two-plasma proof. Exact stage manifest SHA256
+`2d0e6b0bac5845358bb4bed0f6c8d269e6253b23ea0a8931123f4b3e73d7f0c0`.
+Private run receipt and real aggregate `E353-post-plasma-chrome-ed82aa96-native.log`:
+normal native Exit0, no external kill, trace 48,651,873 B SHA256
+`e205a3223d6073584fabc3ff69322d14dce681796ad5a45d0c8e6067da7452a0`,
+CSV 68,787 B SHA256
+`7782b482e1566a24fb8decffa60c2b647dd46ecd39c30d9d32cecfe11688ee18`.
+Exact 1235/1235 CSV/trace anchors; 209,820 events, 104,851 complete spans, five
+open end spans omitted; no malformed/mismatched ends. The strict armed-window
+parser returned `valid_bounded_route_prefix_app_timing_only`.
+
+Armed same-road prefix `RoadId(78108275263297)`, frame 482 arm, 1236 cutoff:
+754 contiguous actual intervals (483..1236), 10.0105425 s, 1280x800 focused
+AutoNoVsync, 75.321 app-FPS, p50 12.7565 / p95 14.3459 / p99 28.1359 /
+max 72.9833 ms, four >50 ms and zero >100 ms. Real movement 21.360 m /
+17.861 m net, 691 offers, one blocked, 12 road-key changes, zero gate changes
+or inactive world frames; no manual input, `route_complete=false`,
+`visual_proof=false`. Compared with prior 42d5 Chrome diagnostic (max 115.695
+ms), this run has smaller observed worst tails; not a controlled attribution
+of improvement. The normal same-source post-plasma walk (no Chrome) remains
+the separate pacing result.
+
+Use the opt-in exact subphase filter on this already closed trace:
+
+~~~powershell
+python -B tools/forest_perf/trace_play_stalls.py --trace "$run/chrome-cpu.json" --frames "$run/frames.csv" --limit 4 --include-frost-subphases
+~~~
+
+| Actual app frame | Gap (ms) | Main CPU parent (ms) | Exact nested bottleneck (ms) |
+|---|---:|---|---|
+| 1055 | 72.9833 | PostUpdate 65.6084; object frost sync 54.6238 | Building frost coatings 41.0552 (sync 41.0868); veg caps 11.5725 (derive 9.7175, source exposure 5.2512, instance surface 4.3954) |
+| 914 | 72.3044 | PostUpdate 64.8724; object frost sync 54.1692 | Building frost coatings 40.6854 (sync 40.7195); veg caps 11.3777 (derive 9.7542, source exposure 5.0838, instance surface 4.5982) |
+| 1006 | 68.4582 | Update 56.6901; decor 55.0115 | Road patch 42.4530; main road mesh 38.7285 |
+| 763 | 65.1988 | Update 55.4737; decor 53.8512 | Road patch 41.5897; main road mesh 37.9427 |
+
+These are exact same-frame inclusive CPU spans; never add parent to child or
+parallel spans, never infer GPU time, frame presentation or user-visible FPS.
+Render-thread CPU spans in those tails were 6.246..7.9764 ms. Object coating
+publication is now specifically implicated in the walking tail, with cap
+derivation a secondary cost. The two road tails had each frost subphase under
+1 ms. The new flag preserves ordinary reporting and anchor checks; 50/50
+offline Python tests pass, including clipped overlaps, nested spans, rejecting
+foreign-process subphase attribution, and retaining the default filter.
+Actual closed trace replay reproduced the table using the flag.
+
+**Separate actual continuous-heat failure:** The real interactive 1c67b8dc
+session produced 44 logged preview-audio starts: one Atem impulse and 43
+Lava-Gun continuous-loop starts (only two explicit stops). Its stderr log
+(68,620 B; SHA256
+`9e28538972445547bf620554957cdf2f11f092cfb31710b8f14c3bcf2ebc4c95`)
+has 41 contour retries and 41 matching recovered attempt-2 events, all
+chunk 18185; local frontier 2..29 and 31..43. Each retry has exactly eight
+Work-deferred triangles, zero deferred due to neighbor, mesh or complexity;
+last retry was 102/110 exact. Near the end it repeatedly took about
+0.16..0.19 s from retry to recovery. No panic or ERROR in that log; actual
+window closed normally. User recording independently shows full-screen
+visibility dropout during sustained Lava Gun use. Audio starts are not
+positive heat receipts, and logs alone do not prove which rendered frame
+dropped. The count proves repeating transient refinement, not a hard mesh
+capacity exhaustion. Retaining last actually drawable geometry through new
+frontiers is a separate correctness gate from reducing CPU walk tails.
+
+The earlier exact 1c67b8dc normal native Plasma control passed two configured
+receipts, zero blank of 534 gameplay frames, 308 strict-action physical-wait
+frames and 5 real pending motion/look offers totaling 0.2009 m / 0.05805 rad;
+source, area and clock unchanged while the motion-only permit was active.
+That was a bounded two-receipt control, actual initial chunk 18186, both
+18186/18185 atomic seam publications, not proof for every tool, sustained
+inputs, every chunk or Koop.
+
+**All-tool regression matrix, current evidence (no new acceptance):** every
+one of the 14 authoritative catalog IDs in `preview_economy.rs` and
+`global_equipment_wire.rs` must produce a positive confirmed real receipt
+under ordinary tool admission, not merely audio or a button press.
+
+| Catalog ID | Mode | Current relevant evidence |
+|---|---|---|
+| atem | direct interval | one interactive audio start only; sustained/repeated proof open |
+| feuerstock | direct interval | open |
+| feuerzeug | direct continuous | open |
+| sturmfeuerzeug | direct continuous | open |
+| bunsenbrenner | direct continuous | open |
+| unkrautbrenner | direct continuous | open |
+| doppel_unkrautbrenner | direct continuous | open |
+| flammenwerfer | direct continuous | open |
+| grosser_flammenwerfer | direct continuous | open |
+| lava_gun | direct continuous | real visibility failure, must reproduce and fix |
+| lavawerfer | configured delayed effect | open |
+| plasmapistole | configured delayed effect | open |
+| plasmagewehr | configured delayed effect | two-receipt control only; repeated/moving proof open |
+| plasmawerfer | configured delayed effect | open |
+
+Test fresh local V2 HD Solo configured-heat coverage, real purchase/equip and
+positive canonical change for each exact ID; use genuinely repeated inputs
+for interval/configured sources and sustained admitted input for continuous
+sources, including movement/look and release. Require actual frame-by-frame
+camera/layer continuity through refinement and a final real publication
+witness, not a static ready flag. Distinguish stale-pending visibility from
+strict-action collision/support eligibility. Retain prior geometry only in
+its valid world/frame/scene envelope, no weakened authority, duplicate
+credits or invented readiness. Record physical/time/receipt witnesses while
+pending; no screenshots or final visual acceptance inferred from a trace-only
+test. Use isolated fresh slots when prior large-area receipts would leave no
+valid frozen contact for the next tool. CPU-only / GPU native acceptance and
+other scope (LOD, save, Coop) are independent.

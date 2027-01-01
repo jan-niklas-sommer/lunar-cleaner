@@ -40,3 +40,24 @@ class PlayStallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ValueError): report(*self.fixture(Path(d),mismatch=True))
             with self.assertRaises(ValueError): report(*self.fixture(Path(d),unfocus=True))
+
+    def test_opt_in_exact_frost_subphase_overlaps(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace,frames=self.fixture(Path(d))
+            ev=json.loads(trace.read_text())
+            ev.extend([
+                dict(ph='X',pid=1,tid=0,cat='frost',name='forest_building_frost_sync: ',ts=20000,dur=70000),
+                dict(ph='X',pid=1,tid=0,cat='frost',name='forest_building_frost_coatings: ',ts=21000,dur=68000),
+                dict(ph='X',pid=1,tid=0,cat='frost',name='forest_vegetation_cap_derive: ',ts=215000,dur=10000),
+                dict(ph='X',pid=2,tid=0,cat='frost',name='forest_frost_scene_caps: ',ts=21000,dur=199000),
+                dict(ph='X',pid=1,tid=0,cat='frost',name='forest_unrelated: ',ts=21000,dur=199000)])
+            trace.write_text(json.dumps(ev))
+            ordinary=report(trace,frames)
+            detailed=report(trace,frames,include_frost_subphases=True)
+            self.assertEqual(ordinary['anchors'],detailed['anchors'])
+            self.assertEqual(ordinary['all_post_first_play_including_late_loading'],detailed['all_post_first_play_including_late_loading'])
+            base=ordinary['slowest'][0]['inclusive_span_overlaps']
+            extra=detailed['slowest'][0]['inclusive_span_overlaps']
+            self.assertFalse(any(x['name'].startswith('forest_') for x in base))
+            self.assertEqual([(x['name'],x['overlap_ms']) for x in extra if x['name'].startswith('forest_')],
+                [('forest_building_frost_sync',70),('forest_building_frost_coatings',68),('forest_vegetation_cap_derive',5)])

@@ -9,7 +9,12 @@ from analyze import digest, frame_stats
 from trace_analyze import FRAME_RE, parse_trace, shared_native_frame_rows
 
 
-def report(trace: Path, frames: Path, limit=6):
+FROST_SUBPHASE_PREFIXES = ('forest_frost_scene_', 'forest_building_frost_',
+                           'forest_vegetation_cap_', 'forest_vegetation_icicle_',
+                           'forest_decor_')
+
+
+def report(trace: Path, frames: Path, limit=6, include_frost_subphases=False):
     if not 1 <= limit <= 20 or trace.stat().st_size > 128 * 1024**2 or frames.stat().st_size > 8 * 1024**2:
         raise ValueError('bounded trace/CSV or slow frame count exceeded')
     with trace.open(encoding='utf-8-sig') as f:
@@ -50,7 +55,8 @@ def report(trace: Path, frames: Path, limit=6):
         start,end=anchors[frame-1],anchors[frame]
         pieces=[]
         for s in spans:
-            if s.pid!=witness['pid'] or not (s.name.startswith('game_') or s.name in interesting): continue
+            frost_subphase = include_frost_subphases and s.name.startswith(FROST_SUBPHASE_PREFIXES)
+            if s.pid!=witness['pid'] or not (s.name.startswith('game_') or s.name in interesting or frost_subphase): continue
             overlap=max(0,min(s.end,end)-max(s.start,start))
             if overlap<100: continue
             pieces.append({'name':s.name.rstrip(': '),'pid':s.pid,'tid':s.tid,'thread':names.get((s.pid,s.tid)),
@@ -69,7 +75,9 @@ def report(trace: Path, frames: Path, limit=6):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--trace',type=Path,required=True); p.add_argument('--frames',type=Path,required=True); p.add_argument('--limit',type=int,default=6)
-    a=p.parse_args(); print(json.dumps(report(a.trace,a.frames,a.limit),indent=2))
+    p.add_argument('--include-frost-subphases', action='store_true',
+                   help='include exact forest frost/decor subphase overlaps (opt-in trace build required)')
+    a=p.parse_args(); print(json.dumps(report(a.trace,a.frames,a.limit,a.include_frost_subphases),indent=2))
 
 
 if __name__=='__main__': main()
