@@ -2335,6 +2335,14 @@
       "text": "User approved six-agent opt-in GPU snow heightfield and asynchronous exact authority prototype. Main remains proven old renderer; exact scoped worktrees and fallback retained. No Voxel rewrite; coordinate any shared paths by board.",
       "commit": null,
       "at": "2027-01-01T15:56:44+00:00"
+    },
+    {
+      "id": "kernteam-aa584cf1b029",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified async opt-in source only on Main f462571b. Real same-binary Chrome A/B main cap 334ms -> all on async tasks, worst app gap 400->121ms, 3/3 true receipts both, old default still unchanged. GPU contour remains in isolated feature, actual visual controls and further proof ongoing. W1/W2 independent agreed, exact CPU target queued after snow gates if needed.",
+      "commit": "f462571b",
+      "at": "2027-01-01T16:48:59+00:00"
     }
   ],
   "claims": [
@@ -3488,9 +3496,10 @@
     "doti-dd5518bf8c1b",
     "doti-ef7d3a611fca",
     "doti-f5afe1508e75",
-    "doti-e4ee11ee5fcc"
+    "doti-e4ee11ee5fcc",
+    "doti-336d97d7d4fa"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T16:29:00+00:00"
+  "reported_at": "2027-01-01T16:49:01+00:00"
 }
