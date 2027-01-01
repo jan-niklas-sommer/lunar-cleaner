@@ -1642,7 +1642,7 @@ fn synchronize(world: &mut World) {
                 }
                 // A failed GPU upload never activates. Retire if the owner
                 // vanished; otherwise the exact existing CPU shell remains.
-                if c.upload_target.is_some(){c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{state.rejected=Some(now);retire(world,c);return;}}
+                if c.upload_target.is_some(){c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire(world,c);return;}}
                 state.candidate=Some(c);return;
             }
             if state.patch_worker.is_some(){state.candidate=Some(c);return;}
@@ -1654,7 +1654,7 @@ fn synchronize(world: &mut World) {
                 // newly validated exact current shell, never its retired ID.
                 c.key=now;
                 if !c.suppresses_fallback&&world.get::<RenderLayers>(now.fallback).is_none(){world.entity_mut(now.fallback).insert(RenderLayers::layer(0));}
-                if !c.suppresses_fallback{c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{state.rejected=Some(now);retire(world,c);return;}}
+                if !c.suppresses_fallback{c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire(world,c);return;}}
                 state.candidate=Some(c);return;
             }
             // No source gap is ever guessed. Even a zero-change receipt has
@@ -1928,6 +1928,7 @@ fn observe_gpu(
     views: Query<(&ExtractedView, &RenderVisibleEntities)>,
     masks: Res<RenderPatchState>,
     buffers: Option<Res<RenderAssets<GpuShaderBuffer>>>,
+    mut diagnostic: Local<(u64, u32, u32)>,
 ) {
     let Some(probe) = probe else {
         return;
@@ -2033,6 +2034,33 @@ fn observe_gpu(
         } else {
             r.enabled && probe.ack.load(Ordering::Acquire) == r.token
         });
+    // Bounded diagnostics of the actual render witness, not a surrogate ack.
+    // Emit only on a gate transition or every 30 failed frames for one token.
+    if r.patch.is_some() && !ready {
+        let wall_render = r.wall.as_ref().map(|w| {
+            let e = MainEntity::from(w.entity);
+            let wall_visible = views.iter().any(|(view, v)| view.retained_view_entity == key && v.classes.values().any(|c| c.entities_cpu_culling.iter().any(|(_, main)| *main == e) || c.entities_gpu_culling.contains_key(&e)));
+            let pipeline_id = specialized.get(&key).and_then(|s| s.get(&e));
+            let wall_pipeline = pipeline_id.and_then(|id|cache.get_render_pipeline(*id)).is_some();
+            let wall_binding = instances.instances.get(&e).is_some_and(|m|m.asset_id == if r.enabled {w.active}else{w.staged});
+            let buffer = buffers.as_ref().and_then(|b|b.get(w.buffer));
+            let buffer_size = buffer.map(|b|b.buffer.size());
+            let buffer_data = buffer.is_some_and(|b|b.had_data);
+            let buffer_exact = buffer_data && buffer_size == Some((w.count * SNOW_CONTOUR_WALL_RECORD_BYTES) as u64);
+            let wall_mesh = meshes.get(w.mesh).is_some();
+            let wall_staged = materials.get(w.staged).is_some();
+            let wall_active = materials.get(w.active).is_some();
+            (wall_visible,wall_pipeline,wall_binding,buffer_exact,wall_mesh,wall_staged,wall_active,buffer_size,buffer_data,pipeline_id)
+        });
+        let mut flags = u32::from(prepared) | (u32::from(actual_mask)<<1) | (u32::from(visible)<<2) | (u32::from(actual_binding)<<3) | (u32::from(pipeline)<<4) | (u32::from(actual_wall)<<5);
+        if let Some((v,p,b,s,m,st,ac,_,_,_))=wall_render.as_ref(){
+            for (i, flag) in [*v,*p,*b,*s,*m,*st,*ac].into_iter().enumerate(){flags|=u32::from(flag)<<(6+i);}
+        }
+        if diagnostic.0 != r.token || diagnostic.1 != flags || diagnostic.2 % 30 == 0 {
+            info!("SNOW_HEIGHTFIELD_PILOT gpu_ack_wait token={} target={} flags={flags:#06x} top_prepared={prepared} top_visible={visible} top_binding={actual_binding} top_pipeline={pipeline} mask_exact={actual_mask} mask_state={:?} wall_exact={actual_wall} wall_detail=(visible,pipeline,binding,buffer_exact,mesh,staged,active,bytes,data,pipeline_id):{:?} expected_wall_bytes={}",r.token,r.revision,masks.current.as_ref().map(|m|(m.revision,m.token,m.progress.is_none())),wall_render,r.wall_count*SNOW_CONTOUR_WALL_RECORD_BYTES);
+        }
+        if diagnostic.0 != r.token || diagnostic.1 != flags { *diagnostic=(r.token,flags,1); } else {diagnostic.2=diagnostic.2.saturating_add(1);}
+    }
     // Actual active QA ack requires the real render-world material binding
     // and visible pipeline after Render, not the preparatory all-discard ack.
     let wall_visibly_active = r.wall.as_ref().is_none_or(|wall| {
