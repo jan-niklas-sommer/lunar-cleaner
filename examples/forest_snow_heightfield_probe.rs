@@ -56,7 +56,7 @@ fn setup(mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,mut images:ResMut
     commands.spawn((ProbeCamera,Camera3d::default(),Transform::from_xyz(0.,2.,24.).looking_at(Vec3::ZERO,Vec3::Y)));
     // A real oblique shadow-producing light; inspect the cleared Earth and
     // adjacent positive thin snow under grazing views in the resulting PNGs.
-    commands.spawn((DirectionalLight{illuminance:15_000.,shadows_enabled:true,..default()},
+    commands.spawn((DirectionalLight{illuminance:15_000.,shadow_maps_enabled:true,..default()},
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ,-0.6,0.7,0.))));
     probe.started=Instant::now();
 }
@@ -81,7 +81,7 @@ fn update(mut commands:Commands,mut p:ResMut<Probe>,mut camera:Single<&mut Trans
     let (radius,height)=if t<8.{(24.,1.65)}else{(13.,6.)};
     let x=phase.cos()*radius;let z=phase.sin()*radius;
     let Some(eye)=surface_eye(&p.fixture,x,z,height)else{eprintln!("SNOW_HEIGHTFIELD_NATIVE_FAIL actual camera surface");p.finished=true;exit.write(AppExit::error());return;};
-    *camera=Transform::from_translation(eye).looking_at(Vec3::new(0.,0.15,0.),Vec3::Y);
+    **camera=Transform::from_translation(eye).looking_at(Vec3::new(0.,0.15,0.),Vec3::Y);
     const TIMES:[f64;5]=[0.8,2.7,5.0,7.2,9.5];
     if p.requested<TIMES.len()&&t>=TIMES[p.requested]{
         let path=p.out.join(format!("seam-grazing-{:02}.png",p.requested));
