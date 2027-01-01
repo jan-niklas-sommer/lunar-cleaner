@@ -1341,6 +1341,305 @@ impl SnowHeightfieldPage {
     }
 }
 
+/// Explicit opt-in visual approximation: straight vertical wall spanning
+/// a contiguous canonical zero/positive run. Both endpoints lie on real
+/// immutable Earth support; internal source triangle kinks are deliberately
+/// NOT split. No authority, collision, receipt or exact top coverage changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnowSimpleContourRun {
+    pub owner_tile: FrostTileKey,
+    pub positive_texel: [u32; 2],
+    pub zero_texel: [u32; 2],
+    pub length: u32,
+    pub tangent_axis: u8,
+    pub tangent_step: i8,
+    pub body_a: DVec3,
+    pub body_b: DVec3,
+    pub normal_a: DVec3,
+    pub normal_b: DVec3,
+    /// Actual page-relative canonical endpoints, including fractional
+    /// clipping at a source chunk edge. Shader must derive per-fragment
+    /// tangent texel from this coordinate, not from length*t alone.
+    pub uv_a: [f32; 2],
+    pub uv_b: [f32; 2],
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SnowSimpleContourExtraction {
+    pub rebuilt_tiles: Vec<FrostTileKey>,
+    pub records: Vec<SnowSimpleContourRun>,
+    pub candidate_edges: usize,
+}
+impl WallSupportIndex {
+    /// Resolve only the two endpoints of a whole run against the same
+    /// immutable actual Earth index. No per-cell/per-source triangle split.
+    fn simple_endpoint(
+        &self,
+        page: &SnowHeightfieldPage,
+        p: DVec2,
+    ) -> Result<(DVec3, DVec3, [f32; 2]), String> {
+        let (lo, hi) = (
+            self.bin(p - DVec2::splat(CONTOUR_EPS)),
+            self.bin(p + DVec2::splat(CONTOUR_EPS)),
+        );
+        let mut candidates = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                candidates.extend_from_slice(&self.bins[(y * self.side + x) as usize]);
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+        for id in candidates {
+            let t = &self.tris[id];
+            let Some(q) = t.chart_weights(p) else {
+                continue;
+            };
+            if q.iter().any(|&v| !v.is_finite() || v < -1e-8) {
+                continue;
+            }
+            let mut w = std::array::from_fn::<_, 3, _>(|i| q[i].max(0.) / t.major[i]);
+            let sum = w.iter().sum::<f64>();
+            if !sum.is_finite() || sum <= 0. {
+                continue;
+            }
+            for value in &mut w {
+                *value /= sum;
+            }
+            let [a, b, c] = t.ids.map(|i| page.mesh.vertices[i as usize]);
+            let body = a.body_position
+                + (b.body_position - a.body_position) * w[1]
+                + (c.body_position - a.body_position) * w[2];
+            let normal = (a.body_normal * w[0] + b.body_normal * w[1] + c.body_normal * w[2])
+                .try_normalize()
+                .ok_or("invalid simple contour normal")?;
+            let uv = [
+                (p.x / f64::from(page.rect.width)).clamp(0., 1.) as f32,
+                (p.y / f64::from(page.rect.height)).clamp(0., 1.) as f32,
+            ];
+            if !body.is_finite() {
+                return Err("invalid simple contour endpoint".into());
+            }
+            return Ok((body, normal, uv));
+        }
+        Err("unrepresented simple contour endpoint".into())
+    }
+    fn simple_run(
+        &self,
+        page: &SnowHeightfieldPage,
+        owner: FrostTileKey,
+        horizontal: bool,
+        line: u32,
+        first: u32,
+        last: u32,
+        lower_positive: bool,
+        cap: usize,
+        out: &mut Vec<SnowSimpleContourRun>,
+    ) -> Result<(), String> {
+        let (p, q) = if horizontal {
+            (
+                DVec2::new(f64::from(first) - 1., f64::from(line)),
+                DVec2::new(f64::from(last), f64::from(line)),
+            )
+        } else {
+            (
+                DVec2::new(f64::from(line), f64::from(first) - 1.),
+                DVec2::new(f64::from(line), f64::from(last)),
+            )
+        };
+        let Some((lo, hi)) = self.expected(p, q) else {
+            return Ok(());
+        };
+        // Same actual source boundary ownership as the exact renderer.
+        let axis = usize::from(horizontal); // normal coordinate (x if vertical)
+        let low = (p[axis] - self.min[axis]).abs() < CONTOUR_EPS;
+        let high = (p[axis] - self.max[axis]).abs() < CONTOUR_EPS;
+        if low || high {
+            let global = p[axis]
+                + f64::from(if axis == 0 {
+                    page.rect.x0
+                } else {
+                    page.rect.y0
+                });
+            let cube = global.abs() < CONTOUR_EPS
+                || (global - f64::from(page.resolution)).abs() < CONTOUR_EPS;
+            if (cube && !page.edge_owns_boundary[axis * 2 + usize::from(high)]) || (!cube && low) {
+                return Ok(());
+            }
+        }
+        let (mut a, mut b) = (p.lerp(q, lo), p.lerp(q, hi));
+        let tangent = 1 - axis;
+        // Remove any candidate cells with no positive-length intersection
+        // with the actual Earth chunk (integer / fractional page overlap).
+        let first = first.max((a[tangent] + CONTOUR_EPS).floor().max(0.) as u32 + 1);
+        let last = last.min((b[tangent] - CONTOUR_EPS).ceil().max(0.) as u32);
+        if first > last {
+            return Ok(());
+        }
+        let reverse = (horizontal && lower_positive) || (!horizontal && !lower_positive);
+        if reverse {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let t = if reverse { last } else { first };
+        let lower = if horizontal { [t, line] } else { [line, t] };
+        let upper = if horizontal {
+            [t, line + 1]
+        } else {
+            [line + 1, t]
+        };
+        let (positive_texel, zero_texel) = if lower_positive {
+            (lower, upper)
+        } else {
+            (upper, lower)
+        };
+        let (body_a, normal_a, uv_a) = self.simple_endpoint(page, a)?;
+        let (body_b, normal_b, uv_b) = self.simple_endpoint(page, b)?;
+        if body_a.distance_squared(body_b) <= 1e-16 {
+            return Err("degenerate simple contour run".into());
+        }
+        if out.len() >= cap {
+            return Err("simple contour run cap exceeded".into());
+        }
+        out.push(SnowSimpleContourRun {
+            owner_tile: owner,
+            positive_texel,
+            zero_texel,
+            length: last - first + 1,
+            tangent_axis: tangent as u8,
+            tangent_step: if reverse { -1 } else { 1 },
+            body_a,
+            body_b,
+            normal_a,
+            normal_b,
+            uv_a,
+            uv_b,
+        });
+        Ok(())
+    }
+}
+impl SnowHeightfieldPage {
+    /// Simplified render-only extraction, expressly separate from the exact
+    /// source-triangle contour path. Adjacent collinear zero/positive edges
+    /// become one straight run, bounded at page-local owner tile boundaries
+    /// so dirty replacement cannot disturb unrelated records. Overlapping
+    /// melts collapse naturally because only actual current mask bytes are
+    /// examined. Exact canonical sign visibility remains per fragment.
+    pub fn extract_simple_edges(
+        &self,
+        dirty: Option<&[FrostTileKey]>,
+        max_records: usize,
+    ) -> Result<SnowSimpleContourExtraction, String> {
+        let cap = max_records.min(MAX_SNOW_CONTOUR_WALL_RECORDS);
+        let support = WallSupportIndex::new(self)?;
+        let tiles = self.contour_tiles(dirty)?;
+        let mut result = SnowSimpleContourExtraction {
+            rebuilt_tiles: tiles.iter().copied().collect(),
+            ..Default::default()
+        };
+        let s = &self.tile_signs;
+        for owner in tiles {
+            let kx = owner.x * s.edge;
+            let ky = owner.y * s.edge;
+            let x0 = kx.max(self.rect.x0) - self.rect.x0 + 1;
+            let y0 = ky.max(self.rect.y0) - self.rect.y0 + 1;
+            let x1 = (kx + s.edge).min(self.rect.x0 + self.rect.width) - self.rect.x0 + 1;
+            let y1 = (ky + s.edge).min(self.rect.y0 + self.rect.height) - self.rect.y0 + 1;
+            let class = s
+                .get(owner.x, owner.y)
+                .ok_or("missing simple contour owner tile")?;
+            // Fixed tile-local scratch only: sorted (axis,line,side,tangent)
+            // signs, not individual vertex/triangle or GPU wall records.
+            let mut edges = BTreeSet::<(bool, u32, bool, u32)>::new();
+            let mut edge = |x: u32, y: u32, horizontal: bool| -> Result<(), String> {
+                let (nx, ny) = if horizontal { (x, y + 1) } else { (x + 1, y) };
+                let a = self
+                    .exact_texel(x, y)
+                    .ok_or("unrepresented simple contour scalar")?;
+                let b = self
+                    .exact_texel(nx, ny)
+                    .ok_or("unrepresented simple contour neighbor")?;
+                if (a == 0) == (b == 0) {
+                    return Ok(());
+                }
+                let ca = self
+                    .cell_at_texel(x, y)
+                    .ok_or("unrepresented simple contour identity")?;
+                let cb = self
+                    .cell_at_texel(nx, ny)
+                    .ok_or("unrepresented simple contour neighbor identity")?;
+                if ca == cb {
+                    return Err("aliased simple contour identity".into());
+                }
+                let (line, tangent) = if horizontal { (y, x) } else { (x, y) };
+                if !edges.insert((horizontal, line, a > 0, tangent)) {
+                    return Err("duplicate simple contour owner edge".into());
+                }
+                result.candidate_edges += 1;
+                if result.candidate_edges > MAX_SNOW_CONTOUR_EDGES {
+                    return Err("simple contour candidate cap exceeded".into());
+                }
+                Ok(())
+            };
+            if class == 2 {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        if x + 1 < x1 {
+                            edge(x, y, false)?;
+                        }
+                        if y + 1 < y1 {
+                            edge(x, y, true)?;
+                        }
+                    }
+                }
+            }
+            if x1 == self.rect.width + 1 || class == 2 || s.get(owner.x + 1, owner.y) != Some(class)
+            {
+                for y in y0..y1 {
+                    edge(x1 - 1, y, false)?;
+                }
+            }
+            if y1 == self.rect.height + 1
+                || class == 2
+                || s.get(owner.x, owner.y + 1) != Some(class)
+            {
+                for x in x0..x1 {
+                    edge(x, y1 - 1, true)?;
+                }
+            }
+            if x0 == 1 {
+                for y in y0..y1 {
+                    edge(0, y, false)?;
+                }
+            }
+            if y0 == 1 {
+                for x in x0..x1 {
+                    edge(x, 0, true)?;
+                }
+            }
+            let mut runs = edges.into_iter().peekable();
+            while let Some((axis, line, positive, first)) = runs.next() {
+                let mut last = first;
+                while runs.peek().is_some_and(|&(a, l, p, t)| {
+                    a == axis && l == line && p == positive && t == last + 1
+                }) {
+                    last = runs.next().expect("peeked contiguous edge").3;
+                }
+                support.simple_run(
+                    self,
+                    owner,
+                    axis,
+                    line,
+                    first,
+                    last,
+                    positive,
+                    cap,
+                    &mut result.records,
+                )?;
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1617,6 +1916,111 @@ mod tests {
         }
         assert!(!a.seam_matches(&corrupt, edge, back));
     }
+    #[test]
+    fn simplified_runs_merge_exact_current_signs_and_rebuild_only_local_owners() {
+        let terrain = ForestTerrain::new(72, 2000.).unwrap();
+        let grid = ChunkGrid::new(56).unwrap();
+        let g = geometry(&terrain, grid, grid.cell_for(DVec3::Z).unwrap());
+        let mut frost = FrostSurface::new_compact(2000., 4096).unwrap();
+        let rect = SnowHeightfieldRect::for_chunk(g.spec, frost.face_resolution()).unwrap();
+        let e = frost.tile_edge();
+        let c = FrostCell {
+            face: rect.face,
+            x: (rect.x0 + rect.width / 2) / e * e + 3,
+            y: (rect.y0 + rect.height / 2) / e * e + 3,
+        };
+        for dx in 0..3 {
+            let p = FrostCell { x: c.x + dx, ..c };
+            frost
+                .apply_disc(frost.cell_direction(p).unwrap(), 0.001, FULL_FROST)
+                .unwrap();
+        }
+        // Repeated overlapping heat cannot generate duplicate wall records.
+        frost
+            .apply_disc(frost.cell_direction(c).unwrap(), 0.001, FULL_FROST)
+            .unwrap();
+        let thin = FrostCell { y: c.y + 1, ..c };
+        frost
+            .apply_disc(frost.cell_direction(thin).unwrap(), 0.001, FULL_FROST - 1)
+            .unwrap();
+        let mut page = SnowHeightfieldPage::build_full_chunk(&g, &frost, 1).unwrap();
+        let compare = |page: &SnowHeightfieldPage| {
+            let exact = page
+                .extract_contour_walls(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+                .unwrap();
+            let simple = page
+                .extract_simple_edges(None, MAX_SNOW_CONTOUR_WALL_RECORDS)
+                .unwrap();
+            assert_eq!(simple.candidate_edges, exact.candidate_edges);
+            let expected = exact
+                .records
+                .iter()
+                .map(|r| (r.positive, r.zero))
+                .collect::<BTreeSet<_>>();
+            let mut actual = BTreeSet::new();
+            for run in &simple.records {
+                assert!(
+                    run.length > 0 && [1, -1].contains(&run.tangent_step) && run.tangent_axis <= 1
+                );
+                assert!(
+                    run.body_a.is_finite()
+                        && run.body_b.is_finite()
+                        && run.body_a.distance_squared(run.body_b) > 0.
+                );
+                assert!(
+                    (run.normal_a.length_squared() - 1.).abs() < 1e-8
+                        && (run.normal_b.length_squared() - 1.).abs() < 1e-8
+                );
+                for i in 0..run.length {
+                    let mut p = run.positive_texel;
+                    let mut z = run.zero_texel;
+                    let a = run.tangent_axis as usize;
+                    p[a] = (i64::from(p[a]) + i64::from(run.tangent_step) * i64::from(i)) as u32;
+                    z[a] = (i64::from(z[a]) + i64::from(run.tangent_step) * i64::from(i)) as u32;
+                    assert!(page.exact_texel(p[0], p[1]).unwrap() > 0);
+                    assert_eq!(page.exact_texel(z[0], z[1]), Some(0));
+                    assert!(
+                        actual.insert((
+                            page.cell_at_texel(p[0], p[1]).unwrap(),
+                            page.cell_at_texel(z[0], z[1]).unwrap()
+                        )),
+                        "duplicate canonical run edge"
+                    );
+                }
+            }
+            assert_eq!(actual, expected);
+            simple
+        };
+        let first = compare(&page);
+        assert_eq!(first.candidate_edges, 8);
+        assert_eq!(first.records.len(), 4);
+        assert!(page.extract_simple_edges(None, 1).is_err());
+        let next = FrostCell { x: c.x + 3, ..c };
+        let delta = frost
+            .apply_disc(frost.cell_direction(next).unwrap(), 0.001, FULL_FROST)
+            .unwrap();
+        let dirty = delta
+            .changed_tiles
+            .iter()
+            .map(|t| t.key)
+            .collect::<Vec<_>>();
+        page.refresh_dirty_tiles(&frost, &dirty, 2).unwrap();
+        let local = page
+            .extract_simple_edges(Some(&dirty), MAX_SNOW_CONTOUR_WALL_RECORDS)
+            .unwrap();
+        let full = compare(&page);
+        assert_eq!(full.candidate_edges, 10);
+        assert_eq!(full.records.len(), 4);
+        assert!(local.rebuilt_tiles.len() <= 9);
+        let mut rebuilt = first
+            .records
+            .into_iter()
+            .filter(|r| !local.rebuilt_tiles.contains(&r.owner_tile))
+            .collect::<Vec<_>>();
+        rebuilt.extend(local.records);
+        assert_eq!(rebuilt, full.records);
+    }
+
     #[test]
     fn live_boundary_certificate_checks_actual_padded_halo_not_interior_samples() {
         let grid = ChunkGrid::new(56).unwrap();
