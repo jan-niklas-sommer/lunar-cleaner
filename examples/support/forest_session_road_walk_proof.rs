@@ -463,7 +463,8 @@ enum VisualReceiver{Ground,Object,Vegetation}
 struct VisualContinuity{
     target:Option<VisualReceiver>,expected:u64,ground:u64,object:u64,blocked:u64,miss:u64,unavailable:u64,drawn:u64,
     missing:u64,bad_endpoint:u64,bad_mount:u64,mount_jump:u64,invalid_read:u64,positive_object_ticks:u64,positive_objects:u64,
-    last_object_target:Option<ObjectFrostContact>,last_mount:Option<(Vec3,Vec3,DVec3,bool)>,
+    neutral_prefix:u64,object_points:std::collections::VecDeque<DVec3>,
+    last_object_target:Option<ObjectFrostContact>,last_mount:Option<(u32,Vec3,Vec3,DVec3,bool)>,
     tick_target:Option<(u32,global_session_bridge::SessionHeatTarget)>,started:bool,held_samples:u64,
     first_failure:bool,first_screenshot:bool,last_ok:Option<bool>,
 }
@@ -894,20 +895,30 @@ fn burst_object(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,forward:DVe
         HeatTarget::Object(hit) if !tree_only||hit.site.surface==global_object_frost::ObjectSurface::VegetationSnow=>Some(hit),_=>None,
     }
 }
-fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed:Option<DVec3>,tree_only:bool)->Option<DVec3>{
+fn fresh_object_point(point:DVec3,recent:&std::collections::VecDeque<DVec3>)->bool{
+    point.is_finite()&&recent.iter().all(|p|point.distance(*p)>=0.28)
+}
+fn burst_object_survey(world:&World,scene:&SceneContactQuery<'_,'_>,id:&str,seed:Option<DVec3>,tree_only:bool,
+    recent:&std::collections::VecDeque<DVec3>,round:u64)->Option<DVec3>{
     let play=world.get_resource::<NativeSessionPlay>()?;let pilot=world.get_resource::<Pilot>()?;
     let eye=play.bridge.runtime().camera();let d=pilot.dir.try_normalize()?;
     let forward=pilot.heading.try_normalize()?;let right=forward.cross(d).try_normalize()?;
     // Preserve the actual receiver as long as it is still the first visible
     // contact. Survey a deterministic finite fan around the real player,
     // never teleport, spawn geometry or use a synthetic target.
-    if let Some(hit)=seed.and_then(|p|burst_object(world,scene,id,p-eye.origin_body,tree_only)){return Some(hit.live_body_point);}
-    if let Some(hit)=burst_object(world,scene,id,eye.forward,tree_only){return Some(hit.live_body_point);}
-    for pitch in [0.0f64,0.22,-0.22,0.45,-0.45,0.65]{
-        for angle in [0.0f64,0.35,-0.35,0.75,-0.75,1.3,-1.3,1.9,-1.9,2.55,-2.55,std::f64::consts::PI]{
-            let f=(forward*angle.cos()+right*angle.sin())*pitch.cos()+d*pitch.sin();
-            if let Some(hit)=burst_object(world,scene,id,f,tree_only){return Some(hit.live_body_point);}
-        }
+    if let Some(hit)=seed.and_then(|p|burst_object(world,scene,id,p-eye.origin_body,tree_only)).filter(|h|fresh_object_point(h.live_body_point,recent)){return Some(hit.live_body_point);}
+    if let Some(hit)=burst_object(world,scene,id,eye.forward,tree_only).filter(|h|fresh_object_point(h.live_body_point,recent)){return Some(hit.live_body_point);}
+    // Each frame sees a different bounded ray bank. Include small angular
+    // offsets so a real roof/vegetation cap can be swept after its first
+    // local mark clears. Only actual fresh first-contact rays qualify.
+    let pitches=[0.0f64,0.10,-0.10,0.22,-0.22,0.45,-0.45,0.65];
+    let angles=[0.0f64,0.04,-0.04,0.12,-0.12,0.35,-0.35,0.75,-0.75,1.3,-1.3,1.9,-1.9,2.55,-2.55,std::f64::consts::PI];
+    let n=pitches.len()*angles.len();
+    for i in 0..16{
+        let idx=((round as usize).wrapping_mul(16)+i)%n;
+        let pitch=pitches[idx/angles.len()];let angle=angles[idx%angles.len()];
+        let f=(forward*angle.cos()+right*angle.sin())*pitch.cos()+d*pitch.sin();
+        if let Some(hit)=burst_object(world,scene,id,f,tree_only).filter(|h|fresh_object_point(h.live_body_point,recent)){return Some(hit.live_body_point);}
     }
     None
 }
@@ -1004,12 +1015,11 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                 // If the previous target is already cleared, acquire a new
                 // authentic first contact; otherwise maintain held aim.
                 candidate=if object_mode{
-                    if phase==HeatPhase::Burst&&p.frames%15!=0{
-                        // Preserve the last actual target as an aim hint until
-                        // a bounded re-survey; only the real current contact
-                        // and draw below earn any visual or mark evidence.
-                        p.target.and_then(|target|burst_object(world,&scene,&p.tool,target-camera.origin_body,tree_only).map(|h|h.live_body_point)).or(p.target)
-                    }else{burst_object_survey(world,&scene,&p.tool,p.target,tree_only)}
+                    let recent=&p.burst.as_ref().unwrap().visual.object_points;
+                    // A spent actual mark cannot remain the indefinite aim
+                    // hint. Reacquire a distinct nearby real receiver; no
+                    // stale target is accepted when the current ray blocks.
+                    burst_object_survey(world,&scene,&p.tool,p.target,tree_only,recent,p.frames)
                 }else{p.target.and_then(|target|{
                     let aim=(target-camera.origin_body).try_normalize()?;
                     burst_ground(world,&scene,&p.tool,aim,foot,remote).map(|(_,hit)|hit.point)
@@ -1042,6 +1052,11 @@ fn burst_steer(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
             p.shot_base=Some(before);p.chunk=Some(foot);p.set(HeatPhase::Burst);
             println!("ALL_TOOL_PROOF burst_start tool={} actual_foot={foot:?} target={candidate:?} source={} area={} remote_required={remote}",p.tool,before.source,before.area);
             begin=true;
+        }else if phase==HeatPhase::Burst&&object_mode&&candidate.is_none(){
+            // Sweep within the same real held foot/camera envelope when no
+            // eligible object has been reacquired. Blocked/miss remain
+            // honest samples; the survey rotates and tries another bank.
+            offer.yaw_rad=0.45*dt;
         }else if phase==HeatPhase::Seek&&candidate.is_none(){
             // Real normal Homebase access corridor. No synthetic placement
             // or teleport is permitted to reach a short-tool frozen patch.
@@ -1149,6 +1164,10 @@ fn burst_tick(p:&mut HeatProof,play:&NativeSessionPlay,tick:&ControlsTick,stream
         if object_changes>0{
             if p.phase!=HeatPhase::Burst||!b.held_button{return Err("actual object change after trigger release".into());}
             b.visual.positive_object_ticks+=1;b.visual.positive_objects+=object_changes;
+            if let Some(hit)=b.visual.last_object_target{
+                if b.visual.object_points.len()>=24{b.visual.object_points.pop_front();}
+                b.visual.object_points.push_back(hit.live_body_point);
+            }
             println!("HEAT_VISUAL_PROOF object_receipt actual_changes={object_changes} source={} area={} contact={:?}",now.source,now.area,b.visual.last_object_target);
         }
     }
@@ -1209,6 +1228,14 @@ fn heat_shot(world:&mut World,p:&mut HeatProof,kind:&str)->Option<CaptureReceipt
 /// Actual local paint after the existing draw/late-object gate and native
 /// camera visibility; accepted receipt, raw held and drawable geometry are
 /// independent observations. A blocked or missed ray is not a missing hit.
+fn exact_neutral_prefix(start:Vec3,end:Vec3,receiver:Vec3,width:f32,authored_width:f32)->bool{
+    // Only a genuinely visible shorter segment on the current receiver ray
+    // may count. No stale point, through-wall extension or expanded width.
+    let full=receiver-start;let len=full.length();let Some(dir)=full.try_normalize()else{return false;};
+    let prefix=end-start;let along=prefix.dot(dir);let side=(prefix-dir*along).length();
+    start.is_finite()&&end.is_finite()&&receiver.is_finite()&&len.is_finite()&&width.is_finite()&&authored_width.is_finite()
+        &&along>0.015&&along<len-0.002&&side<=0.015&&width>0.&&width<=authored_width+1e-4
+}
 fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,actual:HeatBaseline){
     let Some(b)=p.burst.as_mut().filter(|b|b.visual.target.is_some())else{return;};
     let v=&mut b.visual;
@@ -1237,7 +1264,7 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
     if !read_current{v.invalid_read+=1;}
     let mut fail=matches!(contact,None|Some(ToolContact::Unavailable))||!read_current;
     let mut endpoint_ok=false;let mut mount_ok=false;let mut jump=false;let mut draw=false;
-    let mut local_count=0;let mut end_error=None;let mut mount_scale=None;
+    let mut local_count=0;let mut end_error=None;let mut mount_scale=None;let mut neutral=false;
     if let Some((point,object))=expected{
         v.expected+=1;if object{v.object+=1;}else{v.ground+=1;}
         let strokes=global_tool_presentation::native_visible_local_strokes(world);
@@ -1259,12 +1286,14 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
                     // rig for clipping safety. Only a stable body-space
                     // receiver makes a discontinuous scale/eye-space jump a
                     // fault, never ordinary camera motion or target change.
-                    if let Some((old_offset,old_scale,old_point,old_object))=v.last_mount{
-                        if old_object==object&&old_point.distance(point)<0.10{
-                            jump=offset.distance(old_offset)>0.08||scale.distance(old_scale)>0.12;
+                    if let Some((old_native,old_offset,old_scale,old_point,old_object))=v.last_mount{
+                        let target_delta=old_point.distance(point);let offset_delta=offset.distance(old_offset);let scale_delta=scale.distance(old_scale);
+                        if old_object==object&&target_delta<0.10{
+                            jump=offset_delta>0.08||scale_delta>0.12;
+                            if jump{println!("HEAT_VISUAL_PROOF mount_jump native_frame={native} previous_native_frame={old_native} receiver_object={object} old_point={old_point:?} current_point={point:?} target_delta={target_delta} old_offset={old_offset:?} current_offset={offset:?} offset_delta={offset_delta} old_scale={old_scale:?} current_scale={scale:?} scale_delta={scale_delta}");}
                         }
                     }
-                    v.last_mount=Some((offset,scale,point,object));
+                    v.last_mount=Some((native,offset,scale,point,object));
                 }
             }
         }
@@ -1273,27 +1302,35 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
                 .map(|(_,_,v)|std::array::from_fn::<bool,2,_>(|i|strokes[i].as_ref().is_some_and(|s|v.entities.values().any(|ids|ids.contains(&s.entity)))))).unwrap_or([false;2]);
         if let Some(read)=read.as_ref(){
             let local_point=read.frame.body_to_local(point).as_vec3();
+            let planned=global_tool_presentation::native_object_strokes(world);
             for (i,stroke) in strokes.into_iter().enumerate(){let Some(stroke)=stroke else{continue;};
                 // Only real successfully uploaded local paint slots are in
                 // this read. Remote/projectile extras cannot count as beam.
                 let visible=visible_slots[i];
                 let actual_mesh=world.get::<Mesh3d>(stroke.entity).is_some_and(|m|m.0.id()==stroke.mesh)
                     &&world.get_resource::<Assets<Mesh>>().and_then(|a|a.get(stroke.mesh)).is_some_and(|m|m.count_vertices()>2&&m.indices().is_some_and(|i|i.len()>2));
-                if !visible||!actual_mesh||world.get::<Visibility>(stroke.entity)!=Some(&Visibility::Inherited)
+                if !visible||!actual_mesh||stroke.native_frame!=native||stroke.id!=p.tool||world.get::<Visibility>(stroke.entity)!=Some(&Visibility::Inherited)
                     ||!world.get::<InheritedVisibility>(stroke.entity).is_some_and(|v|v.get()){continue;}
                 local_count+=1;draw=true;
                 let error=stroke.end.distance(local_point);end_error=Some(error);
                 let outlet=mounted.and_then(|m|m.outlet_local);
-                endpoint_ok|=error<=0.05&&stroke.object_receiver==object&&stroke.width.is_finite()&&stroke.width>0.
+                let start_ok=stroke.object_receiver==object&&stroke.width.is_finite()&&stroke.width>0.
                     &&stroke.start.is_finite()&&stroke.end.is_finite()&&outlet.is_some_and(|out|stroke.outlet.distance(out)<0.01&&stroke.start.distance(out)<0.03);
+                let full=start_ok&&error<=0.05;
+                let short=start_ok&&object&&!stroke.impact_receiver&&planned[i].is_some_and(|j|
+                    j.tip.distance(stroke.outlet)<0.01&&j.start.distance(stroke.start)<0.03&&exact_neutral_prefix(stroke.start,stroke.end,local_point,stroke.width,j.width));
+                // Full path still requires actual exact current endpoint.
+                // A proven neutral prefix can only be shorter, collinear,
+                // no impact, same outlet/slot and original width bound.
+                endpoint_ok|=full||short;neutral|=short&&!full;
             }
         }
-        if draw{v.drawn+=1;}else{v.missing+=1;}
+        if draw{v.drawn+=1;}else{v.missing+=1;}if neutral{v.neutral_prefix+=1;}
         if !endpoint_ok{v.bad_endpoint+=1;}if !mount_ok{v.bad_mount+=1;}if jump{v.mount_jump+=1;}
         fail|=!draw||!endpoint_ok||!mount_ok||jump;
     }else{v.last_mount=None;}
     if v.target.is_some()&&(!v.last_ok.is_some_and(|ok|ok==!fail)||fail&&!v.first_failure){
-        println!("HEAT_VISUAL_PROOF transition native_frame={native} source={} held=true observed_held={} tick_target={tick:?} current_contact={contact:?} expected={expected:?} drawn={draw} local_slots={local_count} endpoint_ok={endpoint_ok} endpoint_error={end_error:?} mount_ok={mount_ok} mount_scale={mount_scale:?} jump={jump} okay={}",actual.source,read.as_ref().is_some_and(|r|r.held),!fail);
+        println!("HEAT_VISUAL_PROOF transition native_frame={native} source={} held=true observed_held={} tick_target={tick:?} current_contact={contact:?} expected={expected:?} drawn={draw} local_slots={local_count} endpoint_ok={endpoint_ok} endpoint_error={end_error:?} mount_ok={mount_ok} mount_scale={mount_scale:?} jump={jump} neutral_prefix={neutral} okay={}",actual.source,read.as_ref().is_some_and(|r|r.held),!fail);
         v.last_ok=Some(!fail);
     }
     let first=fail&&!v.first_failure;if first{v.first_failure=true;}
@@ -1309,11 +1346,16 @@ fn heat_finish(world:&mut World,p:&mut HeatProof,ok:bool,reason:&str){
     let mut ok=ok;let mut timing_error=None;
     if let Some(v)=p.burst.as_ref().map(|b|&b.visual).filter(|v|v.target.is_some()){
         let visual_ok=v.passed();ok&=visual_ok;
-        println!("HEAT_VISUAL_PROOF RESULT pass={visual_ok} receiver={:?} expected={} ground={} object={} blocked={} miss={} unavailable={} drawn={} missing={} bad_endpoint={} bad_mount={} mount_jump={} invalid_read={} positive_object_ticks={} positive_objects={} first_screenshot={}",v.target,v.expected,v.ground,v.object,v.blocked,v.miss,v.unavailable,v.drawn,v.missing,v.bad_endpoint,v.bad_mount,v.mount_jump,v.invalid_read,v.positive_object_ticks,v.positive_objects,v.first_screenshot);
+        println!("HEAT_VISUAL_PROOF RESULT pass={visual_ok} receiver={:?} expected={} ground={} object={} blocked={} miss={} unavailable={} drawn={} missing={} bad_endpoint={} bad_mount={} mount_jump={} invalid_read={} neutral_prefix={} positive_object_ticks={} positive_objects={} first_screenshot={}",v.target,v.expected,v.ground,v.object,v.blocked,v.miss,v.unavailable,v.drawn,v.missing,v.bad_endpoint,v.bad_mount,v.mount_jump,v.invalid_read,v.neutral_prefix,v.positive_object_ticks,v.positive_objects,v.first_screenshot);
     }
     if p.hud.enabled{
-        let h=&p.hud;let hud_pass=h.passed(p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Control));ok&=hud_pass;
-        println!("HEAT_HUD_PROOF RESULT pass={hud_pass} expected={} clean={} pending_expected={} pending_clean={} blank={} all_missing={} snapshot_missing={} layout_missing={} pending_blank={} world_visible_blank={} physical_wait_blank={} longest_blank={} first_screenshot={} inspection=ecs_drawable_not_pixel_assertion",h.expected,h.clean,h.pending,h.pending_clean,h.blank,h.all_missing,h.snapshot_missing,h.layout_missing,h.pending_blank,h.world_visible_blank,h.physical_wait_blank,h.longest_blank,h.first_screenshot);
+        let h=&p.hud;
+        // Object-only marks never imply a ground-mesh pending interval.
+        // Retain every real HUD visibility/content check, but no invented
+        // ground pending witness if the isolated run had no ground receipt.
+        let no_ground_pending_required=p.burst.as_ref().is_some_and(|b|b.mode==BurstMode::Control||b.visual.object_mode()&&b.hits.is_empty());
+        let hud_pass=h.passed(no_ground_pending_required);ok&=hud_pass;
+        println!("HEAT_HUD_PROOF RESULT pass={hud_pass} expected={} clean={} pending_expected={} pending_clean={} blank={} all_missing={} snapshot_missing={} layout_missing={} pending_blank={} world_visible_blank={} physical_wait_blank={} longest_blank={} first_screenshot={} no_ground_pending_required={no_ground_pending_required} inspection=ecs_drawable_not_pixel_assertion",h.expected,h.clean,h.pending,h.pending_clean,h.blank,h.all_missing,h.snapshot_missing,h.layout_missing,h.pending_blank,h.world_visible_blank,h.physical_wait_blank,h.longest_blank,h.first_screenshot);
     }
     if let Some(b)=p.burst.as_ref().filter(|b|b.mode!=BurstMode::Quick){
         let path=p.out.join("heat-timing.tsv");
@@ -2056,6 +2098,33 @@ fn observe(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn visual_neutral_prefix_requires_real_shorter_collinear_bounded_geometry(){
+        use super::*;
+        let start=Vec3::ZERO;let receiver=Vec3::X*4.;
+        assert!(exact_neutral_prefix(start,Vec3::X*2.,receiver,0.2,0.3));
+        assert!(!exact_neutral_prefix(start,receiver,receiver,0.2,0.3));
+        assert!(!exact_neutral_prefix(start,Vec3::X*4.1,receiver,0.2,0.3));
+        assert!(!exact_neutral_prefix(start,Vec3::X*2.+Vec3::Y*0.1,receiver,0.2,0.3));
+        assert!(!exact_neutral_prefix(start,Vec3::X*2.,receiver,0.4,0.3));
+        assert!(!exact_neutral_prefix(start,Vec3::X*0.001,receiver,0.2,0.3));
+    }
+    #[test]
+    fn object_only_hud_still_requires_every_real_expected_frame_and_visual_draw(){
+        use super::*;
+        let mut h=HudContinuity{enabled:true,expected:20,clean:20,..default()};
+        assert!(h.passed(true));assert!(!h.passed(false));h.clean-=1;h.blank+=1;assert!(!h.passed(true));
+        let mut v=VisualContinuity{target:Some(VisualReceiver::Object),expected:17,object:17,positive_object_ticks:1,missing:17,..default()};
+        assert!(!v.passed());v.expected=20;v.object=20;v.missing=0;v.drawn=20;assert!(v.passed());
+        v.invalid_read=1;assert!(!v.passed());
+    }
+    #[test]
+    fn object_aim_rejects_spent_nearby_mark_but_not_other_actual_regions(){
+        use super::*;
+        let recent=std::collections::VecDeque::from([DVec3::ZERO]);
+        assert!(!fresh_object_point(DVec3::X*0.1,&recent));assert!(fresh_object_point(DVec3::X*0.4,&recent));
+        assert!(!fresh_object_point(DVec3::splat(f64::NAN),&recent));
+    }
     use super::*;
     fn gates(active: bool) -> Gates {
         Gates {

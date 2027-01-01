@@ -211,7 +211,7 @@ pub(crate) struct NativeObjectStrokeRead{
 /// Full receiver paint retains the actual original plane. A neutral prefix
 /// is a bounded current optical path only: no impact accent or heat receipt.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub(crate) enum NativeObjectStrokePermit{Full,NeutralPrefix{end:Vec3,width:f32}}
+pub(crate) enum NativeObjectStrokePermit{Full,NeutralPrefix{end:Vec3,width:f32,ray_only:bool}}
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct NativeVisibleLocalStroke{
     pub entity:Entity,pub mesh:AssetId<Mesh>,pub native_frame:u32,pub id:&'static str,
@@ -236,7 +236,7 @@ pub(crate) fn native_visible_local_strokes(world:&World)->[Option<NativeVisibleL
     out
 }
 fn permitted_local(mut j:Jet,permit:NativeObjectStrokePermit)->Option<Jet>{
-    if let NativeObjectStrokePermit::NeutralPrefix{end,width}=permit{
+    if let NativeObjectStrokePermit::NeutralPrefix{end,width,ray_only}=permit{
         let len=j.start.distance(end);
         if !end.is_finite()||!len.is_finite()||len<=0.015||len>=j.start.distance(j.end)
             ||!width.is_finite()||width<=0.||width>j.radius*2.{return None;}
@@ -244,6 +244,7 @@ fn permitted_local(mut j:Jet,permit:NativeObjectStrokePermit)->Option<Jet>{
         j.dir=(j.end-j.start).try_normalize()?;
         j.side=j.dir.cross(Vec3::Y).normalize_or(j.dir.any_orthonormal_vector());j.up=j.side.cross(j.dir);
         j.radius=width*0.5;j.normal=None;j.hot=false;j.flash=0.;
+        if ray_only{j.reduced=true;} // bounded small core only, no detached material
     }
     Some(j)
 }
@@ -345,10 +346,10 @@ mod neutral_stroke_tests{
         let j=Jet{row:9,start:Vec3::ZERO,end:Vec3::X*5.,dir:Vec3::X,side:Vec3::Z,up:Vec3::Y,
             radius:0.3,age:1.,alpha:1.,quality:3,reduced:false,normal:Some(-Vec3::X),hot:true,flash:1.};
         let end=Vec3::new(2.,0.2,0.);
-        let n=permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.2}).unwrap();
+        let n=permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.2,ray_only:false}).unwrap();
         assert_eq!(n.end,end);assert_eq!(n.radius,0.1);assert_eq!(n.age,j.age);assert_eq!(n.alpha,j.alpha);
         assert!(n.normal.is_none()&&!n.hot&&n.flash==0.);
-        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end:Vec3::X*6.,width:0.2}).is_none());
-        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.7}).is_none());
+        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end:Vec3::X*6.,width:0.2,ray_only:false}).is_none());
+        assert!(permitted_local(j,NativeObjectStrokePermit::NeutralPrefix{end,width:0.7,ray_only:false}).is_none());
     }
 }

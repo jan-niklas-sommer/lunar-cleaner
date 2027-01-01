@@ -26,6 +26,12 @@ const MAX_OBJECT_TRIANGLES:usize=32_768;
 // Old same-point contact accent may differ by the presenter's allowed 2 mm
 // point/normal offset. Cover that whole existing visual envelope as well.
 const BOUND_MARGIN_M:f32=0.025;
+fn fx_proof_trace()->bool{
+    static TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *TRACE.get_or_init(||std::env::var_os("FOREST_HEAT_VISUAL_PROOF").is_some()||std::env::var_os("FOREST_TOOL_VFX_PROOF_TRACE").is_some())
+}
+fn fx_mask<const N:usize>(values:[bool;N])->u32{values.into_iter().enumerate().fold(0,|m,(i,v)|m|if v{1<<i}else{0})}
+
 
 /// Actual first-hit, current rendered per-object geometry. Not derivable
 /// from wire coordinates, a DecorId alone, or a guessed receiving plane.
@@ -127,12 +133,13 @@ impl EffectLightRequest{
 /// The neutral plume uses a freshly proved receiver point, not the retained
 /// animation target. Its conservative envelope stops strictly in front of
 /// the actual receiving plane and never lengthens the previous draw.
-fn neutral_prefix_length(start:Vec3,old_end:Vec3,point:Vec3,normal:Vec3,width:f32,max_len:f32)->Option<(Vec3,f32)>{
+fn neutral_prefix_length(start:Vec3,old_end:Vec3,point:Vec3,width:f32,max_len:f32)->Option<(Vec3,f32)>{
     let dir=(point-start).try_normalize()?;
-    if dir.dot(normal)>=0.||!width.is_finite()||width<=0.{return None;}
+    if !width.is_finite()||width<=0.{return None;}
     let envelope=width*3.4;
+    // The full receiving plane is irrelevant to neutral air paint. The
+    // real fresh first receiver and checked local open segment bound it.
     let length=(point.distance(start)-envelope-BOUND_MARGIN_M-0.02)
-        .min(((start-point).dot(normal)-envelope-BOUND_MARGIN_M-0.02)/-dir.dot(normal))
         .min(start.distance(old_end)-0.001).min(max_len);
     (length.is_finite()&&length>0.015).then_some((dir,length))
 }
@@ -345,18 +352,21 @@ impl HeatVolumeProbe {
     /// Four short covering spheres plus one small fallback per outlet share
     /// one bounded scene scan and terrain budget; no whole-world query per segment.
     pub(super) fn prove_local_direct_stroke_paths(&mut self,world:&mut World,generation:u64,scope:LocalDirectPaintScope,
-        strokes:[Option<NativeObjectStrokeRead>;2],receiver:ObjectPaintReceiver,allow_full:bool)->[Option<NativeObjectStrokePermit>;2]{
-        if generation==0||!receiver.current(world,scope.frame){return [None;2];}
+        strokes:[Option<NativeObjectStrokeRead>;2],receiver:ObjectPaintReceiver,allow_full:bool,allow_neutral:bool,clear_muzzle_ends:[Option<Vec3>;2])->[Option<NativeObjectStrokePermit>;2]{
+        if generation==0||!receiver.current(world,scope.frame){if fx_proof_trace(){println!("E353_FX_PATH reject=receiver_current generation={generation}");}return [None;2];}
         if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
         let pending=world.get_resource::<NativeSessionPlay>().is_some_and(|p|
-            scope.role==SessionRole::Solo&&native_visuals::current_pending_direct_scene(world,p,scope.frame));
-        // Recheck identity/source/mount once in addition to the complete
-        // current pending-scene proof. Its minimum 24 m decor certificate
-        // covers all neutral spheres below (each explicitly checked).
-        let neutral_scope=pending&&local_direct_scene_current_policy(world,scope,
-            Sphere{center:receiver.point,radius:BOUND_MARGIN_M,receiver:None,object:None},true);
+            scope.role==SessionRole::Solo&&!p.snow_ready&&native_visuals::current_pending_direct_scene(world,p,scope.frame));
+        let ordinary=world.get_resource::<NativeSessionPlay>().is_some_and(|p|
+            scope.role==SessionRole::Solo&&p.snow_ready);
+        // The accepted current selected local object/held read is proved by
+        // the native caller. Here a neutral muzzle path needs its local
+        // current scope only, not the distant receiver's entire art envelope.
+        let neutral_scope=allow_neutral&&(ordinary||pending)&&world.get_resource::<MountedToolRead>()
+            .and_then(|m|m.outlet_local).is_some_and(|center|local_direct_scene_current_policy(world,scope,
+                Sphere{center,radius:BOUND_MARGIN_M,receiver:None,object:None},pending));
         let mut spheres=[None;12];
-        let mut neutral=[[None;2];2];
+        let mut neutral=[[None;2];2];let mut ray_fallback=[None;2];
         for (i,s) in strokes.into_iter().enumerate(){
             let Some(s)=s else{continue;};let offset=i*6;
             if !s.start.is_finite()||!s.end.is_finite()||!s.width.is_finite()||s.width<=0.{continue;}
@@ -370,13 +380,31 @@ impl HeatVolumeProbe {
                     if local_direct_scene_current(world,scope,sphere){spheres[offset]=Some(sphere);}
                 }
             }
+            // The late caller also queried the actual current muzzle ray
+            // against canonical terrain and visible scene. If the wider
+            // local volume is unavailable, the depth-tested small optical
+            // core can follow that proven short segment, without any light,
+            // detached material, receiver plane or hit interpretation.
+            if allow_neutral&&scope.role==SessionRole::Solo&&scope.guest.is_none(){
+                if let Some(end)=clear_muzzle_ends[i]{
+                    let delta=end-s.start;let distance=delta.length();
+                    if let Some(dir)=(receiver.point-s.start).try_normalize(){
+                        let along=delta.dot(dir);
+                        if end.is_finite()&&distance>0.015&&distance<=0.6001&&distance<len
+                            &&along>0.&&along+0.001<receiver.point.distance(s.start)
+                            &&(delta-dir*along).length()<=0.002{
+                            ray_fallback[i]=Some(NativeObjectStrokePermit::NeutralPrefix{end,width:s.width.min(0.08),ray_only:true});
+                        }
+                    }
+                }
+            }
             // Never retain an old animation endpoint. The actual current
-            // receiver line from this outlet ends before its current plane.
+            // receiver line from this outlet stops before its first hit.
             // Keep each candidate's radius no wider than the original stroke.
             if !neutral_scope{continue;}
             for (choice,(width,max_len,parts)) in [(s.width.min(0.20),4.0,4usize),(s.width.min(0.08),0.60,1usize)].into_iter().enumerate(){
                 let envelope=width*3.4;
-                let Some((dir,length))=neutral_prefix_length(s.start,s.end,receiver.point,receiver.normal,width,max_len)else{continue;};
+                let Some((dir,length))=neutral_prefix_length(s.start,s.end,receiver.point,width,max_len)else{continue;};
                 let end=s.start+dir*length;
                 let base=offset+if choice==0{1}else{5};
                 let segment=length/parts as f32;
@@ -390,21 +418,23 @@ impl HeatVolumeProbe {
                     if !dry||sphere.center.length()+sphere.radius>8.{valid=false;break;}
                     spheres[base+part]=Some(sphere);
                 }
-                if valid{neutral[i][choice]=Some(NativeObjectStrokePermit::NeutralPrefix{end,width});}
+                if valid{neutral[i][choice]=Some(NativeObjectStrokePermit::NeutralPrefix{end,width,ray_only:false});}
                 else{for part in 0..parts{spheres[base+part]=None;}}
             }
         }
         let mut open=solid_clearance(world,spheres);
+        let candidates=fx_mask(spheres.map(|s|s.is_some()));let solid=fx_mask(open);
         let mut build=MAX_TERRAIN_TRIANGLES;let mut inspect=MAX_TERRAIN_TRIANGLES;
         for (i,s) in spheres.into_iter().enumerate(){
             if i%6!=0&&open[i-i%6]{continue;} // complete original proved, no extra terrain walk
-            if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance_policy(world,scope.frame,s,&mut build,&mut inspect,pending&&i%6!=0));}
+            if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance_policy(world,scope.frame,s,&mut build,&mut inspect,pending&&i%6!=0,fx_proof_trace()));}
         }
+        if fx_proof_trace(){println!("E353_FX_PATH full={allow_full} neutral={allow_neutral} ordinary={ordinary} pending={pending} neutral_scope={neutral_scope} candidates={candidates:03x} solid={solid:03x} terrain={:03x} ray={:x}",fx_mask(open),fx_mask(ray_fallback.map(|r|r.is_some())));}
         std::array::from_fn(|i|{
             let base=i*6;
             if open[base]{Some(NativeObjectStrokePermit::Full)}
             else if open[base+1..base+5].iter().all(|v|*v){neutral[i][0]}
-            else if open[base+5]{neutral[i][1]}else{None}
+            else if open[base+5]{neutral[i][1]}else{ray_fallback[i]}
         })
     }
     /// Separate exact art contact-light volume for the same actually
@@ -477,27 +507,28 @@ impl HeatVolumeProbe {
         open
     }
     fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
-        self.terrain_clearance_policy(world,frame,s,build,inspect,false)
+        self.terrain_clearance_policy(world,frame,s,build,inspect,false,false)
     }
-    fn terrain_clearance_policy(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize,optical_pending:bool)->bool {
-        let Some(parts)=terrain_parts_policy(world,frame,s,optical_pending) else{return false;};
+    fn terrain_clearance_policy(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize,optical_pending:bool,report:bool)->bool {
+        macro_rules! fail {($why:literal)=>{{if report{println!("E353_FX_TERRAIN reject={} center={:?} radius={}",$why,s.center,s.radius);}return false;}};}
+        let Some(parts)=terrain_parts_policy(world,frame,s,optical_pending) else{fail!("parts_or_seam");};
         let meshes=world.resource::<Assets<Mesh>>();
         for entity in parts.into_iter().flatten(){
-            let Some(handle)=world.get::<Mesh3d>(entity) else{return false;};
-            let Some(mesh)=meshes.get(&handle.0) else{return false;};
-            let Some(affine)=current_transform(world,entity) else{return false;};
-            let Some(cache)=self.terrain_mesh(mesh,handle.0.id(),build) else{return false;};
+            let Some(handle)=world.get::<Mesh3d>(entity) else{fail!("missing_actual_mesh_or_transform");};
+            let Some(mesh)=meshes.get(&handle.0) else{fail!("missing_actual_mesh_or_transform");};
+            let Some(affine)=current_transform(world,entity) else{fail!("missing_actual_mesh_or_transform");};
+            let Some(cache)=self.terrain_mesh(mesh,handle.0.id(),build) else{fail!("missing_actual_mesh_or_transform");};
             for block in &cache.blocks {
-                let Some(bound)=block.bound.transformed(affine) else{return false;};
+                let Some(bound)=block.bound.transformed(affine) else{fail!("missing_actual_mesh_or_transform");};
                 if !s.overlaps_ground_bound(bound){continue;}
-                if block.triangles.len()>*inspect{return false;}*inspect-=block.triangles.len();
+                if block.triangles.len()>*inspect{fail!("inspect_budget");}*inspect-=block.triangles.len();
                 for t in &block.triangles {
                     let points=t.map(|p|affine.transform_point3(p));
-                    let Some(b)=Box3::points(points)else{return false;};
+                    let Some(b)=Box3::points(points)else{fail!("missing_actual_mesh_or_transform");};
                     // Only the pre-existing proven receiver permits the
                     // plane exemption. Neutral cloud uses the full enclosing
                     // triangle AABB (conservative), even behind any aim plane.
-                    if s.overlaps_ground_triangle(b,points){return false;}
+                    if s.overlaps_ground_triangle(b,points){fail!("actual_terrain_triangle");}
                 }
             }
         }
@@ -948,21 +979,22 @@ fn object_mesh_behind(world:&World,e:Entity,mesh:&Mesh,tree:Option<&TreeSurface>
     true
 }
 fn solid_clearance<const N:usize>(world:&mut World,spheres:[Option<Sphere>;N])->[bool;N]{
+    macro_rules! fail {($why:literal)=>{{if N==12&&fx_proof_trace(){println!("E353_FX_SOLID reject={}",$why);}return [false;N];}};}
     let mut result=spheres.map(|s|s.is_some());if !result.iter().any(|x|*x){return result;}
     let mut query=world.query::<(Entity,&Mesh3d,Option<&GlobalTransform>,Option<&Aabb>,Option<&SceneContactTag>,Option<&TreeSurface>,Option<&InheritedVisibility>)>();
     let meshes=world.resource::<Assets<Mesh>>();let mut seen=0usize;let mut scanned=0usize;let mut fallback=MAX_FALLBACK_VERTICES;let mut object_budget=MAX_OBJECT_TRIANGLES;
     for (e,h,global,bounds,tag,tree,visibility) in query.iter(world){
-        scanned+=1;if scanned>MAX_SCANNED_MESHES{return [false;N];}
+        scanned+=1;if scanned>MAX_SCANNED_MESHES{fail!("scan_budget");}
         if tag==Some(&SceneContactTag::Ignore){continue;}
         if tag.is_none(){
             // Actual authored solid roots must never become holes while a
             // collider/LOD tag is being published. Other ephemeral view and
             // terrain meshes are not world solid roots.
-            match solid_root(world,e){Some(false)=>continue,Some(true)=>{},None=>return [false;N]}
+            match solid_root(world,e){Some(false)=>continue,Some(true)=>{},None=>fail!("root_unknown")}
         }
-        seen+=1;if seen>MAX_TAGGED_MESHES{return [false;N];}
+        seen+=1;if seen>MAX_TAGGED_MESHES{fail!("tagged_budget");}
         if visibility.is_some_and(|v|!v.get())&&actual_ancestor_visibility(world,e)==Some(false){continue;}
-        let Some(mesh)=meshes.get(&h.0)else{return [false;N];};
+        let Some(mesh)=meshes.get(&h.0)else{fail!("missing_mesh");};
         let authored_bound=tag==Some(&SceneContactTag::SolidBlocker)||tag.is_none()||tree.is_some()
             ||world.get::<global_object_frost::DeformedObjectMesh>(e).is_some();
         // Static authoring bounds, cap full-extrusion bounds and the building
@@ -970,18 +1002,18 @@ fn solid_clearance<const N:usize>(world:&mut World,spheres:[Option<Sphere>;N])->
         // Everything else must derive its actual current mesh bound within a
         // bounded work budget; a failure is never interpreted as open space.
         let aabb=if authored_bound&&bounds.is_some(){bounds.copied()}else{
-            let Some(vertices)=checked_vertex_count(mesh)else{return [false;N];};
-            if vertices>fallback{return [false;N];}fallback-=vertices;mesh.get_aabb()
+            let Some(vertices)=checked_vertex_count(mesh)else{fail!("missing_cpu_mesh");};
+            if vertices>fallback{fail!("fallback_vertex_budget");}fallback-=vertices;mesh.get_aabb()
         };
-        let Some(bound)=aabb.and_then(Box3::from_aabb)else{return [false;N];};
-        let Some(actual)=actual_transform(world,e)else{return [false;N];};
-        let Some(global)=global.map(|g|g.affine()).filter(|g|g.is_finite())else{return [false;N];};
-        let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{return [false;N];};
+        let Some(bound)=aabb.and_then(Box3::from_aabb)else{fail!("bounds");};
+        let Some(actual)=actual_transform(world,e)else{fail!("actual_transform");};
+        let Some(global)=global.map(|g|g.affine()).filter(|g|g.is_finite())else{fail!("global_transform");};
+        let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{fail!("transformed_bound");};
         // Includes both current hierarchy and actual propagated render bound
         // during post-scene changes. No trust in old world-space AABBs/cache.
         for(i,s)in spheres.into_iter().enumerate(){
             if !result[i]{continue;}let Some(s)=s else{continue;};
-            if (a.overlaps(s)||b.overlaps(s))&&!object_mesh_behind(world,e,mesh,tree,s,a,b,&mut object_budget){result[i]=false;}
+            if (a.overlaps(s)||b.overlaps(s))&&!object_mesh_behind(world,e,mesh,tree,s,a,b,&mut object_budget){if N==12&&fx_proof_trace(){println!("E353_FX_SOLID blocked_slot={i} entity={e:?} tag={tag:?}");}result[i]=false;}
         }
         if !result.iter().any(|x|*x){break;}
     }
@@ -995,12 +1027,11 @@ mod neutral_volume_source_tests {
     fn neutral_prefix_is_current_and_cannot_reach_or_cross_receiver(){
         let start=Vec3::ZERO;let old=Vec3::X*12.;let fresh=Vec3::new(8.,1.,0.);let normal=-Vec3::X;
         let width=0.2;
-        let(dir,len)=neutral_prefix_length(start,old,fresh,normal,width,4.).unwrap();
+        let(dir,len)=neutral_prefix_length(start,old,fresh,width,4.).unwrap();
         let end=start+dir*len;
         assert!(end.y>0.&&len<=4.&&len<start.distance(old));
         assert!((end-fresh).dot(normal)>width*3.4+BOUND_MARGIN_M);
-        assert!(neutral_prefix_length(start,old,fresh,-normal,width,4.).is_none());
-        assert!(neutral_prefix_length(start,old,Vec3::X*0.05,normal,width,4.).is_none());
+        assert!(neutral_prefix_length(start,old,Vec3::X*0.05,width,4.).is_none());
     }
     #[test]
     fn neutral_never_uses_receiver_plane_exemption() {

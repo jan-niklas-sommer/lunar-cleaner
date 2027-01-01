@@ -210,7 +210,7 @@ fn safe_release_scale(target:f32,previous:f32,dt:f32)->f32{
     // Pull in instantly to avoid a newly close receiver. Only ease the
     // return outward; every intermediate mount is inside the current proof.
     if !previous.is_finite()||previous<=0.||!dt.is_finite()||dt<0.{return target;}
-    target.min(previous+3.0*dt.min(0.10))
+    target.min(previous+(3.0*dt.min(0.10)).min(0.045))
 }
 
 pub(super) fn pose(
@@ -385,6 +385,7 @@ mod safe_mount_scale_tests{
     fn shrink_is_immediate_and_recovery_never_exceeds_current_safe_scale(){
         assert_eq!(safe_release_scale(0.2,1.,0.01),0.2);
         assert!((safe_release_scale(1.,0.2,0.01)-0.23).abs()<1e-6);
-        assert_eq!(safe_release_scale(0.25,0.2,0.1),0.25);
+        assert_eq!(safe_release_scale(0.23,0.2,0.1),0.23);
+        assert!((safe_release_scale(1.,0.2,0.10)-0.245).abs()<1e-6);
     }
 }
