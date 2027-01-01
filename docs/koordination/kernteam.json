@@ -2295,6 +2295,14 @@
       "text": "Full forest_planet_global_play test target compile blocked by 8 existing unrelated fixture errors: forest_snow_pages.rs:1226 planet_size import, fleet/houses_test.rs:183 and trees_test.rs:136 SnowDirtyQueue, robot_visuals/native_ground.rs:443 and native_capture.rs:193/211 stale GlobeSnow/SnowDirtyQueue, ice_shell/mod.rs:446 AssetMut reference, global_configured_heat.rs:308 missing RuntimeHeatAim. Normal product builds pass; isolated forest_global_story_cpu actual 37 tests pass. Please coordinate test fixture corrections separately, no foreign changes made.",
       "commit": "0f458c53",
       "at": "2027-01-01T13:00:13+00:00"
+    },
+    {
+      "id": "kernteam-fccded1d92c9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Shared performance board appended actual HUD/Chrome/CPU and latest user beam/Plasma/roof work; exact source scopes and remaining native gates recorded. No competing A1/A3 changes or worldpack implementation.",
+      "commit": "09844f07",
+      "at": "2027-01-01T13:36:28+00:00"
     }
   ],
   "claims": [
@@ -3391,9 +3399,10 @@
     "doti-065dcd9763b8",
     "doti-ba789aaa34ec",
     "doti-57d0871562e4",
-    "doti-9b45ba9ebf10"
+    "doti-9b45ba9ebf10",
+    "doti-9bed084c56dd"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-01T13:32:45+00:00"
+  "reported_at": "2027-01-01T13:36:31+00:00"
 }
