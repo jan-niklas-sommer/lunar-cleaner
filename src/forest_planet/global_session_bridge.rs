@@ -1116,7 +1116,7 @@ struct SoloGroundInFlight {
     event:DueConfiguredHeat,
 }
 fn async_ground_stamp_current(stamp:GroundThawStamp,world:Option<WorldIdentity>,owner:ConfiguredHeatOwner,source:u64,serial:u64)->bool {
-    world==Some(stamp.world)&&owner.actor==stamp.actor&&owner.mount_generation==stamp.mount_generation
+    world.map(|id|(id.epoch,id.profile))==Some(stamp.world)&&owner.actor==stamp.actor&&owner.mount_generation==stamp.mount_generation
         &&source==stamp.source&&serial==stamp.serial
 }
 #[cfg(test)]
@@ -1126,7 +1126,7 @@ mod async_ground_owner_tests {
     fn detached_result_requires_exact_world_epoch_profile_mount_serial_and_source(){
         let world=WorldIdentity{epoch:3,profile:7};
         let owner=ConfiguredHeatOwner{actor:2,mount_generation:4};
-        let stamp=GroundThawStamp{world,actor:owner.actor,mount_generation:owner.mount_generation,serial:9,source:11};
+        let stamp=GroundThawStamp{world:(world.epoch,world.profile),actor:owner.actor,mount_generation:owner.mount_generation,serial:9,source:11};
         assert!(async_ground_stamp_current(stamp,Some(world),owner,11,9));
         assert!(!async_ground_stamp_current(stamp,None,owner,11,9));
         assert!(!async_ground_stamp_current(stamp,Some(WorldIdentity{epoch:4,..world}),owner,11,9));
@@ -3957,7 +3957,7 @@ impl GlobalSessionBridge {
                 let a=event.aim();
                 let mut applied_async_stamp=None;
                 let result=if let Some(id)=async_world{
-                    let stamp=GroundThawStamp{world:id,actor:owner.actor,mount_generation:owner.mount_generation,
+                    let stamp=GroundThawStamp{world:(id.epoch,id.profile),actor:owner.actor,mount_generation:owner.mount_generation,
                         serial:event.serial(),source:story.last_source_sequence()};
                     let prepared=prepare_due_configured_heat(world,scene,terrain,frost,economy,body(a),a.snow_depth_m,
                         event.pulse(),event.observed_path_m());
