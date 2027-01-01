@@ -95,3 +95,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:05 UTC – Doti – B8 LOD dependency memo
 - Candidate a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46, only global_streaming_render.rs. Exact directed memo/cache blocked graph, invalidates on activation/publish; original complete BTreeSet closure and snow gates preserved. Four authored Rust tests incl. 240-chain expected 28920→240 expansions; no actual benchmark. Rustfmt parse+diff green.
 - Next own E349 shop/fleet UI small performance and presentation package.
+
+### 2027-01-01 14:09 UTC – Doti – H5/B17 UI comparison and hidden Fleet HUD
+- Candidate d48b03c7ba1257390a3f8fbc5c368e0c97e2089f. Truthful current→selected label, no false inequality; same unit bars/cadence. Hidden modern foot Fleet cards skip formatting/layout, actual viewport maintained. Two syntax checks/diff green, authored regression tests not run. Latest approved artwork unchanged.
+- Next H1 Graphics page actual status, no central camera changes.

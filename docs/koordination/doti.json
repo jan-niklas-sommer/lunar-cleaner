@@ -1775,6 +1775,14 @@
       "text": "B8 source a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46 on sequential feature. Directed staged/active edge dependency memo, proven blockers propagate only to actual predecessors, invalidated after each activation and each publish; original complete closure, order and snow gates preserved. Four authored tests incl. expected 240-chain 28,920 to 240 expansions, exhaustive 3-node directed graphs; Rustfmt parse+diff green, actual tests NOT run. Next H5 + B17 in own E349 shop/fleet UI scope, no foreign runtime edits.",
       "commit": "a5b9bd7c60fb8f70d1ca3082f970a0831b6c2f46",
       "at": "2027-01-01T14:05:31+00:00"
+    },
+    {
+      "id": "doti-aee42ec74b89",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "H5/B17 source d48b03c7ba1257390a3f8fbc5c368e0c97e2089f on sequential feature. Neutral Current→selected comparator, actual bars/cadence unchanged, hidden modern foot Fleet HUD skips unnecessary formatting/layout, active/legacy/viewport preserved. Two files, parse/diff green, authored comparisons/32 visibility combinations not actually run. H3 effective binding followup separate. Next disjoint H1 actual graphics status native page correct, no central camera/settings edits.",
+      "commit": "d48b03c7ba1257390a3f8fbc5c368e0c97e2089f",
+      "at": "2027-01-01T14:09:37+00:00"
     }
   ],
   "claims": [
@@ -2633,8 +2641,8 @@
     },
     {
       "task": "E349-SHOP-UX",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/shop_pages.rs",
         "src/forest_planet/fleet/hud.rs",
@@ -2643,8 +2651,8 @@
         "tickets/E349.md",
         "examples/support/forest_session_industry_runtime.rs"
       ],
-      "note": "Next serial small H5 truthful shop compare neutral separator and B17 visible Fleet HUD formatting optimization, only shop_pages.rs and fleet/hud.rs; preserve latest approved UI art, control/authority and native visibility. No industry/runtime changes in this package.",
-      "updated": "2027-01-01T14:05:30+00:00"
+      "note": "d48b03c7 H5 neutral comparison and B17 skip hidden modern Fleet UI work. Authored comparison/visibility tests, rustfmt parse/diff green; native visual and actual Rust tests pending.",
+      "updated": "2027-01-01T14:09:35+00:00"
     },
     {
       "task": "PERF-V1-LARGE-WETNESS",
@@ -2679,6 +2687,16 @@
       ],
       "note": "b852ba27 source identity cache; actual full validator result keyed strong Arc identity and thickness bits, all current/authority unchanged. Static rustfmt/diff+authored test; core actual tests pending.",
       "updated": "2027-01-01T14:00:26+00:00"
+    },
+    {
+      "task": "PERF-H1-GRAPHICS-STATUS-DOT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_graphics_status.rs"
+      ],
+      "note": "Fix actual native Graphics page readback status and last confirmed scene witness, no fake live confirmation. Only own unreserved file; no central camera/settings changes.",
+      "updated": "2027-01-01T14:09:36+00:00"
     }
   ],
   "acks": [
@@ -2764,5 +2782,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T14:05:31+00:00"
+  "reported_at": "2027-01-01T14:09:38+00:00"
 }
