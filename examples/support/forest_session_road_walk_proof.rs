@@ -1256,17 +1256,21 @@ fn visual_continuity(world:&mut World,p:&mut HeatProof,eligible:bool,native:u32,
     let tick=v.tick_target.filter(|(frame,_)|*frame==native).map(|(_,target)|target);
     let contact=read.as_ref().map(|r|r.contact);
     let transition_target=read.as_ref().and_then(|r|r.neutral_transition_target);
-    let late_kind=matches!(contact,Some(ToolContact::Blocked{..}|ToolContact::Miss));
+    let blocked_or_miss=matches!(contact,Some(ToolContact::Blocked{..}|ToolContact::Miss));
     let earlier_object=matches!(tick,Some(global_session_bridge::SessionHeatTarget::Object(_)));
-    // A real late re-resolve may change an earlier object into a blocker
-    // or free aim. It must not be checked against the obsolete receiver or
-    // silently dropped: verify the explicitly certified current muzzle path.
-    let transition=late_kind&&transition_target.is_some_and(DVec3::is_finite);
-    let uncertified=transition_target.is_some_and(|p|!p.is_finite()||!late_kind)
-        ||late_kind&&earlier_object&&transition_target.is_none();
+    // A real late re-resolve may change an earlier object into a blocker,
+    // free aim or actual ground (including exposed ground). Only the explicit
+    // current target certifies a short neutral transition, never old contact.
+    let transition=transition_target.is_some_and(|p|p.is_finite()&&match contact{
+        Some(ToolContact::Ground{contact,..})=>p.distance(contact.point)<=0.02,
+        Some(ToolContact::Blocked{..}|ToolContact::Miss)=>true,
+        _=>false,
+    });
+    let uncertified=transition_target.is_some()&&!transition
+        ||blocked_or_miss&&earlier_object&&transition_target.is_none();
     if uncertified{v.transition_uncertified+=1;}
     let expected=match contact{
-        Some(ToolContact::Ground{contact,..})=>Some((contact.point,false,false)),
+        Some(ToolContact::Ground{contact,..})=>Some((transition_target.filter(|_|transition).unwrap_or(contact.point),false,transition)),
         Some(ToolContact::Object{point,..})=>Some((point,true,false)),
         Some(ToolContact::Blocked{..})=>{v.blocked+=1;transition_target.filter(|_|transition).map(|p|(p,false,true))},
         Some(ToolContact::Miss)=>{v.miss+=1;transition_target.filter(|_|transition).map(|p|(p,false,true))},

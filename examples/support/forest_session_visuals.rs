@@ -617,6 +617,13 @@ fn continuous_direct_visual_held(play:&NativeSessionPlay,tool:&preview_economy::
     play.audio_pending_interval&&play.audio_pending_held
         &&selected_local_snow_motion_owner(play).is_some()&&continuous_direct_tool(tool)
 }
+// The actual normal admitted held view can also have no optical target in
+// one frame (e.g. no runtime slice resolves it). This permits a fresh late
+// read only; it never replaces the dispatch's actual receipt or cadence.
+fn continuous_late_aim_allowed(play:&NativeSessionPlay,tool:&preview_economy::ForestTool)->bool{
+    continuous_direct_tool(tool)&&selected_local_snow_motion_owner(play).is_some()
+        &&(play.snow_ready||continuous_direct_visual_held(play,tool))
+}
 /// Only for current presentation, never an authority / receipt witness.
 /// The existing retained drawable pair is independently checked with the
 /// actual same-world admitted body; do not make a pending shell current.
@@ -636,12 +643,13 @@ pub(super) fn current_pending_direct_scene(world:&World,play:&NativeSessionPlay,
         let stream=world.get_resource::<GlobalStreamRender>().ok_or("stream")?;
         let view=world.get_resource::<WorldView>().ok_or("view")?;
         let tool=play.bridge.economy().ok_or("economy")?.selected();
-        if !play.audio_pending_held||!continuous_direct_tool(tool)||selected_local_snow_motion_owner(play).is_none(){
+        if !continuous_direct_tool(tool)||selected_local_snow_motion_owner(play).is_none()
+            ||(!play.snow_ready&&!play.audio_pending_held){
             return Err("held-owner");
         }
         if !p.captured||p.frame!=frame||stream.frame()!=frame{return Err("capture-frame");}
         if view.center!=Some(p.dir)||!stream.observers_ready(){return Err("observer");}
-        if current_local_snow_motion_prior(play,p,world.get_resource::<GlobeSnow>()).is_none(){return Err("motion-prior");}
+        if !play.snow_ready&&current_local_snow_motion_prior(play,p,world.get_resource::<GlobeSnow>()).is_none(){return Err("motion-prior");}
         if play.shop||!world.get_resource::<cozy_menu::FieldState>().ok_or("book")?.is_hidden()
             ||world.get_resource::<native_interface::NativeMapFrame>().ok_or("map")?.blocks_input()
             ||world.get_resource::<fleet::Fleet>().is_none_or(|f|f.seated()||f.garage_open())
@@ -688,7 +696,7 @@ struct LateDirectAim{
     native_frame:u32,source:u64,selected:usize,world:replica::WorldIdentity,
     marks:ObjectPresentationStamp,input:ToolFrameInput,
 }
-/// Only the withheld cadence needs this new current read-only receiver. Use
+/// Only a genuine held view lacking a current target needs this read-only receiver. Use
 /// the existing genuine resolver (same canonical frost/first live receiver),
 /// not a guessed endpoint or a cached old ray. No trigger or pulse returned.
 fn pending_direct_contact(world:&World,scene:&SceneContactQuery,play:&NativeSessionPlay,input:ToolFrameInput)
@@ -732,7 +740,7 @@ fn resolve_late_pending_direct(world:&mut World,contacts:&mut bevy::ecs::system:
         if world.get_resource::<bevy::diagnostic::FrameCount>().map(|f|f.0)!=Some(request.native_frame)
             ||play.bridge.source_sequence()!=Some(request.source)||play.bridge.station_solo_world()!=Some(request.world)
             ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(request.marks)
-            ||e.selected_index()!=request.selected||!continuous_direct_visual_held(&play,e.selected())
+            ||e.selected_index()!=request.selected||!continuous_late_aim_allowed(&play,e.selected())
             ||!input.held||input.trigger||input.fresh_pulse||!matches!(input.contact,ToolContact::Unavailable){
             visual_gate(world,"late-aim","request-scope");return;
         }
@@ -1016,7 +1024,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                     // only after the actual current object frame publication
                     // in PostUpdate; no stale Update-stage receiver may
                     // become a free ray or impact.
-                    let late_request=(guest_focused&&input.held&&continuous_direct_visual_held(&play,e.selected())
+                    let late_request=(guest_focused&&input.held&&continuous_late_aim_allowed(&play,e.selected())
                         &&matches!(input.contact,ToolContact::Unavailable)&&!input.trigger&&!input.fresh_pulse).then(||{
                         Some(LateDirectAim{native_frame:world.get_resource::<bevy::diagnostic::FrameCount>()?.0,
                             source:play.bridge.source_sequence()?,selected:e.selected_index(),world:play.bridge.station_solo_world()?,
@@ -1340,6 +1348,19 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
                     .then(||c.aim.forward.try_normalize().map(|dir|c.aim.origin+dir*distance_m)).flatten();
                 let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,play.bridge.surface()?,
                     c.scope.frame,strokes,mount,target);
+                transition=Some((contact,pair,ends,target_local));return None;
+            }
+            Ok(HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)) if local_neutral=>{
+                // The old object can recede far enough to reveal genuine
+                // canonical ground this same frame. Keep the actual new
+                // first contact, not the old object or any prior impact.
+                // This is still only a neutral outlet prefix; the next
+                // authoritative ground receipt is independent.
+                let frost=play.bridge.surface()?;
+                let sample=view.terrain.sample(g.direction)?;
+                let contact=ToolContact::Ground{contact:g,normal:sample.normal,snow_present:frost.frost_at(g.direction)?>0};
+                let (pair,ends,target_local)=transition_muzzle_paths(world,&scene,&view.terrain,frost,
+                    c.scope.frame,strokes,mount,Some(g.point));
                 transition=Some((contact,pair,ends,target_local));return None;
             }
             Ok(HeatTarget::Miss) if local_neutral=>{
