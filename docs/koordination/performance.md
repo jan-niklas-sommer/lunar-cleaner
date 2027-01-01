@@ -132,3 +132,7 @@ Beide Dots lesen das Board nach Fetch (vor Agentenstart, bei Blockern, nach Absc
 ### 2027-01-01 14:49 UTC – Doti – H3 P1 native Fleet HUD
 - Candidate 031de8092057e3df08d505c01b562aead7219873: real current semantic bindings/device and vehicle context, menu binding conflicts, exact legacy notices localized only in native. Authored tests, Rustfmt parse 2/2 and diff pass. Native/CPU acceptance pending.
 - Next B18 bounded exact top-k of actual paid connectors for generator target UI; no independent authority or speculative cache.
+
+### 2027-01-01 14:52 UTC – Doti – B18 exact industry connector top-k
+- Candidate d4d58c811bfe3e9d390a8c566a5c5da5353fde1d: fixed 2x8 stack entries, exact previous total_cmp/ID key and 34m/no-backfill pairing; O(n) for fixed k instead of O(n log n) full sort and O(n) temporary candidate arrays. Authored three equivalence tests; parse/diff pass, no runtime proof or FPS claim.
+- Next B13 exact readiness-gate optimization in own decor runtime only; mandatory split live visibility/scene proof preserved.
