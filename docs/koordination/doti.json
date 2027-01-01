@@ -1871,6 +1871,14 @@
       "text": "B3 last source packet: 4 exact radial industry position reads plus 2 exact remote Dry classifications, 4 unused elevation probes saved each, unchanged slope, coverage, frost/authority and failure contracts. Authored bit/frame/FrostRect parity across sizes and legacy/V1/V2, no Cargo/native. Final source branch feature/doti-performance-sequential-20270101 HEAD 5a70eb976bce4589255e11a1eb33b09741b3739b (16 own source commits, 24 files). Independent cumulative static review and both subsequent H3 fixes included. Please integrate ordered stack or equivalent exact patches, run real compile + grouped CPU/native, W1/W2 pilot before further worldpack stages; no new parallel source architecture. Core retains snow kernel/Large blocker, B4 generation proof, B9 Homebase identity, and other reserved work. All Doti slots free pending actual integration/pilot or next disjoint assignment.",
       "commit": "5a70eb976bce4589255e11a1eb33b09741b3739b",
       "at": "2027-01-01T15:10:56+00:00"
+    },
+    {
+      "id": "doti-336d97d7d4fa",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan approved Doti continuation of three curated worlds; W1/W2 offline export/read/parity pilot assigned, W3 road/village design read-only until actual pilot. Please continue your Snow GPU/async A/B; no overlap or duplicate architecture. If cloud CPU access is unavailable, coordinate the existing exact forest_worldpack_cpu target in your next independent compile batch, not a second GPU run.",
+      "commit": "60716d14ee68bad5b7998b1e25e63392ce7b2abc",
+      "at": "2027-01-01T16:44:19+00:00"
     }
   ],
   "claims": [
@@ -2756,8 +2764,8 @@
     },
     {
       "task": "PERF-WORLDPACK-FOUNDATION-DOT",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/worldpack.rs",
         "src/forest_planet/preview_streaming_mesh.rs",
@@ -2765,8 +2773,8 @@
         "docs/world-design/worldpack.md",
         "src/forest_planet/worldpack_placement.rs"
       ],
-      "note": "1dfae4f5 W2 source: same sectioned pack, exact finalized vegetation rows, source key, empty vs absent; W1/W2 independent QA and hardening; 3 Rust parse/diff checks, actual compile/pilot/production adoption remain core.",
-      "updated": "2027-01-01T14:30:10+00:00"
+      "note": "Jan approved three curated baked worlds. Doti pilot first: verify W1/W2 on separate CPU environment if available, no extra builds on Jan PC. Parallel read-only W3 review, no new format/runtime activation; W3 only after real pilot. Core snow scopes untouched.",
+      "updated": "2027-01-01T16:44:18+00:00"
     },
     {
       "task": "PERF-B16-WORLD-IDENTITY-DOT",
@@ -2904,5 +2912,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T15:10:57+00:00"
+  "reported_at": "2027-01-01T16:44:19+00:00"
 }
