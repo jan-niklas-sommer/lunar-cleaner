@@ -461,6 +461,13 @@ impl TileStore {
         Ok(Self::Compact(CompactTiles { clear, mixed, mixed_len: len }))
     }
 
+    /// Conservative O(1) proof that both authoritative compact indices
+    /// remain the same pinned physical cut. False also covers independent
+    /// equivalent restored roots: callers must not publish over them.
+    pub(super) fn same_compact_cut(&self, other:&Self)->bool{
+        let (Self::Compact(a),Self::Compact(b))=(self,other)else{return false;};
+        a.mixed_len==b.mixed_len&&a.clear.shares_cut(&b.clear)&&a.mixed.shares_root(&b.mixed)
+    }
     pub(super) fn validate_compact_successor(&self, next: &Self) -> Result<(), &'static str> {
         let (Self::Compact(old), Self::Compact(new)) = (self, next) else {
             return Err("compact frost successor requires same storage mode");

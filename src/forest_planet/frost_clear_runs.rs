@@ -63,8 +63,14 @@ impl<V:Clone> MortonShards<V>{
         if buckets.is_empty(){self.buckets=None;}
         old
     }
-    #[cfg(test)]
-    pub(super) fn shares_root(&self,other:&Self)->bool{match (&self.buckets,&other.buckets){(Some(a),Some(b))=>Arc::ptr_eq(a,b),(None,None)=>true,_=>false}}
+    // Every in-place update first owns the root via Arc::make_mut. A
+    // pinned cut holds its Arc, so pointer identity proves the entire index
+    // is still shared, not merely that the same number of rows exists.
+    pub(super) fn shares_root(&self,other:&Self)->bool{
+        self.span==other.span&&self.len==other.len&&match (&self.buckets,&other.buckets){
+            (Some(a),Some(b))=>Arc::ptr_eq(a,b),(None,None)=>true,_=>false,
+        }
+    }
 }
 
 /// Large frost uses 1048576 cells/face with 16-cell tiles.
@@ -117,6 +123,9 @@ impl ClearRuns {
     }
     pub fn tile_count(&self) -> u64 {
         self.tile_count
+    }
+    pub(super) fn shares_cut(&self, other:&Self)->bool{
+        self.side==other.side&&self.tile_count==other.tile_count&&self.runs.shares_root(&other.runs)
     }
     fn face_end(&self) -> u64 {
         u64::from(self.side) * u64::from(self.side)

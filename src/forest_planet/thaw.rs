@@ -582,6 +582,15 @@ impl FrostSurface {
         if !self.is_compact(){return Err("only selected compact frost supports a paged cut".into());}
         Ok(self.clone())
     }
+    /// Check the full immutable predecessor cut before an async candidate
+    /// may replace it. Pointer identity is not a world/owner identity: the
+    /// authoritative caller must additionally validate those and its source
+    /// sequence. Independently reconstructed nonempty indices fail closed.
+    pub(crate) fn same_compact_cut(&self, other:&Self)->bool{
+        self.radius_m.to_bits()==other.radius_m.to_bits()
+            &&self.face_resolution==other.face_resolution
+            &&self.tiles.same_compact_cut(&other.tiles)
+    }
     pub fn compact_clear_run_rows_from(&self,after:Option<(FrostFace,u64)>)->Option<impl Iterator<Item=ClearRun>+'_>{
         self.tiles.clear_run_rows_from(after)
     }
@@ -3607,6 +3616,28 @@ mod tests {
     }
     fn compact_test_limits() -> CompactFrostLimits {
         CompactFrostLimits { clear_runs: 64, mixed_tiles: 64, mixed_bytes: 64 * 256 }
+    }
+
+    #[test]
+    fn pinned_compact_cut_identity_rejects_all_changed_and_reconstructed_roots() {
+        let mut live=FrostSurface::new_compact(20.,32).unwrap();
+        let pristine=live.pin_compact_cut().unwrap();
+        assert!(live.same_compact_cut(&pristine));
+        assert!(!live.same_compact_cut(&FrostSurface::new(20.,32).unwrap()));
+        assert!(!live.same_compact_cut(&FrostSurface::new_compact(20.,64).unwrap()));
+        let (d,_)=live.apply_disc_with_before(DVec3::X,0.00000000001,51).unwrap();
+        assert!(d.changed_cells>0);
+        assert!(!live.same_compact_cut(&pristine));
+        let mixed=live.pin_compact_cut().unwrap();
+        assert!(live.same_compact_cut(&mixed));
+        let restored=FrostSurface::from_compact_snapshot(live.compact_snapshot(compact_test_limits()).unwrap(),compact_test_limits()).unwrap();
+        assert!(!live.same_compact_cut(&restored));
+        let (d,_)=live.apply_disc_with_before(DVec3::Z,std::f64::consts::PI*20.,255).unwrap();
+        assert!(d.changed_cells>0);
+        assert!(!live.same_compact_cut(&mixed));
+        let clear=live.pin_compact_cut().unwrap();
+        assert!(live.same_compact_cut(&clear));
+        assert!(!clear.same_compact_cut(&pristine));
     }
 
     #[test]
