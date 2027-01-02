@@ -389,17 +389,21 @@ impl Skin {
         }
     }
 
-    pub(super) fn confirm(
-        &mut self,
-        g: ActiveObjectGeometry,
-        pose: DecorBodyPose,
-        marks: &dyn ConfirmedObjectFrostRead,
-        changed: &[&ObjectMarkEntry],
-        fresh: bool,
-    ) -> Option<()> {
+    #[cfg(test)]
+    pub(super) fn confirm(&mut self,g:ActiveObjectGeometry,pose:DecorBodyPose,
+        marks:&dyn ConfirmedObjectFrostRead,changed:&[&ObjectMarkEntry],fresh:bool)->Option<()> {
+        self.confirm_local(g,pose,marks,changed,fresh,None).map(|_|())
+    }
+    pub(super) fn confirm_local(&mut self,g:ActiveObjectGeometry,pose:DecorBodyPose,
+        marks:&dyn ConfirmedObjectFrostRead,changed:&[&ObjectMarkEntry],fresh:bool,
+        local:Option<crate::global_object_frost::presentation_cache::LocalChange>)->Option<bool> {
+        let n=self.vertices.len();
         self.refine(pose.scale, changed);
-        for v in &mut self.vertices {
+        for (i,v) in self.vertices.iter_mut().enumerate() {
             let site = canonical_site(g, pose, v.rest().as_dvec3()).ok()?;
+            if !fresh && i<n && local.is_some_and(|c|!c.touches(site.object_point_m,site.object_point_m)) {
+                continue;
+            }
             v.target = marks.coverage_at(&site)?;
             if !(0.0..=1.0).contains(&v.target) {
                 return None;
@@ -408,7 +412,7 @@ impl Skin {
                 v.shown = v.target;
             }
         }
-        Some(())
+        Some(n!=self.vertices.len())
     }
     #[cfg(test)]
     pub(super) fn advance(&mut self,step:f32)->bool { self.advance_masks(step).0 }

@@ -671,7 +671,7 @@ impl Coat {
         fresh: bool,
     ) -> Option<()> {
         let dirty=self.applied!=entries;
-        self.update_indexed(w,palette,frame,marks,entries,step,fresh,dirty,None)
+        self.update_indexed(w,palette,frame,marks,entries,step,fresh,dirty,None,None)
     }
 
     fn update_indexed(
@@ -685,6 +685,7 @@ impl Coat {
         fresh: bool,
         dirty:bool,
         indices:Option<&[usize]>,
+        local:Option<crate::global_object_frost::presentation_cache::LocalChange>,
     ) -> Option<()> {
         if self.draw.is_none() {
             // A completely retracted skin has no draw transforms or picker
@@ -706,6 +707,7 @@ impl Coat {
             w.entity_mut(draw.far).insert(palette.range(true));
             draw.level = palette.level;
         }
+        let mut rebind=fresh||self.owned.is_none();
         if dirty {
             use crate::global_object_frost::presentation_cache::exact_group_indices;
             // Last successful coat version always precedes the shared frame
@@ -721,7 +723,8 @@ impl Coat {
                     .filter_map(|(i,m)|(self.applied.get(i)!=Some(m)).then_some(m)).collect()
             };
             let skin = self.local.get_or_insert_with(|| self.template.skin.clone());
-            skin.confirm(draw.geometry, self.pose, marks, &changed, fresh)?;
+            rebind |= skin.confirm_local(draw.geometry,self.pose,marks,&changed,fresh,
+                if indexed.is_some() && self.owned.is_some(){local}else{None})?;
             if let Some(indices)=indexed{
                 for &i in indices{
                     if let Some(old)=self.applied.get_mut(i){*old=entries[i].clone();}
@@ -735,9 +738,9 @@ impl Coat {
         if dirty || self.moving {
             let (moving,changed,mask)=self.local.as_mut()?.advance_masks(step);
             self.moving=moving;
-            // "dirty" may introduce new topology or a fresh settled state even when
-            // this tick's interpolation step is zero.
-            if dirty||changed {self.publish(w,mask||dirty)?;}
+            // No-op far-side hits do not dirty an actual mesh asset. New topology,
+            // first private ownership and fresh settled historical marks still publish.
+            if rebind||changed {self.publish(w,mask||rebind)?;}
         }
         Some(())
     }
@@ -931,6 +934,7 @@ impl Coatings {
         }
         let Some(stamp)=marks.presentation_stamp() else{self.clear(w);return;};
         if self.last_stamp.is_some_and(|previous| stamp.replaces(previous)) { self.clear(w); }
+        let frontier=crate::global_object_frost::presentation_cache::native_rows(w,stamp);
         let changes=crate::global_object_frost::presentation_cache::changed_rows(marks,self.last_stamp,stamp);
         let step = dt.min(0.1) / palette.settings.schmelze_s;
         let applied=&self.applied_versions;
@@ -1034,8 +1038,9 @@ impl Coatings {
                 &&(indices.is_some()||c.applied!=entries);
             #[cfg(feature = "perf-chrome-trace")]
             let update_span = (dirty || c.moving).then(|| bevy::log::info_span!("forest_building_coat_update").entered());
+            let local=frontier.as_ref().and_then(|v|v.changed_from(id,self.applied_versions.get(&id).copied()));
             let valid = c
-                .update_indexed(w, &palette, frame, marks, entries, step, fresh,dirty,indices)
+                .update_indexed(w, &palette, frame, marks, entries, step, fresh,dirty,indices,local)
                 .is_some();
             #[cfg(feature = "perf-chrome-trace")]
             drop(update_span);
