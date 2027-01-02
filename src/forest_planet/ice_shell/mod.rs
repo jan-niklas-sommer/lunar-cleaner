@@ -617,37 +617,36 @@ impl Coat {
         self.moving = false;
     }
 
-    fn publish(&mut self, w: &mut World) -> Option<()> {
-        let skin = self.local.as_ref()?;
-        let Some(mesh) = skin.mesh() else {
-            self.remove_render(w);
-            return Some(());
+    fn publish(&mut self,w:&mut World,mask_changed:bool)->Option<()> {
+        let skin=self.local.as_ref()?;
+        let (handle,count,bounds)=if let Some(h)=&self.owned{
+            let mut assets=w.resource_mut::<Assets<Mesh>>();
+            let mut mesh=assets.get_mut(h)?;
+            let count=skin.write_animation(&mut mesh,mask_changed)?;
+            if count==0 {
+                drop(mesh);drop(assets);self.remove_render(w);return Some(());
+            }
+            (h.clone(),count,mesh.get_aabb()?)
+        }else{
+            let Some(mesh)=skin.mesh()else{self.remove_render(w);return Some(());};
+            let count=mesh.indices()?.len()/3;
+            let bounds=mesh.get_aabb()?;
+            let h=w.resource_mut::<Assets<Mesh>>().add(mesh);
+            self.owned=Some(h.clone());
+            (h,count,bounds)
         };
-        let draw = self.draw.as_mut()?;
-        let live = positions(&mesh)?.to_vec();
-        let Some(Indices::U32(idx)) = mesh.indices() else {
-            return None;
-        };
-        let indices = idx.clone();
-        let count = indices.len() / 3;
-        let bounds = mesh.get_aabb()?;
-        let mut assets = w.resource_mut::<Assets<Mesh>>();
-        let handle = if let Some(h) = &self.owned {
-            *assets.get_mut(h)? = mesh;
-            h.clone()
-        } else {
-            let h = assets.add(mesh);
-            self.owned = Some(h.clone());
-            h
-        };
-        let map = DeformedObjectRestMap::new(
-            draw.geometry,
-            self.template.mesh.id(),
-            handle.id(),
-            skin.vertices.iter().map(|v| v.rest().as_dvec3()).collect(),
-            live,
-            indices,
-        )?;
+        let draw=self.draw.as_mut()?;
+        // Never rebuild a second independent contact shape. Reuse the actual
+        // live triangle buffer and the existing authenticated per-draw map vectors.
+        let (mut rest,mut live,mut indices)=w.get_mut::<DeformedObjectRestMap>(draw.near)
+            .map(|mut m|m.take_frame_buffers()).unwrap_or_default();
+        let meshes=w.resource::<Assets<Mesh>>();
+        let current=meshes.get(&handle)?;
+        live.clear();live.extend_from_slice(positions(current)?);
+        let Some(Indices::U32(rendered))=current.indices() else{return None;};
+        indices.clear();indices.extend_from_slice(rendered);
+        rest.clear();rest.extend(skin.vertices.iter().map(|v|v.rest().as_dvec3()));
+        let map=DeformedObjectRestMap::new(draw.geometry,self.template.mesh.id(),handle.id(),rest,live,indices)?;
         w.entity_mut(draw.near).insert((
             DeformedObjectMesh,
             map,
@@ -734,8 +733,11 @@ impl Coat {
             }
         }
         if dirty || self.moving {
-            self.moving = self.local.as_mut()?.advance(step);
-            self.publish(w)?;
+            let (moving,changed,mask)=self.local.as_mut()?.advance_masks(step);
+            self.moving=moving;
+            // "dirty" may introduce new topology or a fresh settled state even when
+            // this tick's interpolation step is zero.
+            if dirty||changed {self.publish(w,mask||dirty)?;}
         }
         Some(())
     }
@@ -764,6 +766,9 @@ impl super::GlobalBuildingFrostDeform {
     ) -> Option<(ActiveObjectGeometry, Entity, Option<Entity>, Entity)> {
         use crate::global_decor_render::ice_material::{IceMaterial, owns_ice_range};
         use bevy::camera::visibility::VisibilityRange;
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(world,stamp);
+        let cache=indexed.as_ref().map_or(&self.mark_cache,|v|&v.rows);
+        let versions=indexed.as_ref().map_or(&self.versions,|v|&v.versions);
         let coatings = &self.coatings;
         if self.mark_revision != Some(stamp) || coatings.presented != Some(frame) { return None; }
         let id = *coatings.owners.get(&mesh)?;
@@ -773,7 +778,7 @@ impl super::GlobalBuildingFrostDeform {
         if palette.settings.validate().is_err() || palette.level >= 3 || draw.level != palette.level
             || !world.get_resource::<Assets<Shader>>()?.contains(&palette.shader)
             || draw.near != mesh || draw.near == draw.far || coat.frame != frame
-            || !coat_rows_match(&self.coatings.applied_versions,&self.versions,&self.mark_cache,id,coat)
+            || !coat_rows_match(&self.coatings.applied_versions,versions,cache,id,coat)
             || world.get::<IceFrostAttachment>(mesh) != Some(&IceFrostAttachment {
                 id, base: coat.base, paired_frost: coat.paired, produced_frame: frame,
             })
@@ -828,6 +833,9 @@ impl super::GlobalBuildingFrostDeform {
         frame: LocalFrame,
         stamp: ObjectPresentationStamp,
     ) -> bool {
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(world,stamp);
+        let cache=indexed.as_ref().map_or(&self.mark_cache,|v|&v.rows);
+        let versions=indexed.as_ref().map_or(&self.versions,|v|&v.versions);
         let c = &self.coatings;
         if self.mark_revision != Some(stamp) || c.presented != Some(frame) {
             return false;
@@ -847,7 +855,7 @@ impl super::GlobalBuildingFrostDeform {
             && coat.owned.is_none()
             && !coat.moving
             && !coat.applied.is_empty()
-            && coat_rows_match(&c.applied_versions,&self.versions,&self.mark_cache,id,coat)
+            && coat_rows_match(&c.applied_versions,versions,cache,id,coat)
     }
 }
 /// Version-backed proof in production. No-version callers retain the strict

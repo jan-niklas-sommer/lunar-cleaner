@@ -486,7 +486,8 @@ impl GlobalVegetationIcicles {
             ||self.bank_identity!=world.get_resource::<VerifiedOwnerTreeBank>().map(|b|b.profile_tag()){return false;}
         let Some(tree)=self.trees.get(&id)else{return false;};
         if tree.source.scene!=scene||tree.ice.len()>MAX_ICICLES_PER_TREE
-            ||tree.applied!=self.versions.get(&id).copied(){return false;}
+            ||tree.applied!=crate::global_object_frost::presentation_cache::native_rows(world,stamp)
+                .as_ref().map_or(&self.versions,|v|&v.versions).get(&id).copied(){return false;}
         let mut seen=0u8;
         for ice in &tree.ice {
             let index=ice.model.index as usize;
@@ -572,8 +573,9 @@ impl GlobalVegetationIcicles {
             self.clear(world);
         }
         let refresh_all = self.revision.is_none();
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(world,stamp);
         if self.revision != Some(stamp) {
-            if !crate::global_object_frost::presentation_cache::update_versions(
+            if indexed.is_none() && !crate::global_object_frost::presentation_cache::update_versions(
                 marks, self.revision, stamp, &mut self.versions, |id|matches!(id,DecorId::Vegetation(_)),
             ) {
                 self.clear(world);
@@ -628,7 +630,7 @@ impl GlobalVegetationIcicles {
             }
         }
         for source in current {
-            let version = self.versions.get(&source.id).copied();
+            let version = indexed.as_ref().map_or(&self.versions,|v|&v.versions).get(&source.id).copied();
             if let Some(tree) = self.trees.get_mut(&source.id) {
                 // Supported conifer LOD swaps retain identity/length/marks;
                 // update source-scene witness and rebase before contact.
@@ -638,13 +640,23 @@ impl GlobalVegetationIcicles {
                     && tree.source.pose.y == source.pose.y
                     && tree.source.pose.z == source.pose.z;
                 let dirty = refresh_all || !same_pose || tree.applied != version;
+                let local=(!refresh_all && same_pose && tree.applied!=version).then(||
+                    indexed.as_ref()?.changed_from(source.id,tree.applied)).flatten();
                 let prior_mask=tree.source.mask;
                 tree.source = source;
                 for ice in &mut tree.ice {
                     let bit=1<<ice.model.index;
                     if source.mask&bit==0{hide_ice(world,ice);continue;}
                     let reappeared=prior_mask&bit==0;
-                    if dirty||reappeared||!ice.confirmed {
+                    // Coverage reads only the original full cone axis (in original
+                    // object-space metres). Slot identity, pose/LOD, and a previously
+                    // unconfirmed sample always force canonical revalidation.
+                    let changed=dirty&&local.is_none_or(|c|{
+                        let top=site(&source,ice.model.anchor_model).object_point_m;
+                        let bottom=site(&source,ice.model.anchor_model-Vec3::Y*ice.model.full_length_model).object_point_m;
+                        c.touches(top.min(bottom),top.max(bottom))
+                    });
+                    if changed||reappeared||!ice.confirmed {
                         if let Some(v) = confirmed_fraction(&source, ice.model, marks) {
                             ice.target = v;ice.confirmed=true;
                             // Same stable LOD0 anchor: on reappearance show its

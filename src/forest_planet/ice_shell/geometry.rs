@@ -311,6 +311,40 @@ impl Skin {
         )
     }
 
+    /// One owned Bevy asset for both draws. With stable topology the original GLB
+    /// normals/UV chart are immutable; the actual position and ice-thickness streams
+    /// change, not the complete Mesh. Only a clear-threshold crossing rewrites indices.
+    /// No new GPU handle, contact entity or independent shape is created by a frame.
+    pub(super) fn write_animation(&self,mesh:&mut Mesh,mask_changed:bool)->Option<usize> {
+        use bevy::mesh::VertexAttributeValues as V;
+        if !matches!(mesh.attribute(Mesh::ATTRIBUTE_POSITION),Some(V::Float32x3(p)) if p.len()==self.vertices.len())
+            ||!matches!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL),Some(V::Float32x3(n)) if n.len()==self.vertices.len())
+            ||!matches!(mesh.attribute(Mesh::ATTRIBUTE_UV_0),Some(V::Float32x2(u)) if u.len()==self.vertices.len())
+            ||!matches!(mesh.attribute(Mesh::ATTRIBUTE_COLOR),Some(V::Float32x4(c)) if c.len()==self.vertices.len())
+            ||!matches!(mesh.indices(),Some(Indices::U32(_))) {
+            // New conforming midpoints or lost private buffers: reconfirm the full original layout.
+            let Some(rebuilt)=self.mesh() else{return Some(0);};
+            *mesh=rebuilt;
+        }else{
+            let V::Float32x3(p)=mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)? else{return None;};
+            for (p,v) in p.iter_mut().zip(&self.vertices){*p=v.live().to_array();}
+            let V::Float32x4(data)=mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)? else{return None;};
+            for (p,v) in data.iter_mut().zip(&self.vertices){
+                p[0]=v.thickness*v.shown;p[3]=v.shown; // frost and rest height do not animate
+            }
+            if mask_changed {
+                let Some(Indices::U32(mut idx))=mesh.remove_indices() else{return None;};
+                idx.clear();
+                for tri in &self.tris{
+                    if tri.iter().any(|&i|self.vertices[i as usize].shown>CLEAR){idx.extend_from_slice(tri);}
+                }
+                mesh.insert_indices(Indices::U32(idx));
+            }
+        }
+        let Some(Indices::U32(idx))=mesh.indices() else{return None;};
+        Some(idx.len()/3)
+    }
+
     /// Split affected faces in the immutable frozen frame. Neighbours split
     /// the identical edge too. The box is broad phase only. ALL coverage
     /// (including that of the new samples) is read from the canonical marks.
@@ -376,9 +410,14 @@ impl Skin {
         }
         Some(())
     }
-    pub(super) fn advance(&mut self, step: f32) -> bool {
+    #[cfg(test)]
+    pub(super) fn advance(&mut self,step:f32)->bool { self.advance_masks(step).0 }
+    pub(super) fn advance_masks(&mut self, step: f32) -> (bool,bool,bool) {
         let mut moving = false;
+        let mut changed=false;
+        let mut mask=false;
         for v in &mut self.vertices {
+            let old=v.shown;
             let delta = v.target - v.shown;
             if delta.abs() <= step {
                 v.shown = v.target;
@@ -386,8 +425,10 @@ impl Skin {
                 v.shown += step.copysign(delta);
                 moving = true;
             }
+            changed|=v.shown!=old;
+            mask|=(v.shown>CLEAR)!=(old>CLEAR);
         }
-        moving
+        (moving,changed,mask)
     }
 }
 
@@ -513,6 +554,21 @@ mod tests {
         revisit.confirm(geometry(), p, &m, &[&e], true).unwrap();
         assert_eq!(positions(&live), positions(&revisit.mesh().unwrap()));
         assert!(!revisit.advance(0.1));
+    }
+    #[test]
+    fn in_place_shell_matches_full_mesh_on_refinement_partial_motion_and_clear_threshold() {
+        let mut skin=patch();let mut published=skin.mesh().unwrap();
+        let (marks,entry)=proof(0.45,Vec3::ZERO);
+        skin.confirm(geometry(),pose(),&marks,&[&entry],false).unwrap();
+        for (i,step) in [0.,0.12,0.28,0.6].into_iter().enumerate(){
+            let (_,_,mask)=skin.advance_masks(step);
+            let fresh=skin.mesh().unwrap();
+            assert_eq!(skin.write_animation(&mut published,mask||i==0),Some(fresh.indices().unwrap().len()/3));
+            assert_eq!(published.indices(),fresh.indices());
+            for attr in [Mesh::ATTRIBUTE_POSITION,Mesh::ATTRIBUTE_NORMAL,Mesh::ATTRIBUTE_COLOR,Mesh::ATTRIBUTE_UV_0]{
+                assert_eq!(published.attribute(attr),fresh.attribute(attr));
+            }
+        }
     }
     #[test]
     fn entirely_clear_patch_no_longer_publishes_any_mesh_or_triangle() {

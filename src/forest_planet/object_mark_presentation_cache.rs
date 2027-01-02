@@ -29,6 +29,9 @@ impl ConfirmedObjectFrostRead for FrameMarks<'_> {
     fn visit_wet_changes_since(&self, from: u64, visit: &mut dyn FnMut(&ObjectWetChange)) -> Option<u64> {
         self.source.visit_wet_changes_since(from, visit)
     }
+    fn visit_marks_for_id(&self,id:DecorId,visit:&mut dyn FnMut(ObjectMarkEntry))->bool {
+        self.source.visit_marks_for_id(id,visit)
+    }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
         match self.full.get_or_init(|| {
             let mut rows = Vec::new();
@@ -62,6 +65,133 @@ impl ConfirmedObjectFrostRead for FrameMarks<'_> {
 }
 
 pub(crate) type Versions = BTreeMap<DecorId, ObjectPresentationStamp>;
+
+// One presentation frontier for the actual native object scene. The owner clears it at
+// role/replacement/unavailable boundaries. Consumers borrow via short-lived Arc leases
+// only while syncing; no read lock, retained old-world snapshots, or cloned native meshes.
+#[derive(Default)]
+pub(crate) struct NativeRows {
+    pub(crate) stamp:Option<ObjectPresentationStamp>,
+    // IDs follow the native resident set, not hit history; offscreen marks stay in authority.
+    roster:Vec<DecorId>,
+    next_roster:Vec<DecorId>,
+    pub(crate) rows:BTreeMap<DecorId,Vec<ObjectMarkEntry>>,
+    pub(crate) vegetation:BTreeMap<DecorId,Vec<(bevy::math::Vec3,f32)>>,
+    pub(crate) versions:Versions,
+    changes:BTreeMap<DecorId,LocalChange>,
+}
+#[derive(Clone,Copy)]
+pub(crate) struct LocalChange {
+    // All endpoints needed for correctness: the source consumed this exact group version
+    // and the new footprint includes both old and new row supports, even on replacement.
+    pub(crate) previous:Option<ObjectPresentationStamp>,
+    pub(crate) lo:bevy::math::Vec3,
+    pub(crate) hi:bevy::math::Vec3,
+}
+impl LocalChange {
+    pub(crate) fn touches(&self,lo:bevy::math::Vec3,hi:bevy::math::Vec3)->bool {
+        (self.lo.cmple(hi)&self.hi.cmpge(lo)).all()
+    }
+    fn include(&mut self,row:&ObjectMarkEntry){
+        let ext=super::object_frost_marks::coat_radius(row.radius_m)+bevy::math::Vec3::splat(super::OBJECT_COVER_PAD_M);
+        self.lo=self.lo.min(row.point_m-ext); self.hi=self.hi.max(row.point_m+ext);
+    }
+}
+impl NativeRows {
+    pub(crate) fn changed_from(&self,id:DecorId,applied:Option<ObjectPresentationStamp>)->Option<LocalChange>{
+        self.changes.get(&id).copied().filter(|c|c.previous==applied)
+    }
+    fn baseline_id(&mut self,source:&dyn ConfirmedObjectFrostRead,id:DecorId,stamp:ObjectPresentationStamp)->bool {
+        let mut next=Vec::new(); let mut valid=true;
+        if !source.visit_marks_for_id(id,&mut |m|{if m.id==id {next.push(m);} else {valid=false;}})
+            || !valid {return false;}
+        if next.is_empty() {
+            self.versions.remove(&id); self.rows.remove(&id); self.vegetation.remove(&id);
+        } else if self.rows.get(&id)!=Some(&next) {
+            if matches!(id,DecorId::Vegetation(_)){
+                self.vegetation.insert(id,next.iter().map(|m|(m.point_m,m.radius_m)).collect());
+            }
+            self.versions.insert(id,stamp); self.rows.insert(id,next);
+        }
+        true
+    }
+    // Roster source is the sorted DecorId BTreeMap in GlobalDecorRuntime; tolerate
+    // arbitrary incoming order without a per-frame sort in the normal case.
+    fn advance(&mut self,source:&dyn ConfirmedObjectFrostRead,stamp:ObjectPresentationStamp,
+        ids:impl IntoIterator<Item=DecorId>)->bool {
+        self.next_roster.clear();
+        self.next_roster.extend(ids.into_iter().filter(|id|!matches!(id,DecorId::Road(_))));
+        if !self.next_roster.windows(2).all(|p|p[0]<p[1]){
+            self.next_roster.sort_unstable(); self.next_roster.dedup();
+        }
+        let same_roster=self.next_roster==self.roster;
+        let old=self.stamp;
+        if old==Some(stamp)&&same_roster {return true;}
+        if old!=Some(stamp) {self.changes.clear();}
+        let next=std::mem::take(&mut self.next_roster);
+        let previous=std::mem::replace(&mut self.roster,next);
+        // No work for persistent IDs on pure camera/rebase/LOD changes.
+        if !same_roster {
+            for id in previous.iter().filter(|id|self.roster.binary_search(id).is_err()){
+                self.rows.remove(id); self.vegetation.remove(id); self.versions.remove(id);self.changes.remove(id);
+            }
+        }
+        let mut complete=old==Some(stamp);
+        if let Some(old)=old.filter(|o|!stamp.replaces(*o)&&o.revision<stamp.revision) {
+            let mut ok=true;
+            let end=source.visit_mark_deltas_since(old.revision,&mut |i,m|{
+                if !ok||previous.binary_search(&m.id).is_err()||self.roster.binary_search(&m.id).is_err(){return;}
+                let id=m.id;
+                let group=self.rows.entry(id).or_default();
+                if i>group.len(){ok=false;return;}
+                let changed=self.changes.entry(id).or_insert_with(||LocalChange{
+                    previous:self.versions.get(&id).copied(),
+                    lo:bevy::math::Vec3::splat(f32::INFINITY),hi:bevy::math::Vec3::splat(f32::NEG_INFINITY)});
+                if let Some(prior)=group.get(i){changed.include(prior);}
+                changed.include(&m);
+                if matches!(id,DecorId::Vegetation(_)){
+                    let v=self.vegetation.entry(id).or_default(); let row=(m.point_m,m.radius_m);
+                    if i==v.len(){v.push(row);}else if let Some(slot)=v.get_mut(i){*slot=row;}else{ok=false;return;}
+                }
+                if i==group.len(){group.push(m);}else{group[i]=m;}
+                self.versions.insert(id,stamp);
+            });
+            complete=ok&&end==Some(stamp.revision);
+        }
+        if !complete {
+            // Journal gaps, changed binding and cold loads never use partial deltas.
+            // A partial callback may have mutated a prefix even when the reader returned
+            // None/invalid. Reconstruct the genuine complete resident projection.
+            self.rows.clear();self.versions.clear();self.vegetation.clear();self.changes.clear();
+        }
+        if !complete||!same_roster {
+            for i in 0..self.roster.len(){
+                let id=self.roster[i];
+                if (!complete||previous.binary_search(&id).is_err())&&!self.baseline_id(source,id,stamp){return false;}
+            }
+        }
+        self.next_roster=previous;
+        self.stamp=Some(stamp);
+        source.presentation_stamp()==Some(stamp)
+    }
+}
+#[derive(bevy::prelude::Resource,Default)]
+pub(crate) struct NativeMarkFrontier(std::sync::Arc<NativeRows>);
+pub(crate) fn native_rows(world:&bevy::prelude::World,stamp:ObjectPresentationStamp)->Option<std::sync::Arc<NativeRows>> {
+    world.get_resource::<NativeMarkFrontier>().filter(|v|v.0.stamp==Some(stamp)).map(|v|v.0.clone())
+}
+pub(crate) fn prepare_native(world:&mut bevy::prelude::World,source:&dyn ConfirmedObjectFrostRead,
+    ids:impl IntoIterator<Item=DecorId>,reset:bool)->bool {
+    let Some(stamp)=source.presentation_stamp() else{world.remove_resource::<NativeMarkFrontier>();return false;};
+    if reset{world.remove_resource::<NativeMarkFrontier>();}
+    world.init_resource::<NativeMarkFrontier>();
+    let mut slot=world.resource_mut::<NativeMarkFrontier>();
+    // No clone of the entire world if some reader incorrectly retained its lease.
+    let result=std::sync::Arc::get_mut(&mut slot.0).is_some_and(|view|view.advance(source,stamp,ids));
+    drop(slot);
+    if !result{world.remove_resource::<NativeMarkFrontier>();}
+    result
+}
 
 /// Shared frame reader already retains the one complete suffix. Downstream
 /// coat owners only need the stable changed row indices, not a second copy
@@ -209,6 +339,53 @@ mod tests {
             let mut other=Versions::new();assert!(update_versions(&frame,None,stamp(5),&mut other,|_|true));
             assert_eq!(rows.len(),1);assert_eq!(rows[&a.id],vec![a.clone()]);assert_eq!(other,vers);assert_eq!(source.scans.get(),1);
         }
+    }
+    #[test]
+    fn resident_frontier_admits_by_id_reuses_leases_and_discards_on_bad_or_missing_history() {
+        struct Indexed {
+            stamp:ObjectPresentationStamp,rows:Vec<ObjectMarkEntry>,delta:Option<Vec<(usize,ObjectMarkEntry)>>,
+            reads:Cell<usize>, suffixes:Cell<usize>,
+        }
+        impl ConfirmedObjectFrostRead for Indexed{
+            fn revision(&self)->u64{self.stamp.revision}
+            fn scalar_at(&self,_:&ObjectFrostSite)->Option<u8>{None}
+            fn presentation_stamp(&self)->Option<ObjectPresentationStamp>{Some(self.stamp)}
+            fn visit_marks(&self,_:&mut dyn FnMut(ObjectMarkEntry))->bool{panic!("not a per-resident baseline")}
+            fn visit_marks_for_id(&self,id:DecorId,f:&mut dyn FnMut(ObjectMarkEntry))->bool{
+                self.reads.set(self.reads.get()+1);
+                self.rows.iter().filter(|r|r.id==id).cloned().for_each(f);true
+            }
+            fn visit_mark_deltas_since(&self,_:u64,f:&mut dyn FnMut(usize,ObjectMarkEntry))->Option<u64>{
+                self.suffixes.set(self.suffixes.get()+1);
+                for (i,m) in self.delta.as_ref()?{f(*i,m.clone());}Some(self.revision())
+            }
+        }
+        let a=row(1,1.,1.);let b=row(2,2.,1.);let far=row(3,30.,1.);
+        let mut src=Indexed{stamp:stamp(1),rows:vec![a.clone(),b.clone(),far.clone()],delta:None,
+            reads:Cell::new(0),suffixes:Cell::new(0)};
+        let mut w=bevy::prelude::World::new();
+        assert!(prepare_native(&mut w,&src,[a.id,b.id],true));
+        assert!(prepare_native(&mut w,&src,[b.id,a.id,a.id],false));
+        assert_eq!((src.reads.get(),src.suffixes.get()),(2,0));
+        let grown=row(1,1.,1.2);src.rows[0]=grown.clone();src.stamp=stamp(2);
+        src.delta=Some(vec![(0,grown.clone()),(0,far.clone())]);
+        assert!(prepare_native(&mut w,&src,[a.id,b.id],false));
+        {
+            let v=native_rows(&w,stamp(2)).unwrap();
+            assert_eq!(v.versions[&b.id],stamp(1));assert!(!v.rows.contains_key(&far.id));
+            let bounds=v.changed_from(a.id,Some(stamp(1))).unwrap();
+            assert!(bounds.touches(a.point_m,a.point_m));assert!(!bounds.touches(far.point_m,far.point_m));
+            assert!(v.changed_from(a.id,Some(stamp(0))).is_none());
+        }
+        // Streaming alone neither requires a new mark revision nor evicts a saved mark.
+        assert!(prepare_native(&mut w,&src,[b.id,far.id],false));
+        assert_eq!((src.reads.get(),src.suffixes.get()),(3,1));
+        assert!(!native_rows(&w,stamp(2)).unwrap().rows.contains_key(&a.id));
+        src.stamp=stamp(3);src.delta=Some(vec![(7,b.clone())]);
+        assert!(prepare_native(&mut w,&src,[far.id,b.id],false));
+        let v=native_rows(&w,stamp(3)).unwrap();
+        assert!(v.changed_from(b.id,Some(stamp(1))).is_none());
+        assert_eq!(v.rows[&b.id],vec![b]);assert_eq!(src.reads.get(),5);
     }
     #[test]
     fn coat_suffix_deduplicates_growth_and_rejects_missing_append_or_shrink() {

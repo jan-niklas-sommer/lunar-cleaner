@@ -45,6 +45,7 @@ enum SceneMode{Current,HiddenOld,VisualOld}
 /// The already installed native menu/view owns the actual selected profile.
 pub(super) fn install_if_requested(app:&mut App)->Result<(),String>{
     match std::env::var_os("FOREST_GRAPHICS_PROFILE_CANDIDATE"){
+        None if super::architecture_switch("FOREST_GRAPHICS_PROFILE_CANDIDATE")=>{},
         None=>return Ok(()),Some(v) if v=="0"=>return Ok(()),Some(v) if v=="1"=>{},
         _=>return Err("FOREST_GRAPHICS_PROFILE_CANDIDATE must be 0 or 1".into()),
     }

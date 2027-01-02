@@ -91,6 +91,7 @@ struct Cap {
     // Number of triangles in the actual render index buffer, independent of
     // the complete CPU support topology retained for canonical refresh.
     visible_triangles: usize,
+    source_bounds: Aabb,
     applied: Option<ObjectPresentationStamp>,
     animating: bool,
     refresh: bool,
@@ -485,6 +486,12 @@ fn apply_targets(
     immediate: bool,
     has_marks: bool,
 ) -> (bool,bool,bool,bool) {
+    apply_targets_local(s,source,marks,immediate,has_marks,None,0)
+}
+fn apply_targets_local(
+    s:&mut Surface,source:&Source,marks:&dyn ConfirmedObjectFrostRead,immediate:bool,has_marks:bool,
+    local:Option<crate::global_object_frost::presentation_cache::LocalChange>,old_vertices:usize,
+)->(bool,bool,bool,bool) {
     // Second value is purely an optical consumer witness. The existing
     // animation/coverage actions, including incomplete-read behavior, are
     // unchanged and the additional bit is accumulated in this same loop.
@@ -504,8 +511,13 @@ fn apply_targets(
         samples.insert(key, v);
         Some(v)
     };
-    for a in &mut s.anchors {
+    for (i,a) in s.anchors.iter_mut().enumerate() {
         let full = a.base + a.direction * a.depth;
+        if !immediate && i<old_vertices && local.is_some_and(|c|!c.touches(a.base.min(full),a.base.max(full))) {
+            animating |= a.shown!=a.target;
+            targets_clear &= a.target==0.;
+            continue;
+        }
         let Some(a0) = sample(a.base) else {
             return (false,false,shown_changed,mask_changed);
         };
@@ -560,7 +572,7 @@ fn publish_geometry(world: &mut World, cap: &mut Cap, topology_changed: bool, ma
         let mut entity = world.entity_mut(cap.entity);
         // Full-thickness conservative bounds stay unchanged during ordinary
         // melt; triangle-range metadata follows the actual render buffer.
-        if topology_changed { entity.insert(bounds(&cap.surface)); }
+        if topology_changed { cap.source_bounds=bounds(&cap.surface); entity.insert(cap.source_bounds); }
         if update_triangles { entity.insert(TreeSurface::Caps(vec![(cap.visible_triangles, None)])); }
         set_component_if_changed(&mut entity, visibility(&cap.surface));
     }
@@ -582,7 +594,8 @@ impl GlobalVegetationCaps {
         let Some(cap)=self.caps.get(&id)else{return false;};
         let expected=VegetationFrostAttachment{id,source_scene:scene,produced_frame:frame};
         cap.source.scene==scene&&cap.targets_clear&&!cap.animating&&!cap.refresh&&!cap.refine_pending
-            &&cap.applied==self.versions.get(&id).copied()
+            &&cap.applied==crate::global_object_frost::presentation_cache::native_rows(world,stamp)
+                .as_ref().map_or(&self.versions,|v|&v.versions).get(&id).copied()
             &&world.get::<VegetationFrostAttachment>(cap.entity)==Some(&expected)
             &&world.get::<Mesh3d>(cap.entity).is_some_and(|m|m.0.id()==cap.mesh.id())
             &&world.get_resource::<Assets<Mesh>>().is_some_and(|meshes|meshes.get(&cap.mesh).is_some())
@@ -641,8 +654,9 @@ impl GlobalVegetationCaps {
         if self.revision.is_some_and(|previous| stamp.replaces(previous)) {
             self.clear(world);
         }
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(world,stamp);
         if self.revision != Some(stamp) {
-            if !crate::global_object_frost::presentation_cache::update_rows(
+            if indexed.is_none() && !crate::global_object_frost::presentation_cache::update_rows(
                 marks, self.revision, stamp, &mut self.mark_cache, &mut self.versions,
                 |id|matches!(id, DecorId::Vegetation(_)), |m|(m.point_m,m.radius_m),
             ) {
@@ -716,8 +730,8 @@ impl GlobalVegetationCaps {
         }
         for source in current {
             let id = source.id;
-            let version = self.versions.get(&id).copied();
-            let mark_slice = self.mark_cache.get(&id).map_or(&[][..], Vec::as_slice);
+            let version = indexed.as_ref().map_or(&self.versions,|v|&v.versions).get(&id).copied();
+            let mark_slice = indexed.as_ref().map_or(&self.mark_cache,|v|&v.vegetation).get(&id).map_or(&[][..], Vec::as_slice);
             if let Some(cap) = self.caps.get_mut(&id) {
                 // Mesh coordinates are object-aligned metres, no rebuilding on
                 // pure origin changes; update exact current world provenance.
@@ -731,6 +745,18 @@ impl GlobalVegetationCaps {
                         source_scene: source.scene,
                         produced_frame: frame,
                     });
+                }
+                let local=(!cap.refresh && cap.applied!=version).then(||
+                    indexed.as_ref()?.changed_from(id,cap.applied)).flatten();
+                // The authored cap refinement radius adds 7.5 cm beyond the physical
+                // mark at a triangle edge. Include that ring (plus rounding padding).
+                if !cap.refine_pending && local.is_some_and(|c|{
+                    let b=cap.source_bounds;
+                    let lo=Vec3::from(b.center-b.half_extents)-Vec3::splat(0.08);
+                    let hi=Vec3::from(b.center+b.half_extents)+Vec3::splat(0.08);
+                    !c.touches(lo,hi)
+                }) {
+                    cap.applied=version;
                 }
                 let dirty = cap.refresh || cap.applied != version;
                 let allowance = MAX_VERTICES
@@ -751,11 +777,12 @@ impl GlobalVegetationCaps {
                     let mut shown_changed = false;
                     let mut mask_changed = false;
                     if dirty || retry_refine {
+                        let old_vertices=cap.surface.anchors.len();
                         let (added, pending) = cap.surface.refine_progress(mark_slice, allowance);
                         topology_changed = added > 0;
                         vertices += added;
                         cap.refine_pending = pending;
-                        let (animating,targets_clear,changed,mask)=apply_targets(&mut cap.surface, &source, marks, cap.refresh, !mark_slice.is_empty());
+                        let (animating,targets_clear,changed,mask)=apply_targets_local(&mut cap.surface,&source,marks,cap.refresh,!mark_slice.is_empty(),local,old_vertices);
                         shown_changed |= changed;
                         mask_changed |= mask;
                         cap.animating=animating;
@@ -835,6 +862,7 @@ impl GlobalVegetationCaps {
                 .resource_mut::<Assets<Mesh>>()
                 .add(geometry::mesh_from_anchors(&s.anchors, &visible));
             let tr = source.transform(frame);
+            let source_bounds=bounds(&s);
             let entity = world
                 .spawn((
                     Name::new("E245 global vegetation snow cap"),
@@ -844,7 +872,7 @@ impl GlobalVegetationCaps {
                     GlobalTransform::from(tr),
                     Visibility::Inherited,
                     InheritedVisibility::VISIBLE,
-                    bounds(&s),
+                    source_bounds,
                     NotShadowCaster,
                     VegetationFrostAttachment {
                         id,
@@ -867,7 +895,7 @@ impl GlobalVegetationCaps {
                         entity,
                         mesh,
                         surface: s,
-                        visible_triangles,
+                        visible_triangles,source_bounds,
                         applied: version,
                         animating: false,
                         refresh: false,

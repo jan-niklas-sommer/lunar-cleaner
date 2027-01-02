@@ -155,6 +155,7 @@ struct Source {
     animating: bool,
     hidden_by_us: bool,
     bounds_generation:u64,
+    refinement_settled:bool,
 }
 #[derive(Resource, Default)]
 pub struct GlobalBuildingFrostDeform {
@@ -441,7 +442,7 @@ fn prepare(
         applied_version: None,
         animating: false,
         hidden_by_us: false,
-        bounds_generation:0,
+        bounds_generation:0,refinement_settled:true,
     })
 }
 
@@ -768,6 +769,9 @@ fn push_split(out: &mut Vec<[u32; 3]>, t: [u32; 3], mid: [Option<u32>; 3]) {
 // T-junctions or random alpha holes; untouched triangles remain identical.
 fn refine(s: &mut Source, marks: &MarkTree) -> usize {
     let before = s.vertices.len();
+    // Hitting depth/cap stops early: the next real dirty revision must retain
+    // the original opportunity to refine, even when its own patch is elsewhere.
+    s.refinement_settled=false;
     for _ in 0..7 {
         // Membership only; triangle iteration and render-index order stay
         // deterministic. Hashing avoids repeated ordered-map comparisons.
@@ -793,6 +797,7 @@ fn refine(s: &mut Source, marks: &MarkTree) -> usize {
             }
         }
         if edges.is_empty() {
+            s.refinement_settled=true;
             break;
         }
         let split_count = s
@@ -842,9 +847,14 @@ fn refine(s: &mut Source, marks: &MarkTree) -> usize {
     support_vertices(s, before);
     s.vertices.len() - before
 }
-fn update_targets(s: &mut Source, marks: &dyn ConfirmedObjectFrostRead) {
+fn update_targets(s: &mut Source, marks: &dyn ConfirmedObjectFrostRead,
+    local:Option<crate::global_object_frost::presentation_cache::LocalChange>,old_vertices:usize) {
     let mut min = 1f32;
-    for v in &mut s.vertices {
+    for (i,v) in s.vertices.iter_mut().enumerate() {
+        // Old vertices keep exactly the previous authoritative target outside the
+        // certified change support. New conforming midpoints never inherit that shortcut.
+        if s.kind!=Kind::Icicle && i<old_vertices
+            && local.is_some_and(|c|!c.touches(v.site.object_point_m,v.site.object_point_m)) {continue;}
         v.target = marks.scalar_at(&v.site).map_or(1., |v| f32::from(v) / 255.);
         min = min.min(v.target);
     }
@@ -1108,7 +1118,8 @@ impl GlobalBuildingFrostDeform {
         let p=d.presence(change.id)?;
         let frost=p.active_frost?;
         if p.active_main!=Some(base){return None;}
-        let version=*self.versions.get(&change.id)?;
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(w,stamp);
+        let version=*indexed.as_ref().map_or(&self.versions,|v|&v.versions).get(&change.id)?;
         let mut todo=vec![frost];let mut visited=BTreeSet::new();let mut proofs=0usize;
         while let Some(e)=todo.pop(){
             if !visited.insert(e)||visited.len()>256{return None;}
@@ -1165,7 +1176,8 @@ impl GlobalBuildingFrostDeform {
         let s=self.sources.get(&proof.source)?;
         if s.id!=change.id||s.root!=proof.root||s.scene!=proof.frost
             ||s.tris.get(proof.tri_index)!=Some(&proof.triangle){return None;}
-        let version=*self.versions.get(&change.id)?;
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(w,stamp);
+        let version=*indexed.as_ref().map_or(&self.versions,|v|&v.versions).get(&change.id)?;
         let pose=drip_source_ready(w,d,s,proof.source,proof.base,frame,version)?;
         if pose.scale!=proof.scale{return None;}
         let verts=drip_removed(w,s,proof.triangle)?;
@@ -1192,7 +1204,8 @@ impl GlobalBuildingFrostDeform {
             || !visible_node(world,frost) || !visible_node(world,p.root) {
             return false;
         }
-        let Some(&version) = self.versions.get(&id) else { return false; };
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(world,stamp);
+        let Some(&version) = indexed.as_ref().map_or(&self.versions,|v|&v.versions).get(&id) else { return false; };
         let mut found = [false;4];
         for (&entity,source) in &self.sources {
             if source.id != id || source.root != p.root || source.scene != frost { continue; }
@@ -1309,8 +1322,9 @@ impl GlobalBuildingFrostDeform {
         if !dt_s.is_finite() || dt_s < 0. || !w.contains_resource::<Assets<Mesh>>() {
             return out;
         }
+        let indexed=crate::global_object_frost::presentation_cache::native_rows(w,stamp);
         if self.mark_revision != Some(stamp) {
-            if !crate::global_object_frost::presentation_cache::update_rows(
+            if indexed.is_none() && !crate::global_object_frost::presentation_cache::update_rows(
                 marks, self.mark_revision, stamp, &mut self.mark_cache, &mut self.versions,
                 |_|true, |m|m,
             ) {
@@ -1325,7 +1339,9 @@ impl GlobalBuildingFrostDeform {
         drop(authority_span);
         #[cfg(feature = "perf-chrome-trace")]
         let coatings_span = bevy::log::info_span!("forest_building_frost_coatings").entered();
-        self.coatings.sync(w, d, marks, frame, &self.mark_cache, &self.versions, dt_s);
+        let cache=indexed.as_ref().map_or(&self.mark_cache,|v|&v.rows);
+        let versions=indexed.as_ref().map_or(&self.versions,|v|&v.versions);
+        self.coatings.sync(w, d, marks, frame, cache, versions, dt_s);
         #[cfg(feature = "perf-chrome-trace")]
         drop(coatings_span);
         #[cfg(feature = "perf-chrome-trace")]
@@ -1387,8 +1403,15 @@ impl GlobalBuildingFrostDeform {
         let mut frame_work = 0;
         let mut trees = BTreeMap::<DecorId,MarkTree>::new();
         for (&e, s) in &mut self.sources {
-            let version = self.versions.get(&s.id).copied();
-            let dirty = s.applied_version != version;
+            let version = versions.get(&s.id).copied();
+            let mut dirty = s.applied_version != version;
+            let local = (!s.fresh && dirty).then(||indexed.as_ref()?.changed_from(s.id,s.applied_version)).flatten();
+            if s.refinement_settled && local.is_some_and(|c|!c.touches(s.site_bounds.lo,s.site_bounds.hi)) {
+                // A mark on the far wall of the same original house cannot change this
+                // roof/trim. Preserve in-flight motion rather than settling or restarting.
+                s.applied_version=version;
+                dirty=false;
+            }
             if !dirty && !s.animating {
                 s.fresh = false;
                 continue;
@@ -1398,12 +1421,13 @@ impl GlobalBuildingFrostDeform {
                 continue;
             }
             if dirty {
+                let old_vertices=s.vertices.len();
                 // Any current object mark only applies if it intersects the
                 // actual source geometry. For a wide triangle, retain local
                 // interior detail via conforming shared-edge subdivision.
                 let tree = if s.kind==Kind::Icicle {None} else {Some(
                     trees.entry(s.id).or_insert_with(||MarkTree::new(
-                        self.mark_cache.get(&s.id).map_or(&[][..], Vec::as_slice)))
+                        cache.get(&s.id).map_or(&[][..], Vec::as_slice)))
                 )};
                 if let Some(tree)=tree.filter(|tree|tree.touches_bounds(s.site_bounds) && s.tris.iter().any(|t|
                     tree.touches(t.map(|i|s.vertices[i as usize].site.object_point_m)))) {
@@ -1442,7 +1466,7 @@ impl GlobalBuildingFrostDeform {
                         }
                     }
                 }
-                update_targets(s, marks);
+                update_targets(s, marks, local,old_vertices);
                 // On an LOD/revisit/restore the confirmed state is already
                 // historical: install its settled shape without re-freezing
                 // then replaying the old thaw animation.
@@ -1666,7 +1690,7 @@ mod performance_tests {
             vertices:points.iter().copied().map(vertex).collect(),
             site_bounds:MarkBox{lo,hi,detail:f32::INFINITY,clear:None},tris,rest_face_normals:Vec::new(),
             support:None,authored_fallback_vertices:0,paired_vertices:0,applied_version:None,
-            animating:false,hidden_by_us:false,bounds_generation:0}
+            animating:false,hidden_by_us:false,bounds_generation:0,refinement_settled:true}
     }
 
     #[test]
