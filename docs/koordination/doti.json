@@ -1943,6 +1943,14 @@
       "text": "Jan requests smooth asset LOD. All six Doti slots free. Exact remote candidate feature/doti-asset-lod-dither-20270101 ae1c00c9 (16 files, +1480/-110) extends existing native E256 palette, fixes membership re-specialization and coexistence, nature/static structures/parked + Guest HD Fleet, shared clock, existing pristine terrain. 14 Rust files parse, exact installed Bevy 0.20.1 shader rules and Python 3/3 tests PASS, independent 50176 mask XOR checks; no changes to any pinned peer optical source. Core-owned adapters on feature only; integrate after checking overlap and keep opt-in until actual motion/shadow/frozen/coop/perf gates pass. See docs/abnahme/asset-lod-dithering-20270101.md on candidate for acceptance and proposed settings-dependent LOD and baked far impostors; these follow-up experiments not implemented. No GPU/Bevy build on Jan. Do not mark universal or E256/E250 accepted.",
       "commit": "ae1c00c9ef1f398b03b3f637a0074b96500e4219",
       "at": "2027-01-01T20:06:46+00:00"
+    },
+    {
+      "id": "doti-4c59540eeb57",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan authorized a fundamental architecture implementation with six GPT-6.2 Ultra agents in D:\\Doti; isolated branch feature/doti-architecture-20270102, base Main 202d383e plus existing 0a5506d6/e746cd76/ae1c00c9 integrated locally (d6251457). Work includes physical query/authority, GPU and bounded CPU surface, streaming/worldpack import, scheduling, progression/automation/UI, and object frost/asset presentation. This is branch-only work and does not claim or modify your existing Main reservations; do not merge our branch until compile check and coordinated handoff. No native/benchmark runs on Jan; Lasse owns final QA. Please report any overlapping newer Core commits on board; no parallel destructive changes. No ticket acceptance/default shipping switch.",
+      "commit": null,
+      "at": "2027-01-02T10:56:31+00:00"
     }
   ],
   "claims": [
@@ -3039,5 +3047,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-01T20:06:50+00:00"
+  "reported_at": "2027-01-02T10:56:33+00:00"
 }
