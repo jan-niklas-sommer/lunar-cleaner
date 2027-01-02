@@ -45,6 +45,19 @@ struct ContourWallRecord {
 fn frost_byte(texel: vec2<i32>) -> u32 {
     // Unorm R8 round-trip is exact for all 256 distinct byte values. No linear
     // filtering, gamma conversion or mips for the coverage/discard decision.
+    if ((core_and_visible.w & 2u) != 0u) {
+        let v = vec2<u32>(texel);
+        let cols = (core_and_visible.x + 65u) / 64u;
+        let base = ((v.y/64u)*cols + v.x/64u)*2u;
+        let header = vec2<i32>(i32(base%2048u),i32(base/2048u));
+        let lo=u32(round(textureLoad(mask,header,0).r*255.0));
+        let hi=u32(round(textureLoad(mask,header+vec2<i32>(1,0),0).r*255.0));
+        let entry=lo+256u*hi;
+        if entry==0u {return 255u;}
+        let idx=entry-1u;
+        let xy=vec2<u32>((idx%32u)*64u+v.x%64u,(1u+idx/32u)*64u+v.y%64u);
+        return u32(round(textureLoad(mask,vec2<i32>(xy),0).r*255.0));
+    }
     return u32(round(textureLoad(mask, texel, 0).r * 255.0));
 }
 fn page_texel(uv: vec2<f32>) -> vec2<i32> {
@@ -304,7 +317,7 @@ fn fragment(in:pass_io::VertexOutput,@builtin(front_facing) is_front:bool)->pass
     require_visible_frost(in.color);
     // COLOR contains chart coordinates and must not tint the PBR material.
     var base_tint=snow_tint;
-    if core_and_visible.w==1u {
+    if (core_and_visible.w & 1u)==1u {
         @if(SNOW_CONTOUR_WALL)
         let road_uv=in.uv_b;
         @if(!SNOW_CONTOUR_WALL)

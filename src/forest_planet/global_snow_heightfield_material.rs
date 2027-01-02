@@ -151,8 +151,8 @@ impl SnowContourWallRecord {
         if !weights_ok(bary_a)
             || !weights_ok(bary_b)
             || positive_texel == zero_texel
-            || positive_texel.max_element() >= MAX_TEXTURE_SIDE
-            || zero_texel.max_element() >= MAX_TEXTURE_SIDE
+            || positive_texel.max_element() >= 16_384
+            || zero_texel.max_element() >= 16_384
             || !support_positions.iter().all(|v| v.is_finite())
             || !support_uv.iter().all(uv_ok)
             || support_oct_normals
@@ -227,8 +227,8 @@ impl SnowContourWallRecord {
             || outward.length_squared() < 1e-10
             || length == 0
             || length > MAX_TEXTURE_SIDE
-            || positive_texel.max_element() >= MAX_TEXTURE_SIDE
-            || zero_texel.max_element() >= MAX_TEXTURE_SIDE
+            || positive_texel.max_element() >= 16_384
+            || zero_texel.max_element() >= 16_384
             || !matches!((step.x, step.y), (1, 0) | (-1, 0) | (0, 1) | (0, -1))
         {
             return None;
@@ -245,7 +245,7 @@ impl SnowContourWallRecord {
             p + step * (length as i32 - 1),
             z + step * (length as i32 - 1),
         ] {
-            if last.min_element() < 0 || last.max_element() >= MAX_TEXTURE_SIDE as i32 {
+            if last.min_element() < 0 || last.max_element() >= 16_384 {
                 return None;
             }
         }
@@ -515,11 +515,11 @@ pub fn snow_heightfield_rebind(
     core: UVec2,
     pilot_visible: bool,
 ) -> Option<SnowHeightfieldMaterial> {
-    if !valid_core(core) || snow_heightfield_binding(material).core != core {
+    if !(if material.extension.core_and_visible.w & 2 !=0{valid_virtual_core(core)}else{valid_core(core)}) || snow_heightfield_binding(material).core != core {
         return None;
     }
     let mut result = material.clone();
-    if result.extension.core_and_visible.w == 0 {
+    if result.extension.core_and_visible.w & 1 == 0 {
         result.extension.road_tint = mask.clone();
     }
     result.extension.mask = mask;
@@ -556,13 +556,17 @@ pub fn snow_heightfield_with_road_tint(
 ) -> SnowHeightfieldMaterial {
     let mut result = material.clone();
     result.extension.road_tint = road;
-    result.extension.core_and_visible.w = 1;
+    result.extension.core_and_visible.w |= 1;
     result
 }
 pub fn snow_heightfield_road_tint_binding(
     material: &SnowHeightfieldMaterial,
 ) -> Option<AssetId<Image>> {
-    (material.extension.core_and_visible.w == 1).then(|| material.extension.road_tint.id())
+    (material.extension.core_and_visible.w & 1 == 1).then(|| material.extension.road_tint.id())
+}
+pub fn valid_virtual_core(core:UVec2)->bool{
+    if core.min_element()==0 || core.max_element()>16_382{return false;}
+    (core.x+2).div_ceil(64)*(core.y+2).div_ceil(64)<=65536
 }
 fn valid_core(core: UVec2) -> bool {
     core.min_element() > 0
@@ -605,13 +609,30 @@ pub fn snow_heightfield_material(
     corner_texels: [UVec2; 4],
     planet_center_local: Vec3,
     thickness_m: f32,
-    mut base: StandardMaterial,
+    base: StandardMaterial,
     snow_maps: [Handle<Image>; 3],
     body_from_local: Mat3,
     origin_body: Vec3,
     pilot_visible: bool,
 ) -> Option<SnowHeightfieldMaterial> {
-    if !valid_core(core_size)
+    snow_heightfield_mapped_material(mask,core_size,edge_owns_boundary,corner_texels,planet_center_local,thickness_m,base,snow_maps,body_from_local,origin_body,pilot_visible,false)
+}
+#[allow(clippy::too_many_arguments)]
+pub fn snow_heightfield_mapped_material(
+    mask: Handle<Image>,
+    core_size: UVec2,
+    edge_owns_boundary: [bool; 4],
+    corner_texels: [UVec2; 4],
+    planet_center_local: Vec3,
+    thickness_m: f32,
+    mut base: StandardMaterial,
+    snow_maps: [Handle<Image>; 3],
+    body_from_local: Mat3,
+    origin_body: Vec3,
+    pilot_visible: bool,
+    virtual_atlas: bool,
+) -> Option<SnowHeightfieldMaterial> {
+    if !(if virtual_atlas{valid_virtual_core(core_size)}else{valid_core(core_size)})
         || !valid_depth(thickness_m)
         || !planet_center_local.is_finite()
         || !origin_body.is_finite()
@@ -658,7 +679,7 @@ pub fn snow_heightfield_material(
     Some(ExtendedMaterial {
         base,
         extension: SnowHeightfieldExtension {
-            core_and_visible: UVec4::new(core_size.x, core_size.y, u32::from(pilot_visible), 0),
+            core_and_visible: UVec4::new(core_size.x, core_size.y, u32::from(pilot_visible), u32::from(virtual_atlas)*2),
             edge_owner: UVec4::from_array(edge_owns_boundary.map(u32::from)),
             corners_low: corner_pair(corner_texels[0], corner_texels[1]),
             corners_high: corner_pair(corner_texels[2], corner_texels[3]),

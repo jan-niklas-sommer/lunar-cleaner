@@ -12,7 +12,7 @@ use crate::global_snow_heightfield_material::{
     SnowContourWallRecord as GpuWallRecord, SnowHeightfieldMaterial, SnowHeightfieldPlugin,
     exact_heightfield_image, padded_snow_aabb, snow_contour_wall_buffer,
     snow_contour_wall_capacity, snow_contour_wall_material, snow_contour_wall_mesh,
-    snow_heightfield_material, snow_heightfield_with_road_tint, exact_road_tint_image, snow_heightfield_road_tint_binding, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
+    snow_heightfield_mapped_material, valid_virtual_core, snow_heightfield_with_road_tint, exact_road_tint_image, snow_heightfield_road_tint_binding, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
 };
 use bevy::{
     asset::{AssetId, RenderAssetUsages, UntypedAssetId},
@@ -401,8 +401,8 @@ pub(super) fn install(app: &mut App) {
     if app.get_sub_app(RenderApp).is_none() {
         return;
     }
-    let lease_requested=std::env::var("FOREST_SNOW_HEIGHTFIELD_LEASE").as_deref()==Ok("1");
-    let simple_edge=lease_requested&&std::env::var("FOREST_SNOW_SIMPLE_EDGE").as_deref()==Ok("1");
+    let lease_requested=super::architecture_switch("FOREST_SNOW_HEIGHTFIELD_LEASE");
+    let simple_edge=lease_requested&&super::architecture_switch("FOREST_SNOW_SIMPLE_EDGE");
     if simple_edge{info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE opt-in approximate vertical contour runs; exact canonical coverage and normal lease gates retained");}
     app.add_plugins(SnowHeightfieldPlugin)
         .insert_resource(PilotState { lease_requested,simple_edge, ..Default::default() })
@@ -1201,12 +1201,12 @@ fn stage(
     prepared_wall: Option<PreparedWall>,
     road_field:Option<RoadTintCpu>,
 ) -> Option<Candidate> {
-    let [width, height] = page.texture_dimensions();
+    let [width, height] = page.storage_dimensions();
     if page.revision != key.source
         || page.spec != key.request.spec
         || !page.pristine_boundary.iter().all(|b| *b)
         || !valid_dims(width, height, page.texels.len())
-        || !full_edge_ring(&page.texels, width as usize, height as usize)
+        || !page.pristine_outer_ring()
         || !active_without_water(world, key)
         || world.get::<RenderLayers>(key.fallback).is_some()
     {
@@ -1266,8 +1266,8 @@ fn stage(
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::nearest();
-    let core = UVec2::new(width - 2, height - 2);
-    if !exact_heightfield_image(&image, core) {
+    let core=UVec2::new(page.rect.width,page.rect.height);let storage_core=UVec2::new(width-2,height-2);
+    if !exact_heightfield_image(&image, storage_core) {
         return None;
     }
     let token = state.next_token.checked_add(1)?;
@@ -1279,7 +1279,7 @@ fn stage(
     let mask = world.resource_mut::<Assets<Image>>().add(image);
     let corners = page.corner_texels.map(UVec2::from_array);
     let make = |visible| {
-        snow_heightfield_material(
+        snow_heightfield_mapped_material(
             mask.clone(),
             core,
             page.edge_owns_boundary,
@@ -1290,7 +1290,7 @@ fn stage(
             maps.clone(),
             Mat3::IDENTITY,
             origin.as_vec3(),
-            visible,
+            visible, page.is_virtual(),
         ).map(|m|if let Some(r)=&road_tint{snow_heightfield_with_road_tint(&m,r.handle.clone())}else{m})
     };
     let (Some(a), Some(b)) = (make(false), make(true)) else {
@@ -1320,7 +1320,7 @@ fn stage(
         .id();
     let wall_count = wall_cpu.count();
     let prepared_wall=if state.lease_requested {
-        snow_heightfield_two_slot_payload_bytes(core,LEASE_WALL_CAPACITY).and_then(|_|lease_wall(&wall_cpu))
+        snow_heightfield_two_slot_payload_bytes(storage_core,LEASE_WALL_CAPACITY).and_then(|_|lease_wall(&wall_cpu))
     } else {prepared_wall};
     if (state.lease_requested && prepared_wall.is_none()) || prepared_wall.as_ref().map_or(0, |p| p.count) != wall_count {
         let _ = world.despawn(entity);
@@ -1405,10 +1405,10 @@ fn stage(
 }
 fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option<Candidate>{
     let page=a.page.as_ref()?.clone();let wall_cpu=a.wall_cpu.as_ref()?.clone();
-    let [width,height]=page.texture_dimensions();let core=UVec2::new(width-2,height-2);
-    snow_heightfield_two_slot_payload_bytes(core,LEASE_WALL_CAPACITY)?;
+    let [width,height]=page.storage_dimensions();let core=UVec2::new(page.rect.width,page.rect.height);let storage_core=UVec2::new(width-2,height-2);
+    snow_heightfield_two_slot_payload_bytes(storage_core,LEASE_WALL_CAPACITY)?;
     let mut image=Image::new(Extent3d{width,height,depth_or_array_layers:1},TextureDimension::D2,page.texels.clone(),TextureFormat::R8Unorm,RenderAssetUsages::MAIN_WORLD|RenderAssetUsages::RENDER_WORLD);
-    image.sampler=ImageSampler::nearest();if !exact_heightfield_image(&image,core){return None;}
+    image.sampler=ImageSampler::nearest();if !exact_heightfield_image(&image,storage_core){return None;}
     let template=world.resource::<Assets<SnowHeightfieldMaterial>>().get(&a.staged)?.clone();
     let bounds=world.get::<Aabb>(a.entity).copied()?;
     let mask=world.resource_mut::<Assets<Image>>().add(image);
@@ -1826,7 +1826,7 @@ fn pack_patch(
     base: u64,
     target: u64,
 ) -> Result<PatchBatch, String> {
-    let [w, h] = page.texture_dimensions();
+    let [w, h] = page.storage_dimensions();
     let mut total = 0usize;
     if rects.len() > MAX_PATCH_TOTAL_RECTS || page.revision != target || target <= base {
         return Err("pilot patch rect/revision cap".into());
@@ -2044,8 +2044,7 @@ fn synchronize(world: &mut World) {
             let frost:FrostSurface=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual pilot Frost").clone();
             let task=AsyncComputeTaskPool::get().spawn(async move{
                 let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;
-                let [w,h]=page.texture_dimensions();
-                if !page.pristine_boundary.iter().all(|b|*b)||!full_edge_ring(&page.texels,w as usize,h as usize){return Err("pilot changed outer seam".into());}
+                if !page.pristine_boundary.iter().all(|b|*b)||!page.pristine_outer_ring(){return Err("pilot changed outer seam".into());}
                 let batch=pack_patch(&page,rects,token,base,now.source)?;
                 let (wall_cpu,prepared)=prepare_walls(&page,wall_cpu,Some(&keys))?;
                 Ok((page,batch,wall_cpu,prepared))
@@ -2079,9 +2078,10 @@ fn synchronize(world: &mut World) {
         let layout=Arc::clone(&world.resource::<WorldView>().layout);
         let grid=world.resource::<GlobalStreamRender>().state().grid();
         let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("current pilot key requires live Frost");
-        let bounded=SnowHeightfieldRect::for_chunk(key.request.spec,frost.face_resolution()).ok().is_some_and(|rect|{
+        let paged=state.lease_requested && super::architecture_switch("FOREST_SNOW_VIRTUAL_PAGES");
+        let bounded=if paged{SnowHeightfieldRect::canonical_chunk(key.request.spec,frost.face_resolution()).ok().is_some_and(|r|valid_virtual_core(UVec2::new(r.width,r.height)))}else{SnowHeightfieldRect::for_chunk(key.request.spec,frost.face_resolution()).ok().is_some_and(|rect|{
             let [w,h]=rect.texture_dimensions();rect.byte_len().ok().is_some_and(|bytes|valid_dims(w,h,bytes))
-        });
+        })};
         if !bounded{state.rejected=Some(key);info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=page-budget",key.id,key.source);return;}
         let frost:FrostSurface=frost.clone();
         if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
@@ -2095,7 +2095,7 @@ fn synchronize(world: &mut World) {
             let geometry=build_chunk_mesh(&terrain,grid,key.request.spec).map_err(str::to_owned)?;
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
-            let page=SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?;
+            let page=if paged{SnowHeightfieldPage::build_virtual_chunk(&geometry,&frost,key.source)?}else{SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?};
             let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None)?;
             let road_field=if road{Some(packed_road_field(&layout,&terrain,grid,&page,frost.face_resolution())?)}else{None};
             Ok((page,origin,wall_cpu,prepared,road_field))

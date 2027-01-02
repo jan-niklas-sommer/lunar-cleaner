@@ -9,7 +9,7 @@ use bevy::{
     math::{DVec2, DVec3, Vec3},
     prelude::Mesh,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 pub const SNOW_HEIGHTFIELD_MAX_DIMENSION: u32 = 8192;
 pub const SNOW_HEIGHTFIELD_PAIR_MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -28,6 +28,13 @@ impl SnowHeightfieldRect {
     /// rational bounds include every intersecting canonical cell, even when
     /// a source edge falls strictly inside a cell (e.g. grid_side=56).
     pub fn for_chunk(spec: ChunkMeshSpec, n: u32) -> Result<Self, String> {
+        let rect = Self::canonical_chunk(spec, n)?;
+        rect.validate(n)?;
+        Ok(rect)
+    }
+    /// Geometry bounds, not a promise of a dense GPU allocation.
+    pub fn canonical_chunk(spec: ChunkMeshSpec, n: u32) -> Result<Self, String> {
+        if n == 0 { return Err("empty frost chart".into()); }
         let grid = ChunkGrid::new(spec.grid_side).map_err(str::to_owned)?;
         spec.validate(grid).map_err(str::to_owned)?;
         let (face, u, v) = grid.cell_coords(spec.id).ok_or("invalid chunk")?;
@@ -56,7 +63,6 @@ impl SnowHeightfieldRect {
             width: x1 - x0,
             height: y1 - y0,
         };
-        rect.validate(n)?;
         Ok(rect)
     }
     pub fn texture_dimensions(self) -> [u32; 2] {
@@ -173,6 +179,74 @@ impl TileSigns {
     }
 }
 
+// Flat R8 virtual page table + exact R8 payload share ONE binding and one
+// revision fence. Two little-endian table bytes map 64² logical texels to a
+// 1-based physical slot. 0 is an authenticated pristine region (not missing
+// data); allocations never alias/evict live state. Discard candidate on cap.
+pub const FROST_ATLAS_SIDE:u32=2048;
+const VIRTUAL_TILE:u32=64;
+const ATLAS_COLUMNS:u32=FROST_ATLAS_SIDE/VIRTUAL_TILE;
+const ATLAS_CAPACITY:u32=ATLAS_COLUMNS*(ATLAS_COLUMNS-1);
+#[derive(Clone,Debug)]
+struct FrostAtlas { cols:u32, width:u32, height:u32, next:u32 }
+impl FrostAtlas {
+    fn empty(rect:SnowHeightfieldRect)->Result<(Self,Vec<u8>),String>{
+        let [w,h]=rect.texture_dimensions();let cols=w.div_ceil(VIRTUAL_TILE);
+        let entries=u64::from(cols)*u64::from(h.div_ceil(VIRTUAL_TILE));
+        if rect.width==0||rect.height==0||entries*2>u64::from(FROST_ATLAS_SIDE*VIRTUAL_TILE){
+            return Err("virtual snow page table budget".into());
+        }
+        let mut bytes=vec![FULL_FROST;(FROST_ATLAS_SIDE*FROST_ATLAS_SIDE) as usize];
+        bytes[..(FROST_ATLAS_SIDE*VIRTUAL_TILE) as usize].fill(0);
+        Ok((Self{cols,width:w,height:h,next:1},bytes))
+    }
+    fn header(&self,x:u32,y:u32)->Option<usize>{
+        if x>=self.width||y>=self.height{return None;}
+        Some((((y/VIRTUAL_TILE)*self.cols+x/VIRTUAL_TILE)*2) as usize)
+    }
+    fn addr(slot:u32,x:u32,y:u32)->(u32,u32){
+        let s=slot-1;
+        ((s%ATLAS_COLUMNS)*VIRTUAL_TILE+x%VIRTUAL_TILE,
+         (1+s/ATLAS_COLUMNS)*VIRTUAL_TILE+y%VIRTUAL_TILE)
+    }
+    fn read(&self,data:&[u8],x:u32,y:u32)->Option<u8>{
+        let at=self.header(x,y)?;
+        let slot=u32::from(u16::from_le_bytes([*data.get(at)?,*data.get(at+1)?]));
+        if slot==0{return Some(FULL_FROST);}
+        if slot>=self.next{return None;}
+        let (x,y)=Self::addr(slot,x,y);data.get((y*FROST_ATLAS_SIDE+x) as usize).copied()
+    }
+    fn write(&mut self,bytes:&mut[u8],x:u32,y:u32,value:u8,mut mark:impl FnMut(SnowHeightfieldUpload))->Result<(),String>{
+        let at=self.header(x,y).ok_or("virtual frost coordinate")?;
+        let mut slot=u32::from(u16::from_le_bytes([bytes[at],bytes[at+1]]));
+        if slot==0{
+            if value==FULL_FROST{return Ok(());}
+            if self.next>ATLAS_CAPACITY{return Err("virtual snow page residency cap".into());}
+            slot=self.next;self.next+=1;
+            bytes[at..at+2].copy_from_slice(&(slot as u16).to_le_bytes());
+            mark(SnowHeightfieldUpload{x:at as u32%FROST_ATLAS_SIDE,y:at as u32/FROST_ATLAS_SIDE,width:2,height:1});
+        }
+        let (px,py)=Self::addr(slot,x,y);let dst=&mut bytes[(py*FROST_ATLAS_SIDE+px) as usize];
+        if *dst!=value{
+            *dst=value;mark(SnowHeightfieldUpload{x:px,y:py,width:1,height:1});
+        }
+        Ok(())
+    }
+    fn copy_tile(&mut self,bytes:&mut[u8],r:SnowHeightfieldRect,f:&FrostSurface,k:FrostTileKey,mut mark:impl FnMut(SnowHeightfieldUpload))->Result<(),String>{
+        if k.face!=r.face{return Ok(());}
+        let e=f.tile_edge();let (tx,ty)=(k.x*e,k.y*e);
+        let (sx,ex)=(tx.max(r.x0),(tx+e).min(r.x0+r.width));
+        let (sy,ey)=(ty.max(r.y0),(ty+e).min(r.y0+r.height));
+        if sx>=ex||sy>=ey{return Ok(());}
+        let state=f.tile_state(k).ok_or("missing virtual tile source")?;
+        for y in sy..ey{for x in sx..ex{
+            let value=match state{ None=>FULL_FROST,Some(FrostTileState::Clear)=>0,
+                Some(FrostTileState::Mixed(b))=>*b.get(((y-ty)*e+(x-tx)) as usize).ok_or("virtual tile mixed shape")? };
+            self.write(bytes,x-r.x0+1,y-r.y0+1,value,&mut mark)?;
+        }}
+        Ok(())
+    }
+}
 /// Exact per-texel identity, including canonical neighboring-face gutters.
 #[derive(Clone, Debug)]
 struct Gutters {
@@ -312,6 +386,9 @@ pub struct SnowHeightfieldPage {
     chart_color: Vec<[f32; 4]>,
     tile_signs: TileSigns,
     source_edges: [Vec<DVec3>; 4],
+    gutter_index: Arc<BTreeMap<FrostTileKey, Vec<(u32,u32,FrostCell)>>>,
+    support_index: Arc<OnceLock<Result<WallSupportIndex,String>>>,
+    atlas: Option<FrostAtlas>,
 }
 
 fn chart_components(face: FrostFace, p: DVec3) -> (f64, f64, f64) {
@@ -505,7 +582,10 @@ pub fn certify_live_pilot_boundary(
     rect: SnowHeightfieldRect,
     frost: &FrostSurface,
 ) -> Result<(), String> {
-    rect.validate(frost.face_resolution())?;
+    let n=frost.face_resolution();
+    if rect.width==0||rect.height==0||rect.x0.checked_add(rect.width).is_none_or(|x|x>n)||rect.y0.checked_add(rect.height).is_none_or(|y|y>n){
+        return Err("invalid pilot boundary".into());
+    }
     if let Some(edge) = pristine_boundary(rect, frost)
         .iter()
         .position(|&pristine| !pristine)
@@ -590,6 +670,11 @@ impl SnowHeightfieldPage {
         let rect = SnowHeightfieldRect::for_chunk(geometry.spec, frost.face_resolution())?;
         Self::build(geometry, frost, rect, revision)
     }
+    /// Same complete, uncut original chunk support, with bounded physical subpages.
+    pub fn build_virtual_chunk(geometry:&ChunkGeometry, frost:&FrostSurface, revision:u64)->Result<Self,String>{
+        let rect=SnowHeightfieldRect::canonical_chunk(geometry.spec,frost.face_resolution())?;
+        Self::build_mode(geometry,frost,rect,revision,true)
+    }
     /// This native pilot requires the whole actual source chunk. A caller
     /// requesting a subpage may use build_snow_heightfield_texture, but may
     /// not suppress the old shell outside a proven represented mesh.
@@ -599,9 +684,12 @@ impl SnowHeightfieldPage {
         rect: SnowHeightfieldRect,
         revision: u64,
     ) -> Result<Self, String> {
+        Self::build_mode(geometry,frost,rect,revision,false)
+    }
+    fn build_mode(geometry:&ChunkGeometry,frost:&FrostSurface,rect:SnowHeightfieldRect,revision:u64,paged:bool)->Result<Self,String>{
         let n = frost.face_resolution();
         let radius = frost.radius_m();
-        if rect != SnowHeightfieldRect::for_chunk(geometry.spec, n)? {
+        if rect != SnowHeightfieldRect::canonical_chunk(geometry.spec, n)? {
             return Err("partial page cannot replace entire source shell".into());
         }
         let mut mesh = geometry.earth.clone();
@@ -637,7 +725,28 @@ impl SnowHeightfieldPage {
             min = min.min(v.body_position);
             max = max.max(v.body_position);
         }
-        let (texels, gutters) = texture_with_gutters(rect, frost)?;
+        let (texels, gutters, atlas) = if paged {
+            let (mut atlas,mut bytes)=FrostAtlas::empty(rect)?;
+            let gutters=Gutters::build(rect,frost)?;
+            let e=frost.tile_edge();
+            for y in rect.y0/e..=(rect.y0+rect.height-1)/e {
+                for x in rect.x0/e..=(rect.x0+rect.width-1)/e {
+                    let k=FrostTileKey{face:rect.face,x,y};
+                    if frost.tile_state(k).ok_or("missing source tile")?.is_some(){
+                        atlas.copy_tile(&mut bytes,rect,frost,k,|_|{})?;
+                    }
+                }
+            }
+            for (x,y,c) in gutters.iter(rect){
+                atlas.write(&mut bytes,x,y,frost.frost_cell(c).ok_or("missing exact gutter")?,|_|{})?;
+            }
+            (bytes,gutters,Some(atlas))
+        }else{let (t,g)=texture_with_gutters(rect,frost)?;(t,g,None)};
+        let mut gutter_index:BTreeMap<FrostTileKey,Vec<(u32,u32,FrostCell)>>=BTreeMap::new();
+        let tile_edge=frost.tile_edge();
+        for (x,y,c) in gutters.iter(rect){
+            gutter_index.entry(FrostTileKey{face:c.face,x:c.x/tile_edge,y:c.y/tile_edge}).or_default().push((x,y,c));
+        }
         let tile_signs = TileSigns::build(rect, frost)?;
         let (edge_owns_boundary, corner_texels) = edge_and_corner_owners(rect, frost, &gutters)?;
         let source_edges = std::array::from_fn(|i| {
@@ -674,17 +783,28 @@ impl SnowHeightfieldPage {
             gutters,
             chart_color,
             tile_signs,
-            source_edges,
+            source_edges, gutter_index:Arc::new(gutter_index),
+            support_index:Arc::new(OnceLock::new()), atlas,
         })
     }
     pub fn texture_dimensions(&self) -> [u32; 2] {
         self.rect.texture_dimensions()
+    }
+    pub fn is_virtual(&self)->bool { self.atlas.is_some() }
+    pub fn storage_dimensions(&self)->[u32;2] {
+        self.atlas.as_ref().map_or_else(||self.texture_dimensions(),|_|[FROST_ATLAS_SIDE;2])
+    }
+    pub fn pristine_outer_ring(&self)->bool {
+        let [w,h]=self.texture_dimensions();
+        w>=4 && h>=4 && (0..w).all(|x| [0,1,h-2,h-1].into_iter().all(|y|self.exact_texel(x,y)==Some(FULL_FROST)))
+        && (0..h).all(|y| [0,1,w-2,w-1].into_iter().all(|x|self.exact_texel(x,y)==Some(FULL_FROST)))
     }
     pub fn cell_at_texel(&self, x: u32, y: u32) -> Option<FrostCell> {
         self.gutters.cell(self.rect, x, y)
     }
     pub fn exact_texel(&self, x: u32, y: u32) -> Option<u8> {
         self.cell_at_texel(x, y)?;
+        if let Some(atlas)=&self.atlas{return atlas.read(&self.texels,x,y);}
         self.texels
             .get((y * (self.rect.width + 2) + x) as usize)
             .copied()
@@ -861,49 +981,39 @@ impl SnowHeightfieldPage {
             return Err("invalid dirty canonical tile".into());
         }
         let keys = dirty.iter().copied().collect::<BTreeSet<_>>();
-        let mut blocks = BTreeSet::new();
-        let block = SNOW_HEIGHTFIELD_DIRTY_BLOCK;
-        let mut mark = |r: SnowHeightfieldUpload| {
-            for y in r.y / block..=(r.y + r.height - 1) / block {
-                for x in r.x / block..=(r.x + r.width - 1) / block {
-                    blocks.insert((x, y));
-                }
-            }
+        // Sorted physical 64x64 bins; tiny edits upload their exact bounding
+        // boxes, not an entire 256x256 block. Header edits are coalesced too.
+        let mut blocks:BTreeMap<(u32,u32),SnowHeightfieldUpload>=BTreeMap::new();
+        let mut mark=|r:SnowHeightfieldUpload|{
+            let side=64;
+            for by in r.y/side..=(r.y+r.height-1)/side {for bx in r.x/side..=(r.x+r.width-1)/side {
+                let x=r.x.max(bx*side);let y=r.y.max(by*side);
+                let ex=(r.x+r.width).min((bx+1)*side);let ey=(r.y+r.height).min((by+1)*side);
+                blocks.entry((by,bx)).and_modify(|v|{
+                    let endx=(v.x+v.width).max(ex);let endy=(v.y+v.height).max(ey);
+                    v.x=v.x.min(x);v.y=v.y.min(y);v.width=endx-v.x;v.height=endy-v.y;
+                }).or_insert(SnowHeightfieldUpload{x,y,width:ex-x,height:ey-y});
+            }}
         };
         for &key in &keys {
-            self.tile_signs.refresh(self.rect, frost, key)?;
-            if let Some(r) = copy_tile(self.rect, frost, key, &mut self.texels)? {
-                mark(r);
+            self.tile_signs.refresh(self.rect,frost,key)?;
+            if let Some(a)=self.atlas.as_mut(){
+                a.copy_tile(&mut self.texels,self.rect,frost,key,&mut mark)?;
+            }else if let Some(r)=copy_tile(self.rect,frost,key,&mut self.texels)?{mark(r);}
+            if let Some(entries)=self.gutter_index.get(&key){
+                for &(x,y,c) in entries{
+                    let value=frost.frost_cell(c).ok_or("unavailable dirty gutter")?;
+                    if let Some(a)=self.atlas.as_mut(){a.write(&mut self.texels,x,y,value,&mut mark)?;}
+                    else {
+                        let at=(y*(self.rect.width+2)+x) as usize;
+                        if self.texels[at]!=value{ self.texels[at]=value;mark(SnowHeightfieldUpload{x,y,width:1,height:1}); }
+                    }
+                }
             }
         }
-        for (x, y, c) in self.gutters.iter(self.rect) {
-            if keys.contains(&FrostTileKey {
-                face: c.face,
-                x: c.x / edge,
-                y: c.y / edge,
-            }) {
-                let value = frost.frost_cell(c).ok_or("unavailable dirty gutter")?;
-                self.texels[(y * (self.rect.width + 2) + x) as usize] = value;
-                mark(SnowHeightfieldUpload {
-                    x,
-                    y,
-                    width: 1,
-                    height: 1,
-                });
-            }
-        }
-        let [w, h] = self.texture_dimensions();
-        self.revision = revision;
-        self.pristine_boundary = pristine_boundary(self.rect, frost);
-        Ok(blocks
-            .into_iter()
-            .map(|(x, y)| SnowHeightfieldUpload {
-                x: x * block,
-                y: y * block,
-                width: block.min(w - x * block),
-                height: block.min(h - y * block),
-            })
-            .collect())
+        self.revision=revision;
+        self.pristine_boundary=pristine_boundary(self.rect,frost);
+        Ok(blocks.into_values().collect())
     }
     fn required_edge_texels(&self, edge: ChunkEdge) -> Option<BTreeMap<FrostCell, u8>> {
         let points = &self.source_edges[edge_slot(edge)];
@@ -1009,6 +1119,7 @@ pub const MAX_SNOW_CONTOUR_WALL_RECORDS: usize = 65_536;
 const MAX_SNOW_CONTOUR_EDGES: usize = 65_536;
 const CONTOUR_EPS: f64 = 1e-8;
 
+#[derive(Debug)]
 struct WallSupportTriangle {
     ids: [u32; 3],
     chart: [DVec2; 3],
@@ -1071,6 +1182,7 @@ impl WallSupportTriangle {
         Some(w.map(|v| v as f32))
     }
 }
+#[derive(Debug)]
 struct WallSupportIndex {
     tris: Vec<WallSupportTriangle>,
     bins: Vec<Vec<usize>>,
@@ -1301,17 +1413,11 @@ impl SnowHeightfieldPage {
             }
             // Cross-face gutter mutations can affect a page edge owner even
             // though the canonical changed tile belongs to another chart.
-            for (x, y, c) in self.gutters.iter(self.rect) {
-                if keys.contains(&FrostTileKey {
-                    face: c.face,
-                    x: c.x / s.edge,
-                    y: c.y / s.edge,
-                }) {
-                    let cx = self.rect.x0 + x.clamp(1, self.rect.width) - 1;
-                    let cy = self.rect.y0 + y.clamp(1, self.rect.height) - 1;
-                    add(cx / s.edge, cy / s.edge);
-                }
-            }
+            for key in &keys {if let Some(entries)=self.gutter_index.get(key){for &(x,y,_) in entries{
+                let cx=self.rect.x0+x.clamp(1,self.rect.width)-1;
+                let cy=self.rect.y0+y.clamp(1,self.rect.height)-1;
+                add(cx/s.edge,cy/s.edge);
+            }}}
         } else {
             for y in s.ty0..s.ty0 + s.height {
                 for x in s.tx0..s.tx0 + s.width {
@@ -1331,7 +1437,7 @@ impl SnowHeightfieldPage {
         max_records: usize,
     ) -> Result<SnowContourWallExtraction, String> {
         let cap = max_records.min(MAX_SNOW_CONTOUR_WALL_RECORDS);
-        let support = WallSupportIndex::new(self)?;
+        let support = self.support_index.get_or_init(||WallSupportIndex::new(self)).as_ref().map_err(Clone::clone)?;
         let tiles = self.contour_tiles(dirty)?;
         let mut result = SnowContourWallExtraction {
             rebuilt_tiles: tiles.iter().copied().collect(),
@@ -1676,7 +1782,7 @@ impl SnowHeightfieldPage {
         max_records: usize,
     ) -> Result<SnowSimpleContourExtraction, String> {
         let cap = max_records.min(MAX_SNOW_CONTOUR_WALL_RECORDS);
-        let support = WallSupportIndex::new(self)?;
+        let support = self.support_index.get_or_init(||WallSupportIndex::new(self)).as_ref().map_err(Clone::clone)?;
         let tiles = self.contour_tiles(dirty)?;
         let mut result = SnowSimpleContourExtraction {
             rebuilt_tiles: tiles.iter().copied().collect(),
