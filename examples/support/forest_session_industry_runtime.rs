@@ -58,8 +58,14 @@ fn confirm_topology_ready(input:&mut IndustryInput,adapter:&NativeSessionIndustr
 }
 /// Presentation cache key only. Keep the actual typed read in its sole
 /// Guest adjunct; don't allocate/reformat every bounded row at render FPS.
+#[derive(Clone,Debug)]
+struct PanelLease(std::sync::Arc<()>);
+impl PartialEq for PanelLease { fn eq(&self,other:&Self)->bool{std::sync::Arc::ptr_eq(&self.0,&other.0)} }
+impl Eq for PanelLease {}
 #[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
-struct GuestIndustryPanelStamp{world:replica::WorldIdentity,source:u64,frame:u64,lang:Language,
+struct PendingGuestPanel{generator:bool,lang:Language}
+#[derive(Resource,Clone,Debug,PartialEq,Eq)]
+struct GuestIndustryPanelStamp{binding:crate::transport::SessionBinding,lease:PanelLease,world:replica::WorldIdentity,source:u64,frame:u64,lang:Language,
     combined:Option<(crate::transport::SessionBinding,crate::transport::HdCombinedTopologyChallenge,Option<crate::transport::HdCombinedDynamicFrontier>)>}
 
 pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
@@ -184,6 +190,7 @@ pub(super) fn clear(world:&mut World){
     if world.contains_resource::<RobotPresentation>(){world.resource_scope(|w,mut p:Mut<RobotPresentation>|p.clear(w));}
     if world.contains_resource::<native_gas::NativeGasSites>(){world.resource_scope(|w,mut p:Mut<native_gas::NativeGasSites>|p.clear(w));}
     world.remove_resource::<GuestIndustryRead>();
+    world.remove_resource::<PendingGuestPanel>();
     world.remove_resource::<GuestIndustryPanelStamp>();
     world.remove_resource::<ForestBookIndustry>();
 }
@@ -895,6 +902,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})
 }
 fn set_ui(world:&mut World,value:Option<ForestBookIndustry>){
+    world.remove_resource::<PendingGuestPanel>();
     match value{Some(v)=>{if let Some(mut old)=world.get_resource_mut::<ForestBookIndustry>(){old.set_if_neq(v);}else{world.insert_resource(v);}},
         None=>{world.remove_resource::<ForestBookIndustry>();}}
 }
@@ -961,20 +969,27 @@ fn present_guest_industry(world:&mut World)->bool{
     let lang=local_language(world);
     let view=world.get_resource::<NativeSessionPlay>()
         .filter(|p|p.bridge.role()==SessionRole::Guest&&!p.fatal_visual)
-        .and_then(|p|world.get_resource::<GuestIndustryRead>()?.view(&p.bridge));
-    if let Some(view)=view{
-        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,combined:None};
+        .and_then(|p|{
+            let view=world.get_resource::<GuestIndustryRead>()?.view(&p.bridge)?;
+            let (binding,_,_,lease)=p.bridge.guest_industry_frontier()?;
+            Some((view,binding,PanelLease(lease)))
+        });
+    if let Some((view,binding,lease))=view{
+        let stamp=GuestIndustryPanelStamp{binding,lease,world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,combined:None};
         if world.get_resource::<GuestIndustryPanelStamp>()==Some(&stamp)&&world.contains_resource::<ForestBookIndustry>(){return true;}
         let data=guest_industry_ui(view,lang);
         world.insert_resource(stamp);set_ui(world,Some(data));
     }else{
         world.remove_resource::<GuestIndustryPanelStamp>();
+        let pending=PendingGuestPanel{generator:false,lang};
+        if world.get_resource::<PendingGuestPanel>()==Some(&pending)&&world.contains_resource::<ForestBookIndustry>(){return true;}
         let t=|de:&'static str,en:&'static str|lang.text(de,en);
         set_ui(world,Some(ForestBookIndustry{world:None,
             summary:t("Host-Industrie aktuell nicht bestaetigt.","Current Host industry unavailable.").into(),
             options:vec![guest_read_row(t("Warte auf Host","Waiting for Host").into(),
                 t("Kein aktueller bestaetigter Lesestand; keine Anzeige alter Werte.",
                     "No current confirmed snapshot; stale data is hidden.").into(),t("Nur Ansicht","Read only").into())]}));
+        world.insert_resource(pending);
     }
     true
 }
@@ -1054,7 +1069,7 @@ fn present_selected_generator_guest(world:&mut World){
         let frozen=read.generator_terms()?.frozen_identity_bytes().ok()?;
         if bridge.hd_combined_generator_network_terms()!=Some(frozen.as_slice()){return None;}
         let candidate=read.candidate(bridge)?;let view=candidate.view();
-        let (binding,challenge,source,clock,_lease)=bridge.guest_hd_combined_topology_frontier()?;
+        let (binding,challenge,source,clock,lease)=bridge.guest_hd_combined_topology_frontier()?;
         if candidate.binding()!=binding||candidate.challenge()!=challenge||view.world()!=binding.world||!view.generator_selected()
             ||view.source_sequence()!=challenge.source||view.confirmed_frame()!=challenge.frame
             ||source<challenge.source||clock.confirmed_frame<challenge.frame{return None;}
@@ -1065,7 +1080,7 @@ fn present_selected_generator_guest(world:&mut World){
             read_world.get_resource::<GuestHdCombinedDynamicRead>().and_then(|d|d.candidate(bridge,read))
                 .filter(|d|d.binding()==binding&&d.frontier().challenge==challenge&&d.frontier().source==source&&d.clock()==clock)
         }else{None};
-        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,
+        let stamp=GuestIndustryPanelStamp{binding,lease:PanelLease(lease),world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,
             combined:Some((binding,challenge,dynamic.map(|d|d.frontier())))};
         Some((stamp,view,dynamic))
     })();
@@ -1075,11 +1090,14 @@ fn present_selected_generator_guest(world:&mut World){
         world.insert_resource(stamp);set_ui(world,Some(data));
     }else{
         world.remove_resource::<GuestIndustryPanelStamp>();
+        let pending=PendingGuestPanel{generator:true,lang};
+        if world.get_resource::<PendingGuestPanel>()==Some(&pending)&&world.contains_resource::<ForestBookIndustry>(){return;}
         let t=|de:&'static str,en:&'static str|lang.text(de,en);
         set_ui(world,Some(ForestBookIndustry{world:None,summary:t("Host-Topologie aktuell nicht bestaetigt.","Current Host topology unavailable.").into(),
             options:vec![guest_read_row(t("Warte auf Host","Waiting for Host").into(),
                 t("Kein aktuelles authentifiziertes Angebot; keine alten Werte.","No current authenticated offer; stale values hidden.").into(),
                 t("Nur Ansicht","Read only").into())]}));
+        world.insert_resource(pending);
     }
 }
 fn present_ui(world:&mut World){

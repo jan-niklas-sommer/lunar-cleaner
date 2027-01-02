@@ -244,7 +244,7 @@ impl GlobalMapAdapter {
     pub fn villages(&self) -> &[VillageAnchor] {
         &self.villages
     }
-    fn surface_profile(&self, surface: &FrostSurface) -> Result<(), String> {
+    pub(crate) fn surface_profile(&self, surface: &FrostSurface) -> Result<(), String> {
         if self.radius_m.to_bits() != surface.radius_m().to_bits()
             || self.resolution != surface.face_resolution()
             || self.requires_compact&&!surface.is_compact()

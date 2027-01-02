@@ -1020,6 +1020,14 @@ impl GlobalMapUi {
             // Fail before raster cadence could retain the old selected marker.
             return Err("foreign confirmed map frame".into());
         }
+        let pose=MapPlayerPose::new(frame.player.direction,frame.player.heading)?;
+        if !self.prepare_frame(world,adapter,frame.story.world,pose,viewport,dt_s)?{return Ok(false);}
+        self.paint_frame(world,adapter,surface,frame)
+    }
+    /// Validate presentation dependencies and cadence before constructing any
+    /// per-village bearings, progress lookups or strings from canonical state.
+    pub(crate) fn prepare_frame(&mut self,world:&mut World,adapter:&GlobalMapAdapter,
+        presented_world:ProgressWorldId,pose:MapPlayerPose,viewport:Vec2,dt_s:f32)->Result<bool,String>{
         match self.asset_state(world) {
             MapUiAssetState::Ready => {}
             MapUiAssetState::Failed => {
@@ -1035,11 +1043,10 @@ impl GlobalMapUi {
                 return Ok(false);
             }
         }
-        if self.local_ping.is_some_and(|p|p.world!=frame.story.world){self.clear_local_ping();}
+        if self.local_ping.is_some_and(|p|p.world!=presented_world){self.clear_local_ping();}
         // Invalidate before the cadence guard, so an actual replacement or
         // re-oriented display cannot retain a dense projection from another
         // adapter/pose. Confirmed progress alone does not invalidate roads.
-        let pose=MapPlayerPose::new(frame.player.direction,frame.player.heading)?;
         if self.dense_roads.as_ref().is_some_and(|layer|layer.key!=DenseRoadKey::new(adapter,pose)){
             self.dense_roads=None;self.last_raster=None;self.elapsed=UPDATE_S;
         }
@@ -1056,6 +1063,16 @@ impl GlobalMapUi {
             return Ok(false);
         }
         self.elapsed = 0.;
+        Ok(true)
+    }
+    pub(crate) fn invalidate_confirmed_view(&mut self) {
+        self.elapsed=UPDATE_S;
+        self.last_raster=None;
+        self.dense_roads=None;
+        self.local_ping=None;
+    }
+    pub(crate) fn paint_frame(&mut self,world:&mut World,adapter:&GlobalMapAdapter,
+        surface:&FrostSurface,frame:&GlobalMapFrame)->Result<bool,String>{
         let probes = adapter.frost_probes(surface)?;
         let mut raster = rasterize_with_dense_cache(adapter,frame,&probes,&mut self.dense_roads)?;
         if let Some(ping)=self.local_ping{draw_local_ping(&mut raster,ping);}

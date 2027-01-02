@@ -138,6 +138,9 @@ impl MapControlDecision {
 pub struct GlobalMapController {
     capture_before: Option<bool>,
     heat_rearm: bool,
+    // Source is allowed to advance between UI frames. Changing role, world,
+    // homebase, immutable geometry or rolling back to a checkpoint is not.
+    last_read:Option<(crate::progression::ProgressWorldId,bool,usize,u64,bevy::math::DVec3,Option<crate::layout::VillageId>)>,
 }
 impl GlobalMapController {
     #[allow(clippy::too_many_arguments)]
@@ -213,12 +216,29 @@ impl GlobalMapController {
             if input.captured {
                 d.capture = MapCaptureAction::Release;
             }
-            let result = read
-                .expect("confirmed paired read")
-                .frame(adapter)
-                .and_then(|(surface, frame)| {
-                    ui.refresh(world, adapter, surface, &frame, viewport, dt_s)
-                });
+            let read=read.expect("confirmed paired read");
+            let result=(||{
+                let (surface, world_id,source,pose,guest)=match read {
+                    MapConfirmedRead::Host{surface,story,pose}=>(surface,story.world(),story.last_source_sequence(),pose,false),
+                    MapConfirmedRead::Guest{surface,story,pose}=>(surface,story.world(),story.last_source_sequence(),pose,true),
+                };
+                adapter.surface_profile(surface)?;
+                if world_id!=adapter.world() || guest&&adapter.homebase_village().is_none(){
+                    return Err("unconfirmed or foreign map story".into());
+                }
+                let pose=MapPlayerPose::new(pose.direction,pose.heading)?;
+                // Match normalization in the raster key; consumers can never
+                // observe an old-world annotation after a rejoin/rollback.
+                let key_pose=MapPlayerPose::new(pose.direction,pose.heading)?;
+                let key=(world_id,guest,adapter as *const GlobalMapAdapter as usize,source,
+                    adapter.homebase_direction(),adapter.homebase_village());
+                if !was_open || self.last_read.is_none_or(|old|old.0!=key.0||old.1!=key.1||old.2!=key.2
+                    ||old.3>source||old.4!=key.4||old.5!=key.5) { ui.invalidate_confirmed_view(); }
+                self.last_read=Some(key);
+                if !ui.prepare_frame(world,adapter,world_id,key_pose,viewport,dt_s)?{return Ok(false);}
+                let (_,frame)=read.frame(adapter)?;
+                ui.paint_frame(world,adapter,surface,&frame)
+            })();
             match result {
                 Ok(redrawn) => d.redrawn = redrawn,
                 Err(error) => {

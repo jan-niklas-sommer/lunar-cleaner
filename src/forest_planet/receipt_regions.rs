@@ -85,6 +85,49 @@ struct RegionMeasureScratch {
     levels: Vec<Vec<usize>>,
 }
 
+// Bounded, immutable broad phase, built from the *validated* partition, never
+// a second monetary ledger. Every cube face uses its own exact projected
+// square; the chord bound works across seams and poles. No per-frost-cell map.
+#[derive(Clone, Debug)]
+enum RegionPage {
+    Uniform(RegionOwner),
+    Boundary(Box<[usize]>),
+    All, // degenerate overlapping world: bounded index memory, exact fallback
+}
+#[derive(Clone, Debug)]
+struct RegionDirectory { side:u32, span:u32, pages:Vec<RegionPage> }
+impl RegionDirectory {
+    fn build(p:&RegionPartition)->Self {
+        let side=p.resolution.min(16);
+        let span=p.resolution/side;
+        let mut pages=Vec::with_capacity((6*side*side) as usize);
+        for face in FrostFace::ALL {
+            for y in 0..side { for x in 0..side {
+                let middle=p.center(face,x*span,y*span,span);
+                let bound=2f64.sqrt()*f64::from(span)/f64::from(p.resolution);
+                let owner=p.classify(middle,span,bound,p.anchors.iter());
+                pages.push(match owner {
+                    BlockOwner::Uniform(owner)=>RegionPage::Uniform(owner),
+                    BlockOwner::Mixed=>{
+                        // A looser epsilon than the exact tile proof: dropping a
+                        // possible winner is forbidden, an extra test is cheap.
+                        let ids:Vec<_>=p.anchors.iter().enumerate()
+                            .filter(|(_,a)|middle.distance(a.dir)-bound <= a.chord+1e-12)
+                            .map(|(i,_)|i).take(25).collect();
+                        if ids.len()>24 {RegionPage::All} else {RegionPage::Boundary(ids.into_boxed_slice())}
+                    }
+                });
+            }}
+        }
+        Self{side,span,pages}
+    }
+    fn page(&self,face:FrostFace,x:u32,y:u32,size:u32)->Option<&RegionPage>{
+        // All callers pass valid dyadic squares; guard crossing for future callers.
+        if size==0 || size>self.span || x%self.span+size>self.span || y%self.span+size>self.span {return None;}
+        self.pages.get(((face as u32*self.side+y/self.span)*self.side+x/self.span) as usize)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RegionPartition {
     world: ProgressWorldId,
@@ -92,6 +135,7 @@ pub struct RegionPartition {
     resolution: u32,
     requires_compact: bool,
     anchors: Vec<Anchor>,
+    directory: Option<std::sync::Arc<RegionDirectory>>,
     capacities: BTreeMap<RegionOwner, RegionCapacity>,
     planet_units: AreaUnits,
 }
@@ -256,6 +300,7 @@ impl RegionPartition {
             radius_m,
             resolution,
             requires_compact:false,
+            directory:None,
             anchors,
             capacities: BTreeMap::new(),
             planet_units: AreaUnits::ZERO,
@@ -328,6 +373,8 @@ impl RegionPartition {
             );
             p.capacities.insert(owner, capacity);
         }
+        // Capacity accumulation above keeps its historic traversal and sum order.
+        p.directory=Some(std::sync::Arc::new(RegionDirectory::build(&p)));
         Ok(p)
     }
     pub fn world(&self) -> ProgressWorldId {
@@ -370,12 +417,28 @@ impl RegionPartition {
     }
     pub fn owner_at(&self, dir: DVec3) -> Option<RegionOwner> {
         let q = unit(dir)?;
-        Some(self.owner_unit(q))
+        // For continuous queries, only use pages proved over the entire
+        // square, not the special single-cell proof (valid only at its centre).
+        let Some(d)=self.directory.as_ref().filter(|d|d.span>1) else{return Some(self.owner_unit(q));};
+        let m=q.abs(); // Canonical dominant chart: X > Y > Z on ties.
+        let (face,u,v)=if m.x>=m.y && m.x>=m.z {
+            if q.x>=0. {(FrostFace::PosX,-q.z/m.x,q.y/m.x)} else {(FrostFace::NegX,q.z/m.x,q.y/m.x)}
+        } else if m.y>=m.z {
+            if q.y>=0. {(FrostFace::PosY,q.x/m.y,-q.z/m.y)} else {(FrostFace::NegY,q.x/m.y,q.z/m.y)}
+        } else if q.z>=0. {(FrostFace::PosZ,q.x/m.z,q.y/m.z)} else {(FrostFace::NegZ,-q.x/m.z,q.y/m.z)};
+        let axis=|v:f64|(((v+1.)*0.5*f64::from(d.side)) as u32).min(d.side-1);
+        let page=&d.pages[((face as u32*d.side+axis(v))*d.side+axis(u)) as usize];
+        Some(match page {
+            RegionPage::Uniform(owner)=>*owner,
+            RegionPage::Boundary(ids)=>Self::owner_among(q,ids.iter().map(|&i|&self.anchors[i])),
+            RegionPage::All=>self.owner_unit(q),
+        })
     }
     fn owner_unit(&self, q: DVec3) -> RegionOwner {
-        self.anchors
-            .iter()
-            .filter_map(|a| {
+        Self::owner_among(q,self.anchors.iter())
+    }
+    fn owner_among<'a>(q:DVec3, anchors:impl Iterator<Item=&'a Anchor>)->RegionOwner {
+        anchors.filter_map(|a| {
                 let d = q.distance(a.dir);
                 (d <= a.chord).then_some((d, a.id))
             })
@@ -383,18 +446,28 @@ impl RegionPartition {
             .map_or(RegionOwner::Outside, |(_, id)| RegionOwner::Village(id))
     }
     pub fn owner_cell(&self, cell: FrostCell) -> Option<RegionOwner> {
-        (cell.x < self.resolution && cell.y < self.resolution)
-            .then(|| self.owner_unit(self.center(cell.face, cell.x, cell.y, 1)))
+        if cell.x>=self.resolution || cell.y>=self.resolution{return None;}
+        Some(match self.directory.as_ref().and_then(|d|d.page(cell.face,cell.x,cell.y,1)){
+            Some(RegionPage::Uniform(owner))=>*owner,
+            Some(RegionPage::Boundary(ids))=>Self::owner_among(self.center(cell.face,cell.x,cell.y,1),
+                ids.iter().map(|&i|&self.anchors[i])),
+            _=>self.owner_unit(self.center(cell.face,cell.x,cell.y,1)),
+        })
     }
     fn block_owner(&self, face: FrostFace, x: u32, y: u32, size: u32) -> BlockOwner {
-        let middle = self.center(face, x, y, size);
-        if size == 1 {
-            return BlockOwner::Uniform(self.owner_unit(middle));
+        let page=self.directory.as_ref().and_then(|d|d.page(face,x,y,size));
+        if let Some(RegionPage::Uniform(owner))=page { return BlockOwner::Uniform(*owner); }
+        let middle=self.center(face,x,y,size);
+        let bound=2f64.sqrt()*f64::from(size)/f64::from(self.resolution);
+        match page {
+            Some(RegionPage::Boundary(ids))=>self.classify(middle,size,bound,ids.iter().map(|&i|&self.anchors[i])),
+            _=>self.classify(middle,size,bound,self.anchors.iter()),
         }
-        // Same conservative Lipschitz bound as E243's quadtree cap culling.
-        let bound = 2f64.sqrt() * f64::from(size) / f64::from(self.resolution);
+    }
+    fn classify<'a>(&self,middle:DVec3,size:u32,bound:f64,anchors:impl Iterator<Item=&'a Anchor>+Clone)->BlockOwner {
+        if size==1 {return BlockOwner::Uniform(Self::owner_among(middle,anchors));}
         let mut nearest = None::<(&Anchor, f64)>;
-        for a in &self.anchors {
+        for a in anchors.clone() {
             let d = middle.distance(a.dir);
             if d - bound > a.chord + 1e-14 {
                 continue;
@@ -413,7 +486,7 @@ impl RegionPartition {
         // Every point in the block must both lie inside the best cap AND be
         // strictly nearer than any other possibly eligible cap. Ambiguous
         // shared edges subdivide to canonical cell centres; exact ties by ID.
-        for a in &self.anchors {
+        for a in anchors {
             if a.id == best.id {
                 continue;
             }
@@ -977,8 +1050,9 @@ pub struct RegionApplyOutcome {
 /// Source sequence is contiguous starting at one, including empty accepted
 /// commands if using E249 host command sequences. Alternatively the host can
 /// assign a separate contiguous source receipt sequence for positive mutations.
+#[derive(Clone)]
 pub struct RegionAccumulator {
-    partition: RegionPartition,
+    partition: std::sync::Arc<RegionPartition>,
     progress: BTreeMap<RegionOwner, BucketProgress>,
     last_source_sequence: u64,
     last_progression_sequence: u64,
@@ -1022,7 +1096,7 @@ impl RegionAccumulator {
             .map(|&r| (r, BucketProgress::default()))
             .collect();
         Self {
-            partition,
+            partition:std::sync::Arc::new(partition),
             progress,
             last_source_sequence: 0,
             last_progression_sequence: 0,
@@ -1421,6 +1495,14 @@ mod tests {
     fn overlapping_seam_cap_partition_matches_brute_cell_ownership() {
         let frost = FrostSurface::new(2000., 64).unwrap();
         let p = RegionPartition::from_territories(42, 1, &frost, caps(2000.)).unwrap();
+        let mut direct=p.clone();direct.directory=None;
+        for face in FrostFace::ALL {
+            for size in [1,2,4,8,16,32,64] {
+                for y in (0..64).step_by(size as usize) { for x in (0..64).step_by(size as usize) {
+                    assert_eq!(p.block_owner(face,x,y,size),direct.block_owner(face,x,y,size));
+                }}
+            }
+        }
         let mut reversed = caps(2000.);
         reversed.reverse();
         let same = RegionPartition::from_territories(42, 1, &frost, reversed).unwrap();
@@ -1436,6 +1518,9 @@ mod tests {
                 for x in 0..64 {
                     let cell = FrostCell { face, x, y };
                     let owner = p.owner_cell(cell).unwrap();
+                    // Independent all-anchor oracle: the directory classifies
+                    // ownership only, never supplies physical area or payment.
+                    assert_eq!(owner,p.owner_unit(p.center(face,x,y,1)));
                     assert_eq!(p.owner_at(frost.cell_direction(cell).unwrap()), Some(owner));
                     *counts.entry(owner).or_default() += 1;
                     areas

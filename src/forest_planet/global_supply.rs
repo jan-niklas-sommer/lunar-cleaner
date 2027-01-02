@@ -248,10 +248,13 @@ impl ServiceTapIndex{
     fn install(&mut self,b:&Building){
         let kind=match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>Commodity::Gas,
             BuildKind::Speicher=>Commodity::Power,_=>return};
+        self.insert(kind,ServiceTap{id:b.id,ground:b.ground});
+    }
+    fn insert(&mut self, kind:Commodity, tap:ServiceTap){
         let index=self.all[kind as usize].len();
-        self.all[kind as usize].push(ServiceTap{id:b.id,ground:b.ground});
+        self.all[kind as usize].push(tap);
         if self.full_scan{return;}
-        if let Some(cell)=self.bin(b.ground){self.bins.entry((kind,cell)).or_default().push(index);}
+        if let Some(cell)=self.bin(tap.ground){self.bins.entry((kind,cell)).or_default().push(index);}
         else{self.full_scan=true;} // exceptional unit conversion: use exact old scan
     }
     fn near(&self,kind:Commodity,p:DVec3)->impl Iterator<Item=ServiceTap>+'_{
@@ -263,6 +266,25 @@ impl ServiceTapIndex{
         linear.iter().copied().chain((0..cells).flat_map(move |i|{
             self.bins.get(&(kind,[x+i%3-1,y+i/3%3-1,z+i/9-1]))
                 .into_iter().flatten().map(move |&i|all[i])
+        }))
+    }
+    /// Conservative broad phase for a swept spherical arc, never endpoints
+    /// alone. A cap touching the arc is within reach + HALF its length of the
+    /// midpoint (triangle inequality). Cartesian bins avoid chart seams. Large
+    /// windows / tiny networks deliberately fall back to the exact full scan.
+    fn sweep(&self,a:DVec3,b:DVec3,theta:f64)->impl Iterator<Item=ServiceTap>+'_ {
+        let kind=Commodity::Power;
+        let all=self.all[kind as usize].as_slice();
+        let k=1.+((2.*(theta*0.25).sin()+64.*f64::EPSILON)/self.width).ceil();
+        let window=(!self.full_scan && all.len()>12 && k<=3.)
+            .then(||self.bin(a+b)).flatten().map(|base|(base,k as i32));
+        let ([x,y,z],r)=window.unwrap_or(([0;3],0));
+        let n=2*r+1;
+        let cells=if window.is_some(){n*n*n}else{0};
+        let linear=if cells==0{all}else{&[]};
+        linear.iter().copied().chain((0..cells).flat_map(move|i|{
+            self.bins.get(&(kind,[x+i%n-r,y+i/n%n-r,z+i/(n*n)-r]))
+                .into_iter().flatten().map(move|&j|all[j])
         }))
     }
 }
@@ -630,11 +652,17 @@ struct GeneratorProduction{
 /// No public constructor: only the current authoritative GlobalSupply.
 #[derive(Clone,Debug)]
 pub(crate) struct RobotPowerCoverage{
-    radius_m:f64,reach_m:f64,sources:Vec<(BuildingId,DVec3)>,
+    radius_m:f64,reach_m:f64,taps:Arc<ServiceTapIndex>,
 }
 impl RobotPowerCoverage{
+    #[cfg(test)]
+    fn fixture(radius_m:f64,reach_m:f64,sources:&[(BuildingId,DVec3)])->Self {
+        let mut taps=ServiceTapIndex::new(reach_m,radius_m);
+        for &(id,ground) in sources { taps.insert(Commodity::Power,ServiceTap{id,ground}); }
+        Self{radius_m,reach_m,taps:Arc::new(taps)}
+    }
     pub(crate) fn covers(&self,point:DVec3)->bool{
-        self.sources.iter().any(|(_,ground)|surface_distance(*ground,point,self.radius_m)
+        self.taps.near(Commodity::Power,point).any(|tap|surface_distance(tap.ground,point,self.radius_m)
             .is_some_and(|distance|distance<=self.reach_m))
     }
     /// Exact union of the paid spherical storage caps along the actual
@@ -655,18 +683,18 @@ impl RobotPowerCoverage{
         if theta==0.{return true;}
         // Convex cap with both endpoints already owns the entire geodesic.
         // Common same-store movement stays allocation-free.
-        if self.sources.iter().any(|(_,ground)|
-            surface_distance(*ground,a,self.radius_m).is_some_and(|d|d<=self.reach_m)
-            &&surface_distance(*ground,b,self.radius_m).is_some_and(|d|d<=self.reach_m)){
+        if self.taps.near(Commodity::Power,a).any(|tap|
+            surface_distance(tap.ground,a,self.radius_m).is_some_and(|d|d<=self.reach_m)
+            &&surface_distance(tap.ground,b,self.radius_m).is_some_and(|d|d<=self.reach_m)){
             return true;
         }
         let Some(normal)=cross.try_normalize()else{return false;};
         let Some(tangent)=normal.cross(a).try_normalize()else{return false;};
         let alpha=self.reach_m/self.radius_m;
         let (sin_alpha,cos_alpha)=alpha.sin_cos();
-        let mut intervals=Vec::with_capacity(self.sources.len());
-        for (_,ground) in &self.sources {
-            let Some(s)=ground.try_normalize()else{return false;};
+        let mut intervals=Vec::new();
+        for tap in self.taps.sweep(a,b,theta) {
+            let Some(s)=tap.ground.try_normalize()else{return false;};
             // For a*cos(t)+tangent*sin(t), dot(s,p)>=cos(alpha).
             // Project the cap axis into the great-circle plane. Calculating
             // the angular half-width from the cross-track sine avoids
@@ -696,7 +724,7 @@ impl RobotPowerCoverage{
 /// Only the host owns this state. Read-only render/replica adapters consume
 /// the actual accepted topology and flow, not an extra simulated supply net.
 pub struct GlobalSupply {
-    taps:ServiceTapIndex, // derived, never serialized or used as payment authority
+    taps:Arc<ServiceTapIndex>, // derived, never serialized or used as payment authority
     owner: Arc<()>, // ephemeral provenance for quotes, not a saved object identity
     settings: SupplySettings,
     radius_m: f64,
@@ -724,7 +752,7 @@ impl GlobalSupply {
         if !radius_m.is_finite() || radius_m <= 0.0 {
             return Err("invalid supply sphere".into());
         }
-        let taps=ServiceTapIndex::new(settings.versorgungsradius_m,radius_m);
+        let taps=Arc::new(ServiceTapIndex::new(settings.versorgungsradius_m,radius_m));
         let generator_power=generator_terms.map(|t|GeneratorPowerSnapshot::fresh(t,settings.gas_l_pro_s,settings.speicher_kwh)).transpose()?;
         Ok(Self {
             owner: Arc::new(()), taps, settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
@@ -767,15 +795,16 @@ impl GlobalSupply {
     pub(crate) fn robot_power_coverage(&self)->Option<RobotPowerCoverage>{
         if self.storage_power.as_ref().is_none_or(|p|!p.robot_only())||!self.pending.is_empty()
             ||self.awaiting_power.is_some()||self.settings.versorgungsradius_m>=std::f64::consts::FRAC_PI_2*self.radius_m{return None;}
-        let mut sources=Vec::new();
-        for b in self.buildings.values().filter(|b|b.kind==BuildKind::Speicher){
+        let taps=&self.taps.all[Commodity::Power as usize];
+        if taps.len()!=self.stored_kwh.len(){return None;}
+        for tap in taps{
+            let b=self.buildings.get(&tap.id)?;
+            if b.kind!=BuildKind::Speicher || b.ground!=tap.ground{return None;}
             let stock=*self.stored_kwh.get(&b.id)?;
             if !self.paid.contains_key(&b.id)||!stock.is_finite()||stock<0.||stock>self.settings.speicher_kwh
                 ||!b.ground.is_finite()||b.ground.length_squared()<=0.{return None;}
-            sources.push((b.id,b.ground));
         }
-        if sources.len()!=self.stored_kwh.len(){return None;}
-        Some(RobotPowerCoverage{radius_m:self.radius_m,reach_m:self.settings.versorgungsradius_m,sources})
+        Some(RobotPowerCoverage{radius_m:self.radius_m,reach_m:self.settings.versorgungsradius_m,taps:Arc::clone(&self.taps)})
     }
     pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{
         if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("storage power needs fresh actual industry".into());}
@@ -952,7 +981,7 @@ impl GlobalSupply {
             // Actual monotone paid building ID; no independent producer row.
             proof.solar_links.push((id,speicher));
         }
-        self.taps.install(&quote.building);
+        Arc::make_mut(&mut self.taps).install(&quote.building);
         self.buildings.insert(id, quote.building);
         self.paid.insert(id, PaidOrder { order, euros: quote.price });
         self.orders[idx] = Some(order.seq);
@@ -1347,7 +1376,7 @@ impl GlobalSupply {
             if let Some(root) = root { state.gas_roots.insert(b.id,root); }
             state.orders[i] = Some(order.seq);
             state.paid.insert(b.id,row.paid);
-            state.taps.install(&b);
+            Arc::make_mut(&mut state.taps).install(&b);
             state.buildings.insert(b.id,b);
         }
         if state.orders != snap.orders { return Err("supply order frontier mismatch".into()); }
@@ -1533,10 +1562,8 @@ mod e288_robot_power_source_tests{
             let reach=18.;
             let dir=|m:f64|{let a=m/radius;DVec3::new(a.cos(),a.sin(),0.)};
             let from=dir(reach-0.10);let to=dir(reach+0.10);
-            let cover=|separation:f64|RobotPowerCoverage{
-                radius_m:radius,reach_m:reach,
-                sources:vec![(BuildingId(0),dir(0.)),(BuildingId(1),dir(separation))],
-            };
+            let cover=|separation:f64|RobotPowerCoverage::fixture(radius,reach,
+                &[(BuildingId(0),dir(0.)),(BuildingId(1),dir(separation))]);
             let overlap=cover(2.*reach-0.02);
             assert!(overlap.covers(from)&&overlap.covers(to));
             assert!(overlap.covers_motion(from,to)&&overlap.covers_motion(to,from));
@@ -1547,12 +1574,30 @@ mod e288_robot_power_source_tests{
             assert!(!overlap.covers_motion(dir(-32.),from));
             // Crossing an off-axis storage boundary uses the projected cap,
             // not the equatorial reach guessed from the end points.
-            let shifted=RobotPowerCoverage{radius_m:radius,reach_m:reach,
-                sources:vec![(BuildingId(0),DVec3::new((2f64/radius).cos(),0.,(2f64/radius).sin()))]};
+            let shifted=RobotPowerCoverage::fixture(radius,reach,
+                &[(BuildingId(0),DVec3::new((2f64/radius).cos(),0.,(2f64/radius).sin()))]);
             assert!(shifted.covers_motion(dir(-1.),dir(1.)));
             assert!(!shifted.covers_motion(dir(-1.),dir(reach)));
         }
     }
+    #[test]
+    fn swept_index_keeps_cap_covering_only_the_middle_across_cube_seam() {
+        let radius=2000.; let reach=6.1;
+        let dir=|meters:f64|{
+            let angle=std::f64::consts::FRAC_PI_4 + meters/radius;
+            DVec3::new(angle.cos(),angle.sin(),0.)
+        };
+        // Enough paid fixture taps to select the real binned path.
+        let mut taps:Vec<_>=(0..24).map(|i|(BuildingId(i),-dir(f64::from(i)))).collect();
+        taps.extend([(BuildingId(24),dir(-12.)),(BuildingId(25),dir(12.))]);
+        let a=dir(-12.);let b=dir(12.);
+        let gap=RobotPowerCoverage::fixture(radius,reach,&taps);
+        assert!(gap.covers(a)&&gap.covers(b)&&!gap.covers_motion(a,b));
+        taps.push((BuildingId(26),dir(0.))); // outside either endpoint cap
+        let full=RobotPowerCoverage::fixture(radius,reach,&taps);
+        assert!(full.covers_motion(a,b)&&full.covers_motion(b,a));
+    }
+
     #[test]
     fn two_paid_robot_demands_share_one_source_cap_and_never_admit_a_car(){
         let mut settings=SupplySettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();

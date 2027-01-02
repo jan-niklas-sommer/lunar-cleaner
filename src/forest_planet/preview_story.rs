@@ -119,6 +119,8 @@ pub struct StoryReceiptOutcome {
 pub struct PreviewStory {
     regions: RegionAccumulator,
     progression: Progression,
+    // Derived presentation only: restore from the validated ledger, never save it.
+    restored_count:usize,
 }
 
 fn configuration(
@@ -161,6 +163,7 @@ impl PreviewStory {
         Ok(Self {
             progression,
             regions: RegionAccumulator::new(partition),
+            restored_count:0,
         })
     }
     pub fn world(&self) -> ProgressWorldId {
@@ -194,11 +197,7 @@ impl PreviewStory {
             planet_total: config.planet_total_area,
             planet_fraction_ppm: self.progression.planet_fraction_ppm(),
             villages_total: config.villages.len(),
-            villages_restored: config
-                .villages
-                .iter()
-                .filter(|v| self.village(v.id).is_some_and(|p| p.restored))
-                .count(),
+            villages_restored: self.restored_count,
             planet_restored: self.progression.planet_restored(),
             nearby: self.village_at(direction),
         }
@@ -314,9 +313,10 @@ impl PreviewStory {
             return Ok(out);
         }
         let local = partition(&self.regions)?;
-        // Bounded O(number of regions/milestones), not a frost-cell copy.
-        let mut regions =
-            RegionAccumulator::restore(self.regions.partition().clone(), self.regions.snapshot())?;
+        // Both ledgers are already valid live state. Stage them privately;
+        // never serialize, re-parse or revalidate a historic snapshot for an
+        // ordinary hit. Immutable geometry is shared, changed sums are not.
+        let mut regions=self.regions.clone();
         let mut progression = self.progression.clone();
         let applied = regions.apply(sequence, local)?;
         if applied.replay {
@@ -331,6 +331,15 @@ impl PreviewStory {
             out.planet_restored_now = p.planet_restored_now;
         }
         Self::compatible(&regions, &progression)?;
+        // Reward keys are exactly-once and the sorted status thresholds are
+        // monotonic. Only the FIRST Restored milestone counts a village, even
+        // for a valid profile with several successive Restored milestones.
+        if !out.new_rewards.is_empty() {
+            if let Some(first)=progression.config().village_milestones.iter().find(|m|m.status==VillageStatus::Restored){
+                self.restored_count+=out.new_rewards.iter().filter(|r|matches!(r.key,
+                    crate::progression::RewardKey::VillageMilestone{milestone,..} if milestone==first.id)).count();
+            }
+        }
         self.regions = regions;
         self.progression = progression;
         Ok(out)
@@ -398,9 +407,12 @@ impl PreviewStory {
                 credited_m2,
             });
         }
+        let restored_count=progression.config().villages.iter()
+            .filter(|v|progression.village(v.id).is_some_and(|p|p.status==VillageStatus::Restored)).count();
         Ok(Self {
             regions,
             progression,
+            restored_count,
         })
     }
 }
@@ -529,12 +541,14 @@ mod tests {
         let mut legacy = PreviewStory::new_partition(p.clone(), &settings()).unwrap();
         let old_outcome = legacy.accept_authority(1, &frost, &delta, |c| old.frost_cell(c)).unwrap();
         assert!(old_outcome.planet_restored_now);
+        let restored_villages=legacy.hud(DVec3::X).villages_restored;
         let legacy_bytes = postcard::to_stdvec(&legacy.snapshot()).unwrap();
         let mut restored = PreviewStory::restore_partition(p.clone(), &frost, &settings(),
             postcard::from_bytes(&legacy_bytes).unwrap()).unwrap();
         let replay = restored.accept_authority_with_before(1, &frost, &delta, &before).unwrap();
         assert!(replay.replay && replay.new_rewards.is_empty() && replay.authority_new_area_m2 == 0.);
         assert_eq!(postcard::to_stdvec(&restored.snapshot()).unwrap(), legacy_bytes);
+        assert_eq!(restored.hud(DVec3::X).villages_restored,restored_villages);
         // New receipts and their replays use the same paired tile arithmetic.
         let mut fast = PreviewStory::new_partition(p.clone(), &settings()).unwrap();
         let out = fast.accept_authority_with_before(1, &frost, &delta, &before).unwrap();
