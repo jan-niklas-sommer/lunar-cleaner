@@ -94,6 +94,14 @@ fn chart_road_current(world:&World,row:ChartRoad,frame:LocalFrame,layer:usize)->
         &&world.get::<Transform>(entity).is_some_and(|t|t.translation.distance_squared(expected.translation)<1e-8
             &&t.rotation.dot(expected.rotation).abs()>1.-1e-6&&t.scale.distance_squared(expected.scale)<1e-8)
 }
+/// Reuse one chart's existing DRAWABLE, not its approval for a new pair.
+/// Final dual-pigment, observer and combined chart checks remain mandatory.
+pub(crate) fn retained_chart_road_current(world:&World,index:usize,key:DecorPresentationKey,
+    patch_frame:LocalFrame,road:Option<(Entity,AssetId<Mesh>)>,requires_mesh:bool,frame:LocalFrame)->bool{
+    let Some(row)=world.get_resource::<SplitChartPublication>().and_then(|p|p.charts.get(index)).copied()else{return false;};
+    let layer=match index{0=>PRIMARY_ROAD_LAYER,1=>PARTNER_ROAD_LAYER,_=>return false};
+    row.key==key&&row.frame==patch_frame&&row.mesh==road&&row.requires_mesh==requires_mesh&&chart_road_current(world,row,frame,layer)
+}
 fn chart_pair_current(world:&World,frame:LocalFrame)->bool{
     let Some(proof)=world.get_resource::<SplitChartPublication>()else{return false;};
     let [a,b]=proof.charts;
