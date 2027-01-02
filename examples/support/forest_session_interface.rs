@@ -643,6 +643,7 @@ pub(super) fn map_tick(world:&mut World) {
         world.resource_scope(|world,mut controller:Mut<GlobalMapController>| {
             world.resource_scope(|world,mut ui:Mut<GlobalMapUi>| {
                 world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
+                    controller.observe_guest_session(&mut ui,play.bridge.guest_session());
                     let adapter=play.map_adapter.as_ref().expect("existing read-only map adapter");
                     local_map_pointer(world,&mut ui,&play,ready,input,viewport,pointer);
                     controller.tick(world,&mut ui,adapter,read_for_map(&play,ready),input,viewport,dt_s)

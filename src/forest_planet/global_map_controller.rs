@@ -138,11 +138,22 @@ impl MapControlDecision {
 pub struct GlobalMapController {
     capture_before: Option<bool>,
     heat_rearm: bool,
+    guest_session:Option<u64>,
     // Source is allowed to advance between UI frames. Changing role, world,
     // homebase, immutable geometry or rolling back to a checkpoint is not.
     last_read:Option<(crate::progression::ProgressWorldId,bool,usize,u64,bevy::math::DVec3,Option<crate::layout::VillageId>)>,
 }
 impl GlobalMapController {
+    /// The caller already has an authenticated Guest session ID. An equal
+    /// source/world after rejoin is not necessarily the same displayed cut.
+    /// Forget the prior raster before accepting a new pointer interaction.
+    pub(crate) fn observe_guest_session(&mut self,ui:&mut GlobalMapUi,session:Option<u64>){
+        if self.guest_session!=session{
+            self.guest_session=session;
+            self.last_read=None;
+            ui.invalidate_confirmed_view();
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn tick(
         &mut self,
