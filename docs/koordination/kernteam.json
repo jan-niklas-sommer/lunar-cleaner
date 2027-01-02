@@ -3189,14 +3189,14 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_configured_heat.rs"
       ],
-      "note": "5fea6792 and worker f7238bf1 merged dcd1de0b, actual cargo check Exit0, normal Opt2 native build underway; bounded same-token retry and story preflight, no production activation.",
-      "updated": "2027-01-01T16:27:15+00:00"
+      "note": "Extending existing bridge scope only global_session_bridge.rs for safe quarantined same-world Solo body restore/Homebase fallback, no changed fresh/Host/Guest grants, no save owner mutation until handoff.",
+      "updated": "2027-01-02T13:53:43+00:00"
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
@@ -3561,5 +3561,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:53:10+00:00"
+  "reported_at": "2027-01-02T13:53:45+00:00"
 }
