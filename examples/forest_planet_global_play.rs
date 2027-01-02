@@ -734,6 +734,10 @@ fn gpu_cpu_lease_enabled()->bool {
     static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
     *ON.get_or_init(||architecture_switch("FOREST_SNOW_HEIGHTFIELD_LEASE"))
 }
+fn gpu_multi_region_enabled()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||gpu_cpu_lease_enabled()&&architecture_switch("FOREST_SNOW_VIRTUAL_PAGES")&&architecture_switch("FOREST_SNOW_MULTI_REGION"))
+}
 struct PendingSnowRefinement {
     parent: Entity,
     request: ChunkMeshRequest,
@@ -6898,14 +6902,18 @@ fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&
         if row.parent!=lease.parent||row.request!=lease.request||row.part.is_none(){return None;}
         let grid=stream.state().grid();
         let local=grid.cell_for(pilot.dir)?;
-        if id!=local {
-            // Secondary coverage is a single same-face adjacent Near region,
-            // never a global permission and never a joined rectangular cover.
-            if lease.lane!=1||!streaming::ChunkEdge::ALL.into_iter().any(|edge|grid.neighbor(local,edge)==Some(id)){return None;}
+        if gpu_multi_region_enabled(){
+            // Stable lane parity mirrors the render owner pair: even column
+            // is lane 0 and odd is lane 1, regardless of which holds the
+            // observer. An unrelated neighboring row/face is not eligible.
+            let (face,col,row)=grid.cell_coords(local)?;
+            let (target_face,target_col,target_row)=grid.cell_coords(id)?;
+            if face!=target_face||row!=target_row||col/2!=target_col/2
+                ||usize::from(target_col%2)!=lease.lane{return None;}
             let (_,local_request)=wanted.get(&local)?;
             if local_request.spec.lod!=streaming::ChunkLod::Near
                 ||global_snow_heightfield::SnowHeightfieldRect::canonical_chunk(local_request.spec,play.frost.face_resolution()).ok()?.face!=lease.rect.face{return None;}
-        }
+        }else if id!=local||lease.lane!=0{return None;}
         for edge in streaming::ChunkEdge::ALL{
             let peer=grid.neighbor(id,edge)?;let &(parent,request)=wanted.get(&peer)?;
             let reciprocal=grid.reciprocal_edge(id,peer)?;
@@ -6931,7 +6939,7 @@ fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&
     let epoch=snow.async_snow.epoch();let tick=stream.stats().ticks;
     // The historical proof path retains its original single debt slot. No
     // opt-out may open another row before its old CPU debt has recovered.
-    let slots=if architecture_switch("FOREST_SNOW_MULTI_REGION"){2}else{1};
+    let slots=if gpu_multi_region_enabled(){2}else{1};
     let mut handled=[false;2];
     let matches=|p:CpuHeightfieldLeaseProof,l:forest_snow_heightfield_pilot::PilotWorkLease|p.same_row(l.world,l.epoch,l.chunk,l.parent,l.request);
     // Existing slots first. If either row disappears or its independently
