@@ -9,6 +9,9 @@ use bevy::world_serialization::WorldInstanceReady;
 use crate::fleet::{RemoteFleetArtFrame,RemoteFleetArtRead};
 use crate::native_visuals::remote_player::{DriverSeatFrame,RemoteFleetSeatRead,RemoteSeatPresent};
 
+#[path="forest_session_remote_fleet_fade.rs"]
+pub(super) mod lod_fade;
+
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct RigKey { world:replica::WorldIdentity, session:u64, generation:u64, tier:FleetTier }
 #[derive(Component)]
@@ -127,7 +130,7 @@ fn art_row(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,key:RigKey,root:
         // present local scene; never use its position as a paid footprint.
         (arc(q,pilot.dir)<=24.&&local.is_finite()).then_some(local)
     });
-    RemoteFleetArtFrame{world:key.world,session:key.session,confirmed_frame:work.confirmed_frame,rig,root,pose,driven:work.driven,
+    RemoteFleetArtFrame{world:key.world,session:key.session,confirmed_frame:work.confirmed_frame,rig,root,retiring_visual:None,pose,driven:work.driven,
         front:read(work.work.front),auxiliary:read(work.work.auxiliary),aim}
 }
 
@@ -149,6 +152,7 @@ fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey
 fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     mut roots:Query<(Entity,&RemoteFleetRig,&mut Transform,&mut Visibility,Option<&RemoteFleetAssetReady>,&mut RemoteFleetWorkRead,&WorldAssetRoot,Option<&WorldInstance>)>,
     mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>,mut seat_read:Option<ResMut<RemoteFleetSeatRead>>,
+    mut fade:Option<ResMut<lod_fade::RemoteFade>>,
     originals:(Option<Res<VerifiedHdFleetModelBank>>,Option<Res<NativeFleetOriginals>>,Res<Assets<WorldAsset>>,Res<WorldInstanceSpawner>)) {
     art.hide();
     if let Some(s)=seat_read.as_deref_mut(){s.current=None;}
@@ -178,15 +182,35 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     // Keep exactly one proven older LOD visible during asynchronous instance
     // loading of the same original chassis. A different generation/tier or
     // connection never retains old art. No double-render/z-fighting swap.
-    let mut wanted_ready=None;let mut fallback=None;let mut wanted_exists=false;
-    for (entity,r,_,_,ready,_,asset,instance) in roots.iter(){
+    let mut wanted_ready=None;let mut fallback=None;let mut wanted_exists=false;let mut prior=None;let mut prior_count=0;
+    for (entity,r,_,vis,ready,_,asset,instance) in roots.iter(){
         if r.key!=key||hd&&original(key.tier,r.lod,false).is_none_or(|want|want.0.id()!=asset.0.id()){continue;}
         let visible_ready=ready.is_some()&&(!hd||instance.is_some_and(|i|originals.3.instance_is_ready(**i)));
         if r.lod==lod {wanted_exists=true;if visible_ready{wanted_ready=Some(entity);}}
-        else if visible_ready{fallback=Some(entity);}
+        else if visible_ready{
+            fallback=Some(entity);
+            if *vis==Visibility::Inherited {prior=Some((entity,r.lod));prior_count+=1;}
+        }
     }
     let shown=wanted_ready.or(fallback);
+    // Only the exact previously visible original of this same confirmed Guest
+    // chassis may retire cosmetically. The new entity immediately owns the
+    // *only* work, seat, controls, audio and hit readback. The renderer can
+    // reject the candidate and keep the normal atomic handover this frame.
+    if hd&&prior_count==1 {
+        if let (Some((old,old_lod)),Some(new),Some(slot))=(prior,wanted_ready,fade.as_deref_mut()) {
+            slot.offer(old,new,old_lod,lod,key);
+        }
+    }
+    let twin=shown.and_then(|new|fade.as_deref().and_then(|s|s.twin_for(key,new)));
+    // A previous retiring original is no longer in roots. Keep its actual
+    // visual pose in lockstep across movement/origin rebase, until cleanup.
+    if let Some(old)=twin{commands.entity(old).try_insert(pose);}
     for (entity,r,mut t,mut visibility,_,mut state,asset,_) in &mut roots {
+        if twin==Some(entity){
+            commands.entity(entity).remove::<(RemoteFleetRig,RemoteFleetWorkRead)>();
+            continue;
+        }
         if r.key!=key||hd&&original(key.tier,r.lod,false).is_none_or(|want|want.0.id()!=asset.0.id())
             ||Some(entity)!=shown && !(wanted_ready.is_none()&&r.lod==lod) {
             commands.entity(entity).try_despawn();continue;
@@ -195,7 +219,9 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
         visibility.set_if_neq(if Some(entity)==shown{Visibility::Inherited}else{Visibility::Hidden});
     }
     if let Some((entity,play))=shown.zip(play.as_deref()){
-        art.show(art_row(play,&view,&pilot,key,entity,rig,work,pose));
+        let mut row=art_row(play,&view,&pilot,key,entity,rig,work,pose);
+        row.retiring_visual=twin;
+        art.show(row);
         if work.driven{
             if let (Some(s),Ok((_,_,_,_,Some(ready),_,_,_)))=(seat_read.as_deref_mut(),roots.get(entity)){
                 // Only this actual ready visible chassis generation and its

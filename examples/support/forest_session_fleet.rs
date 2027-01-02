@@ -15,6 +15,7 @@ use crate::{
 use crate::{native_industry_scene::IndustryPresentation,native_robots::RobotPresentation};
 #[path="forest_session_remote_fleet.rs"]
 mod remote;
+pub(crate) use remote::lod_fade::{install_remote_fade,synchronize_remote_fade};
 #[path="forest_session_fleet_weather.rs"]
 mod weather;
 pub(super) use weather::FleetCabinRead;

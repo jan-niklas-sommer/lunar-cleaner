@@ -7,15 +7,22 @@ use bevy::{asset::AssetEventSystems,camera::{primitives::Aabb,visibility::{Rende
     light::{NotShadowCaster,SimulationLightSystems},transform::TransformSystems};
 use global_streaming_render::{TerrainFadeAdmission,TerrainFadeSource,RetiredTerrainPair,RetiredTerrainVisual,TerrainFadeRangeLease};
 use std::collections::{BTreeMap,BTreeSet};
+use bevy::asset::AssetId;
 
 const MAX_PRIOR:usize=4;
-const FADE_S:f64=0.24;
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:global_object_frost::ObjectPresentationStamp,camera:Entity,quality:CozyQuality}
 #[derive(Clone,Copy)]
 struct Current{key:Key,frame:LocalFrame,eye:Vec3,observer:DVec3,safe_m:f32,now:f64}
 struct Prior{row:TerrainFadeAdmission,key:Key}
-struct Active{marker:RetiredTerrainVisual,key:Key,started:f64,last_pose:Transform}
+struct Active{marker:RetiredTerrainVisual,key:Key,started:f64,last_pose:Transform,
+    outgoing:VisibilityRange,incoming:VisibilityRange}
+fn issued_range(active:&Active,e:Entity,mesh:AssetId<Mesh>,r:&VisibilityRange)->bool{
+    let m=active.marker;
+    [(m.old_earth,m.old_earth_mesh,&active.outgoing),(m.old_shell,m.old_shell_mesh,&active.outgoing),
+     (m.new_earth,m.new_earth_mesh,&active.incoming),(m.new_shell,m.new_shell_mesh,&active.incoming)]
+     .iter().any(|&(entity,id,issued)|entity==e&&mesh==id&&issued==r)
+}
 #[derive(Resource,Default)]
 struct Presenter{prior:BTreeMap<ChunkId,Prior>,active:Option<Active>}
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
@@ -159,22 +166,33 @@ fn build_source(world:&World,row:&SnowResident)->Option<TerrainFadeSource>{
         shell:*shell,shell_mesh:shell_mesh.clone()};
     terrain_fade_snow_row_matches(row,&s).then_some(s)
 }
+/// Only the exact four meshes of the actually published active retirement
+/// carry our leases. A matching value or a copied marker is not authority.
+pub(super) fn owns_range(world:&World,e:Entity,r:&VisibilityRange)->bool{
+    let Some(lease)=world.get::<TerrainFadeRangeLease>(e)else{return false;};
+    let Some(active)=world.get_resource::<Presenter>().and_then(|s|s.active.as_ref())else{return false;};
+    let m=active.marker;
+    if lease.owner!=m||&lease.range!=r||!m.shell_claimed
+        ||world.get_resource::<GlobalStreamRender>().and_then(|s|s.terrain_fade_pair()).map(|p|p.marker())!=Some(m){
+        return false;
+    }
+    world.get::<Mesh3d>(e).is_some_and(|mesh|issued_range(active,e,mesh.id(),r))
+}
 fn no_ranges(world:&mut World)->bool{
     let mut q=world.query::<(Entity,&VisibilityRange,Option<&TerrainFadeRangeLease>)>();
-    q.iter(world).all(|(e,r,lease)|lease.is_none()&&(crate::global_decor_render::ice_material::owns_ice_range(world,e,r)
-        ||crate::native_robots::owns_robot_range(world,e,r)))
+    q.iter(world).all(|(e,r,lease)|lease.is_none()&&fade_palette::other_known_range(world,e,r))
 }
-fn exact_ranges(world:&mut World,marker:RetiredTerrainVisual,active:bool)->bool{
+fn exact_ranges(world:&mut World,marker:RetiredTerrainVisual,previous:Option<&Active>)->bool{
     let entities=[marker.old_earth,marker.old_shell,marker.new_earth,marker.new_shell];
     let mut q=world.query::<(Entity,&VisibilityRange,Option<&TerrainFadeRangeLease>)>();
     let mut count=0usize;
     for (e,r,lease) in q.iter(world){
-        if lease.is_none()&&!entities.contains(&e)&&(crate::global_decor_render::ice_material::owns_ice_range(world,e,r)
-            ||crate::native_robots::owns_robot_range(world,e,r)){continue;}
-        if !active||!entities.contains(&e)||lease.is_none_or(|l|l.owner!=marker||&l.range!=r){return false;}
+        if lease.is_none()&&!entities.contains(&e)&&fade_palette::other_known_range(world,e,r){continue;}
+        if !entities.contains(&e)||lease.is_none_or(|l|l.owner!=marker||&l.range!=r)
+            ||previous.is_none_or(|a|world.get::<Mesh3d>(e).is_none_or(|mesh|!issued_range(a,e,mesh.id(),r))){return false;}
         count+=1;
     }
-    if active{count==4}else{count==0&&entities.into_iter().all(|e|world.get::<TerrainFadeRangeLease>(e).is_none())}
+    if previous.is_some(){count==4}else{count==0&&entities.into_iter().all(|e|world.get::<TerrainFadeRangeLease>(e).is_none())}
 }
 fn prior_admissions(world:&World,c:Current)->BTreeMap<ChunkId,Prior>{
     let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return BTreeMap::new();};
@@ -234,16 +252,15 @@ fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Act
     let snow=world.get_resource::<GlobeSnow>()?;
     let pose=stream.terrain_fade_transform(marker)?;
     let started=previous.map_or(c.now,|p|p.started);
-    let elapsed=c.now-started;
-    if previous.is_some_and(|a|a.marker!=marker||a.key!=c.key)||!elapsed.is_finite()||elapsed<0.||elapsed>=FADE_S
+    let eased=fade_palette::clock::sample(started,c.now)?;
+    if previous.is_some_and(|a|a.marker!=marker||a.key!=c.key)
         ||stream.active_entities(id)!=Some((p.new.earth,None))||stream.active_request(id)!=Some(p.new.request)
         ||!snow.resident.get(&id).is_some_and(|r|terrain_fade_snow_row_matches(r,&p.new))
         ||!pristine(world,id,c)||!exact_canonical(world,&p.new,false,&pose,c)
         ||!old_current(world,p,&previous.map_or(pose,|a|a.last_pose),&pose,c,previous.is_some()){
         return None;
     }
-    if !exact_ranges(world,marker,previous.is_some()){return None;}
-    let progress=(elapsed/FADE_S).clamp(0.,1.)as f32;let eased=progress*progress*(3.-2.*progress);
+    if !exact_ranges(world,marker,previous){return None;}
     let(outgoing,incoming)=range_pair(&pose,c,eased)?;
     // Every actual root/child and current pair had exclusive preflight.
     // Renew before touching art; failure leaves the canonical new pair
@@ -253,7 +270,12 @@ fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Act
         let lease=TerrainFadeRangeLease{owner:marker,range:outgoing.clone()};
         let changed=world.get::<VisibilityRange>(e)!=Some(&outgoing)||world.get::<TerrainFadeRangeLease>(e)!=Some(&lease);
         let mut x=world.entity_mut(e);
-        if previous.is_none(){x.insert((SceneContactTag::Ignore,NotShadowCaster,InheritedVisibility::VISIBLE));}
+        if previous.is_none(){
+            // Range membership changes pipeline specialization in both PBR
+            // passes. Dirt the component only on admission, never per phase.
+            if let Some(mut mesh)=x.get_mut::<Mesh3d>(){mesh.set_changed();}
+            x.insert((SceneContactTag::Ignore,NotShadowCaster,InheritedVisibility::VISIBLE));
+        }
         x.get_mut::<GlobalTransform>().expect("preflighted old paired global pose").set_if_neq(GlobalTransform::from(pose));
         if changed{x.insert((outgoing.clone(),lease));}
     }
@@ -265,10 +287,12 @@ fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Act
     for e in [p.new.earth,p.new.shell]{
         let lease=TerrainFadeRangeLease{owner:marker,range:incoming.clone()};
         if world.get::<VisibilityRange>(e)!=Some(&incoming)||world.get::<TerrainFadeRangeLease>(e)!=Some(&lease){
-            world.entity_mut(e).insert((incoming.clone(),lease));
+            let mut x=world.entity_mut(e);
+            if previous.is_none(){if let Some(mut mesh)=x.get_mut::<Mesh3d>(){mesh.set_changed();}}
+            x.insert((incoming.clone(),lease));
         }
     }
-    Some(Active{marker,key:c.key,started,last_pose:pose})
+    Some(Active{marker,key:c.key,started,last_pose:pose,outgoing,incoming})
 }
 fn clear_stream(world:&mut World){
     if world.contains_resource::<GlobalStreamRender>(){
@@ -296,8 +320,8 @@ fn synchronize(world:&mut World){
             if state.active.is_some(){return;}
             clear_stream(world);
         }else{state.active=None;}
-        // One terrain pair or the existing decor-range owner, never both.
-        // Foreign/old decorative ranges keep the regular atomic terrain path.
+        // Up to one terrain pair; independent proven asset leases may coexist.
+        // Unknown/modified ranges still leave the canonical atomic terrain path.
         state.prior=if no_ranges(world){prior_admissions(world,c)}else{BTreeMap::new()};
         let rows=state.prior.values().map(|p|p.row.clone()).collect();
         if !world.resource_mut::<GlobalStreamRender>().replace_terrain_fade_admissions(rows){state.prior.clear();}
