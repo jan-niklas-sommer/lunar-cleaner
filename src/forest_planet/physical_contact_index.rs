@@ -10,6 +10,9 @@ pub(super) enum Mode {
     Shadow,
 }
 pub(super) fn mode() -> Mode {
+    if cfg!(feature = "shipping") {
+        return Mode::Legacy;
+    }
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var_os("ALW_CONTACT_QUERY") {
         Some(v) if v == "shadow" => Mode::Shadow,
