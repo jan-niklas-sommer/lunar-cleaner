@@ -25,6 +25,16 @@ pub const ATLAS_SEED: u64 = 42;
 pub const WORLDPACK_VERSION: u32 = 1;
 /// Explicit additive terrain+vegetation container. Never read as V1.
 pub const WORLDPACK_PLACEMENT_VERSION: u32 = 2;
+/// V3 adds only an offline opt-in road-graph fixture section, not a shipping profile.
+pub const WORLDPACK_ROAD_FIXTURE_VERSION: u32 = 3;
+/// Original village and selected V2 composition fixture, not a shipping profile.
+pub const WORLDPACK_VILLAGE_FIXTURE_VERSION: u32 = 4;
+/// Complete original planning graph/settlements; explicit nonshipping snapshot V5.
+pub const WORLDPACK_LAYOUT_SNAPSHOT_VERSION:u32 = 5;
+#[path = "worldpack_layout.rs"]
+pub mod road_graph;
+use road_graph::{RoadFixture, RoadLookup, RoadManifest, RoadPage, VillageFixture, VillageManifest, VillagePage,
+    CompleteLayoutRows, LayoutSnapshot, SnapshotFixture, SnapshotManifest, SNAPSHOT_CELL};
 #[path = "worldpack_placement.rs"]
 pub mod placement;
 use placement::{PlacementIdentity, PlacementWorld, VegetationPage};
@@ -38,8 +48,14 @@ const PAGE_BASE_BYTES: usize = 4 + 24 + SAMPLES * SAMPLE_BYTES + 4;
 const PAGE_MAX_BYTES: usize = 1024 * 1024;
 const HEADER_FIXED_BYTES: u64 = 8 + 4 + 4 + 4;
 const DIRECTORY_BYTES: u64 = 28;
+// Keep index I/O in whole-row blocks; payload I/O stays independent.
+const DIRECTORY_BLOCK_ROWS: usize = 2048;
+const DIRECTORY_ROW_BYTES: usize = DIRECTORY_BYTES as usize;
 const TERRAIN_SECTION: u16 = 1;
 const VEGETATION_SECTION: u16 = 2;
+const ROAD_SECTION: u16 = 3;
+const VILLAGE_SECTION:u16 = 4;
+const SNAPSHOT_SECTION:u16 = 5;
 
 // Stable content checksum for accidental corruption and conservative build
 // incompatibility. NOT a cryptographic signature/authentication boundary.
@@ -435,16 +451,33 @@ fn valid_shore(world: &WorldpackIdentity, v: SurfaceVertex, a: SurfaceVertex, b:
 struct DirectoryRow { id: ChunkId, kind: u16, offset: u64, len: u32, checksum: u64 }
 impl DirectoryRow {
     fn key(&self) -> (u16,ChunkId) { (self.kind,self.id) }
-    fn write(self, w: &mut impl Write) -> Result<(), String> {
-        let mut bytes = Vec::with_capacity(DIRECTORY_BYTES as usize);
-        put_u32(&mut bytes, self.id.0);
-        put_u16(&mut bytes, self.kind);
-        put_u16(&mut bytes, 0); // reserved
-        put_u64(&mut bytes, self.offset);
-        put_u32(&mut bytes, self.len);
-        put_u64(&mut bytes, self.checksum);
-        w.write_all(&bytes).map_err(io_error)
+    fn encode(self, bytes: &mut Vec<u8>) {
+        put_u32(bytes, self.id.0);
+        put_u16(bytes, self.kind);
+        put_u16(bytes, 0); // reserved
+        put_u64(bytes, self.offset);
+        put_u32(bytes, self.len);
+        put_u64(bytes, self.checksum);
     }
+}
+fn write_directory_padding(w: &mut impl Write, count: usize) -> Result<(),String> {
+    let zero = vec![0; count.min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES];
+    let mut remaining = count;
+    while remaining > 0 {
+        let n = remaining.min(DIRECTORY_BLOCK_ROWS);
+        w.write_all(&zero[..n * DIRECTORY_ROW_BYTES]).map_err(io_error)?;
+        remaining -= n;
+    }
+    Ok(())
+}
+fn write_directory_rows(w: &mut impl Write, rows: &[DirectoryRow]) -> Result<(),String> {
+    let mut bytes = Vec::with_capacity(rows.len().min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES);
+    for block in rows.chunks(DIRECTORY_BLOCK_ROWS) {
+        bytes.clear();
+        for row in block { row.encode(&mut bytes); }
+        w.write_all(&bytes).map_err(io_error)?;
+    }
+    Ok(())
 }
 fn pack_identity_bytes(world:&WorldpackIdentity,placement:Option<&PlacementIdentity>)->Vec<u8>{
     let mut bytes=world.bytes.clone();
@@ -453,6 +486,15 @@ fn pack_identity_bytes(world:&WorldpackIdentity,placement:Option<&PlacementIdent
         bytes.extend_from_slice(&p.bytes);
     }
     bytes
+}
+fn extend_road_identity(identity:&mut Vec<u8>,road:Option<&RoadManifest>){
+    if let Some(r)=road { put_u32(identity,r.key.len() as u32); identity.extend_from_slice(&r.key); }
+}
+fn extend_village_identity(identity:&mut Vec<u8>,v:Option<&VillageManifest>){
+    if let Some(v)=v{put_u32(identity,v.key.len() as u32);identity.extend_from_slice(&v.key);}
+}
+fn extend_snapshot_identity(identity:&mut Vec<u8>,v:Option<&SnapshotManifest>){
+    if let Some(v)=v{put_u32(identity,v.key.len() as u32);identity.extend_from_slice(&v.key);}
 }
 fn sorted_section(
     world:&WorldpackIdentity,kind:u16,ids:&[ChunkId],
@@ -473,7 +515,7 @@ pub fn bake_worldpack(
     w: &mut (impl Write + Seek), terrain: &ForestTerrain, ids: &[ChunkId],
 ) -> Result<(), String> {
     let world=WorldpackIdentity::from_terrain(terrain)?;
-    write_sections(w,terrain,&world,ids,None,&[])
+    write_sections(w,terrain,&world,ids,None,&[],None,&[],None,&[],None)
 }
 
 /// Same directory, same terrain payload, explicit V2 placement identity.
@@ -483,12 +525,41 @@ pub fn bake_worldpack_with_vegetation(
     w:&mut (impl Write+Seek),binding:&PlacementWorld<'_>,
     terrain_ids:&[ChunkId],vegetation_ids:&[ChunkId],
 )->Result<(),String>{
-    write_sections(w,binding.terrain,&binding.world,terrain_ids,Some(binding),vegetation_ids)
+    write_sections(w,binding.terrain,&binding.world,terrain_ids,Some(binding),vegetation_ids,None,&[],None,&[],None)
 }
 
+/// Exact road owner rows and endpoint references in the original container.
+#[cfg(not(feature="shipping"))]
+pub fn bake_road_fixture(
+    w:&mut(impl Write+Seek), fixture:&RoadFixture<'_>, terrain_ids:&[ChunkId],
+    vegetation_ids:&[ChunkId], road_ids:&[ChunkId],
+)->Result<(),String>{
+    let b=&fixture.binding;
+    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(fixture),road_ids,None,&[],None)
+}
+
+/// V4 shares the exact V2/V3 sources and makes an additional village directory range mandatory.
+#[cfg(not(feature="shipping"))]
+pub fn bake_village_fixture(
+    w:&mut(impl Write+Seek),fixture:&VillageFixture<'_>,terrain_ids:&[ChunkId],
+    vegetation_ids:&[ChunkId],road_ids:&[ChunkId],village_ids:&[ChunkId],
+)->Result<(),String>{
+    let b=&fixture.roads.binding;
+    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(&fixture.roads),road_ids,Some(fixture),village_ids,None)
+}
+/// Complete road and village layout sections are mandatory and not selectable.
+/// W1/W2 terrain/vegetation pages remain separately selected, not globally complete.
+#[cfg(not(feature="shipping"))]
+pub fn bake_layout_snapshot(w:&mut(impl Write+Seek),f:&SnapshotFixture<'_>,terrain_ids:&[ChunkId],vegetation_ids:&[ChunkId])->Result<(),String>{
+    let roads=&f.villages.roads;let b=&roads.binding;
+    write_sections(w,b.terrain,&b.world,terrain_ids,Some(b),vegetation_ids,Some(roads),&f.manifest.road_pages,
+        Some(&f.villages),&f.manifest.village_pages,Some(f))
+}
 fn write_sections(
     w:&mut (impl Write+Seek),terrain:&ForestTerrain,world:&WorldpackIdentity,
     terrain_ids:&[ChunkId],binding:Option<&PlacementWorld<'_>>,vegetation_ids:&[ChunkId],
+    roads:Option<&RoadFixture<'_>>,road_ids:&[ChunkId],
+    villages:Option<&VillageFixture<'_>>,village_ids:&[ChunkId],snapshot:Option<&SnapshotFixture<'_>>,
 )->Result<(),String>{
     let mut keys=sorted_section(world,TERRAIN_SECTION,terrain_ids)?;
     if binding.is_some(){
@@ -496,11 +567,27 @@ fn write_sections(
     }else if !vegetation_ids.is_empty(){
         return Err(bad("vegetation rows require a validated placement binding"));
     }
+    if roads.is_some() {
+        if binding.is_none(){return Err(bad("roads require placement binding"));}
+        keys.extend(sorted_section(world,ROAD_SECTION,road_ids)?);
+    } else if !road_ids.is_empty(){return Err(bad("missing road fixture binding"));}
+    if villages.is_some(){
+        if roads.is_none(){return Err(bad("villages require road fixture binding"));}
+        keys.extend(sorted_section(world,VILLAGE_SECTION,village_ids)?);
+    }else if !village_ids.is_empty(){return Err(bad("missing village fixture binding"));}
+    if let Some(f)=snapshot{
+        if villages.is_none()||roads.is_none()||road_ids!=f.manifest.road_pages.as_slice()
+            ||village_ids!=f.manifest.village_pages.as_slice(){return Err(bad("complete layout requires exact complete directory sets"));}
+        keys.push((SNAPSHOT_SECTION,SNAPSHOT_CELL));
+    }
     if w.seek(SeekFrom::End(0)).map_err(io_error)? != 0 {
         return Err(bad("required fresh empty output"));
     }
-    let identity=pack_identity_bytes(world,binding.map(|b|b.identity.as_ref()));
-    let version=if binding.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+    let mut identity=pack_identity_bytes(world,binding.map(|b|b.identity.as_ref()));
+    extend_road_identity(&mut identity,roads.map(|r|r.manifest.as_ref()));
+    extend_village_identity(&mut identity,villages.map(|v|v.manifest.as_ref()));
+    extend_snapshot_identity(&mut identity,snapshot.map(|f|f.manifest.as_ref()));
+    let version=if snapshot.is_some(){WORLDPACK_LAYOUT_SNAPSHOT_VERSION}else if villages.is_some(){WORLDPACK_VILLAGE_FIXTURE_VERSION}else if roads.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if binding.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
     let mut header=Vec::new();
     header.extend_from_slice(MAGIC);
     put_u32(&mut header,version);
@@ -509,8 +596,7 @@ fn write_sections(
     header.extend_from_slice(&identity);
     w.write_all(&header).map_err(io_error)?;
     let dir_start=header.len() as u64;
-    let zero=[0;DIRECTORY_BYTES as usize];
-    for _ in &keys{w.write_all(&zero).map_err(io_error)?;}
+    write_directory_padding(w,keys.len())?;
     let mut rows=Vec::with_capacity(keys.len());
     for (kind,id) in keys{
         // Only one bounded page built/written at a time; terrain generation
@@ -518,6 +604,9 @@ fn write_sections(
         let raw=match kind{
             TERRAIN_SECTION=>TerrainPage::bake(world,terrain,id)?.encode()?,
             VEGETATION_SECTION=>binding.ok_or_else(||bad("missing placement binding"))?.generate(id)?.encode()?,
+            ROAD_SECTION=>roads.ok_or_else(||bad("missing road fixture"))?.payload(id),
+            VILLAGE_SECTION=>villages.ok_or_else(||bad("missing village fixture"))?.payload(id),
+            SNAPSHOT_SECTION=>snapshot.ok_or_else(||bad("missing complete layout fixture"))?.payload(),
             _=>return Err(bad("unknown section")),
         };
         let offset=w.stream_position().map_err(io_error)?;
@@ -526,7 +615,7 @@ fn write_sections(
     }
     let end=w.stream_position().map_err(io_error)?;
     w.seek(SeekFrom::Start(dir_start)).map_err(io_error)?;
-    for row in rows{row.write(w)?;}
+    write_directory_rows(w,&rows)?;
     w.seek(SeekFrom::Start(end)).map_err(io_error)?;
     w.flush().map_err(io_error)
 }
@@ -540,24 +629,50 @@ pub struct WorldpackReader<R>{
     placement:Option<Arc<PlacementIdentity>>,
     rows:Vec<DirectoryRow>,
     terrain_count:usize,
+    vegetation_end:usize,
+    road_manifest:Option<Arc<RoadManifest>>,
+    road_end:usize,
+    village_manifest:Option<Arc<VillageManifest>>,
+    village_end:usize,
+    snapshot_manifest:Option<Arc<SnapshotManifest>>,
 }
 impl<R:Read+Seek> WorldpackReader<R>{
     /// Original terrain-only reader. Explicit V2 packs cannot be opened here.
     pub fn open(r:R,expected:&ForestTerrain)->Result<Self,String>{
-        Self::open_sections(r,WorldpackIdentity::from_terrain(expected)?,None)
+        Self::open_sections(r,WorldpackIdentity::from_terrain(expected)?,None,None,None,None)
     }
 
     /// The caller must supply the actual finalized binding, or an explicitly
     /// distinct nonshipping fixture binding. Never trust a pack as the world
     /// source; discard the reader on a true layout/owner replacement.
     pub fn open_with_vegetation(r:R,expected:&PlacementWorld<'_>)->Result<Self,String>{
-        Self::open_sections(r,expected.world.clone(),Some(expected.identity.clone()))
+        Self::open_sections(r,expected.world.clone(),Some(expected.identity.clone()),None,None,None)
+    }
+    /// Same independently prepared nonshipping source. V2 and V3 are not interchangeable.
+    #[cfg(not(feature="shipping"))]
+    pub fn open_road_fixture(r:R,f:&RoadFixture<'_>)->Result<Self,String>{
+        Self::open_sections(r,f.binding.world.clone(),Some(f.binding.identity.clone()),Some(f.manifest.clone()),None,None)
+    }
+    #[cfg(not(feature="shipping"))]
+    pub fn open_village_fixture(r:R,f:&VillageFixture<'_>)->Result<Self,String>{
+        let b=&f.roads.binding;
+        Self::open_sections(r,b.world.clone(),Some(b.identity.clone()),Some(f.roads.manifest.clone()),Some(f.manifest.clone()),None)
+    }
+    #[cfg(not(feature="shipping"))]
+    pub fn open_layout_snapshot(r:R,f:&SnapshotFixture<'_>)->Result<Self,String>{
+        let v=&f.villages;let b=&v.roads.binding;
+        Self::open_sections(r,b.world.clone(),Some(b.identity.clone()),Some(v.roads.manifest.clone()),Some(v.manifest.clone()),Some(f.manifest.clone()))
     }
     fn open_sections(
         mut r:R,world:WorldpackIdentity,placement:Option<Arc<PlacementIdentity>>,
+        road_manifest:Option<Arc<RoadManifest>>,village_manifest:Option<Arc<VillageManifest>>,
+        snapshot_manifest:Option<Arc<SnapshotManifest>>,
     )->Result<Self,String>{
-        let identity=pack_identity_bytes(&world,placement.as_deref());
-        let version=if placement.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
+        let mut identity=pack_identity_bytes(&world,placement.as_deref());
+        extend_road_identity(&mut identity,road_manifest.as_deref());
+        extend_village_identity(&mut identity,village_manifest.as_deref());
+        extend_snapshot_identity(&mut identity,snapshot_manifest.as_deref());
+        let version=if snapshot_manifest.is_some(){WORLDPACK_LAYOUT_SNAPSHOT_VERSION}else if village_manifest.is_some(){WORLDPACK_VILLAGE_FIXTURE_VERSION}else if road_manifest.is_some(){WORLDPACK_ROAD_FIXTURE_VERSION}else if placement.is_some(){WORLDPACK_PLACEMENT_VERSION}else{WORLDPACK_VERSION};
         let file_len=r.seek(SeekFrom::End(0)).map_err(io_error)?;
         r.seek(SeekFrom::Start(0)).map_err(io_error)?;
         let mut fixed=[0;HEADER_FIXED_BYTES as usize];
@@ -570,7 +685,7 @@ impl<R:Read+Seek> WorldpackReader<R>{
             return Err(bad("foreign identity length"));
         }
         let count=usize::try_from(b.u32()?).map_err(|_|bad("directory count overflow"))?;
-        let limit=world.grid.chunk_count()*if placement.is_some(){2}else{1};
+        let limit=world.grid.chunk_count()*(if village_manifest.is_some(){4}else if road_manifest.is_some(){3}else if placement.is_some(){2}else{1})+usize::from(snapshot_manifest.is_some());
         if count==0||count>limit{return Err(bad("directory count bound"));}
         let mut actual_identity=vec![0;identity.len()];
         r.read_exact(&mut actual_identity).map_err(io_error)?;
@@ -579,44 +694,125 @@ impl<R:Read+Seek> WorldpackReader<R>{
         if next>file_len{return Err(bad("truncated directory"));}
         let mut rows:Vec<DirectoryRow>=Vec::with_capacity(count);
         let mut terrain_count=0usize;
-        for _ in 0..count {
-            let mut raw=[0; DIRECTORY_BYTES as usize];
-            r.read_exact(&mut raw).map_err(io_error)?;
-            let mut b=Bytes::new(&raw);
-            let id=ChunkId(b.u32()?);
-            let kind=b.u16()?;
-            if b.u16()?!=0||world.grid.cell_coords(id).is_none()
-                || rows.last().is_some_and(|p|p.key()>=(kind,id)){
-                return Err(bad("foreign, duplicate or unsorted directory entry"));
+        let mut vegetation_count=0usize;
+        let mut road_count=0usize;
+        let mut village_count=0usize;
+        let mut raw = vec![0; count.min(DIRECTORY_BLOCK_ROWS) * DIRECTORY_ROW_BYTES];
+        while rows.len() < count {
+            let n = (count - rows.len()).min(DIRECTORY_BLOCK_ROWS);
+            let block = &mut raw[..n * DIRECTORY_ROW_BYTES];
+            r.read_exact(block).map_err(io_error)?;
+            for row in block.chunks_exact(DIRECTORY_ROW_BYTES) {
+                let mut b=Bytes::new(row);
+                let id=ChunkId(b.u32()?);
+                let kind=b.u16()?;
+                if b.u16()?!=0||world.grid.cell_coords(id).is_none()
+                    || rows.last().is_some_and(|p|p.key()>=(kind,id)){
+                    return Err(bad("foreign, duplicate or unsorted directory entry"));
+                }
+                let offset=b.u64()?;
+                let len=b.u32()?;
+                let checksum=b.u64()?;
+                let len_ok=match kind{
+                    TERRAIN_SECTION=>{
+                        terrain_count+=1;
+                        (PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize))
+                    },
+                    VEGETATION_SECTION=>{
+                        vegetation_count+=1;
+                        placement.as_ref().is_some_and(|p|p.len_allowed(len as usize))
+                    },
+                    ROAD_SECTION=>{
+                        road_count+=1;
+                        road_manifest.as_ref().is_some_and(|m|road_graph::len_allowed(len as usize)&&m.expected(id)==checksum)
+                    },
+                    VILLAGE_SECTION=>{
+                        village_count+=1;
+                        village_manifest.as_ref().is_some_and(|m|road_graph::village_len_allowed(len as usize)&&m.expected(id)==checksum)
+                    },
+                    SNAPSHOT_SECTION=>snapshot_manifest.as_ref().is_some_and(|m|id==SNAPSHOT_CELL&&road_graph::snapshot_len_allowed(len as usize)&&m.page_checksum==checksum),
+                    _=>false,
+                };
+                if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
+                next=next.checked_add(u64::from(len)).ok_or_else(||bad("page interval overflow"))?;
+                if next>file_len{return Err(bad("truncated page interval"));}
+                rows.push(DirectoryRow{id,kind,offset,len,checksum});
             }
-            let offset=b.u64()?;
-            let len=b.u32()?;
-            let checksum=b.u64()?;
-            let len_ok=match kind{
-                TERRAIN_SECTION=>{
-                    terrain_count+=1;
-                    (PAGE_BASE_BYTES..=PAGE_MAX_BYTES).contains(&(len as usize))
-                },
-                VEGETATION_SECTION=>placement.as_ref().is_some_and(|p|p.len_allowed(len as usize)),
-                _=>false,
-            };
-            if offset!=next||!len_ok{return Err(bad("unknown section, overlapping or invalid page interval"));}
-            next=next.checked_add(u64::from(len)).ok_or_else(||bad("page interval overflow"))?;
-            if next>file_len{return Err(bad("truncated page interval"));}
-            rows.push(DirectoryRow{id,kind,offset,len,checksum});
         }
         if next!=file_len{return Err(bad("unindexed trailing bytes"));}
-        if terrain_count==0 || (placement.is_some() && terrain_count==rows.len()){
+        let vegetation_end=terrain_count+vegetation_count;
+        let road_end=vegetation_end+road_count;
+        let village_end=road_end+village_count;
+        if terrain_count==0 || (placement.is_some() && vegetation_count==0)
+            || (road_manifest.is_some() && road_count==0)
+            || (village_manifest.is_some() && village_count==0){
             return Err(bad("required section missing"));
         }
-        Ok(Self{r,world,placement,rows,terrain_count})
+        if let Some(m)=&snapshot_manifest{
+            if rows.len()!=village_end+1
+                ||rows[vegetation_end..road_end].iter().map(|r|r.id).ne(m.road_pages.iter().copied())
+                ||rows[road_end..village_end].iter().map(|r|r.id).ne(m.village_pages.iter().copied()){
+                return Err(bad("partial or excessive complete layout directory"));
+            }
+        }
+        if snapshot_manifest.is_none()&&village_end!=rows.len(){
+            return Err(bad("required section missing"));
+        }
+        Ok(Self{r,world,placement,rows,terrain_count,vegetation_end,road_manifest,road_end,village_manifest,village_end,snapshot_manifest})
     }
     /// Terrain IDs only, preserving the original V1 API.
     pub fn chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
         self.rows[..self.terrain_count].iter().map(|r|r.id)
     }
     pub fn vegetation_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
-        self.rows[self.terrain_count..].iter().map(|r|r.id)
+        self.rows[self.terrain_count..self.vegetation_end].iter().map(|r|r.id)
+    }
+    pub fn road_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
+        self.rows[self.vegetation_end..self.road_end].iter().map(|r|r.id)
+    }
+    pub fn village_chunk_ids(&self)->impl ExactSizeIterator<Item=ChunkId>+'_{
+        self.rows[self.road_end..self.village_end].iter().map(|r|r.id)
+    }
+    pub fn read_village(&mut self,id:ChunkId)->Result<Option<VillagePage>,String>{
+        if self.village_manifest.is_none(){return Err(bad("pack has no village fixture section"));}
+        let Some(raw)=self.read_payload(VILLAGE_SECTION,id)? else{return Ok(None);};
+        VillagePage::decode_mode(self.world.grid,id,&raw,self.snapshot_manifest.is_some()).map(Some)
+    }
+    /// Reads the fully admitted W5 planning fixture. An incomplete/altered
+    /// row or reference must fail, not produce an apparently complete layout.
+    pub fn read_layout_snapshot(&mut self)->Result<CompleteLayoutRows,String>{
+        let expected=self.snapshot_manifest.clone().ok_or_else(||bad("pack has no complete layout snapshot"))?;
+        let raw=self.read_payload(SNAPSHOT_SECTION,SNAPSHOT_CELL)?.ok_or_else(||bad("missing snapshot metadata"))?;
+        let metadata=LayoutSnapshot::decode(self.world.grid,&raw)?;
+        if metadata!=expected.expected{return Err(bad("foreign snapshot original order or road set"));}
+        let mut roads=Vec::with_capacity(metadata.road_ids.len());
+        let mut references=Vec::with_capacity(metadata.road_ids.len());
+        for &id in &expected.road_pages{
+            let page=self.read_roads(id)?.ok_or_else(||bad("missing complete road page"))?;
+            roads.extend(page.owned);references.extend(page.refs);
+        }
+        roads.sort_unstable_by_key(|r|r.id);references.sort_unstable();
+        if references!=metadata.road_ids{return Err(bad("snapshot dangling or duplicated road reference"));}
+        let mut villages=Vec::with_capacity(metadata.village_order.len());
+        for id in &metadata.village_order{
+            villages.push(self.read_village(ChunkId(id.0))?.ok_or_else(||bad("missing complete village page"))?);
+        }
+        metadata.verify_rows(&villages,&roads)?;
+        Ok(CompleteLayoutRows{metadata,villages,roads})
+    }
+    pub fn read_roads(&mut self,id:ChunkId)->Result<Option<RoadPage>,String>{
+        if self.road_manifest.is_none(){return Err(bad("pack has no road graph fixture section"));}
+        let Some(raw)=self.read_payload(ROAD_SECTION,id)? else{return Ok(None);};
+        RoadPage::decode(self.world.grid,id,&raw).map(Some)
+    }
+    /// Resolve stable ID, never by nearest-road guess. Endpoint refs may point
+    /// outside a deliberately partial selection; that is not "no such road".
+    pub fn lookup_road(&mut self,id:crate::layout::RoadId)->Result<RoadLookup,String>{
+        let owner=road_graph::owner(self.world.grid,id)?;
+        let Some(p)=self.read_roads(owner)? else{return Ok(RoadLookup::MissingOwnerPage);};
+        Ok(match p.owned.binary_search_by_key(&id,|row|row.id){
+            Ok(pos)=>RoadLookup::Present(p.owned[pos]),Err(_)=>RoadLookup::KnownAbsent
+        })
     }
     fn read_payload(&mut self,kind:u16,id:ChunkId)->Result<Option<Vec<u8>>,String>{
         if self.world.grid.cell_coords(id).is_none(){return Err(bad("foreign requested chunk"));}
@@ -668,4 +864,178 @@ pub fn verify_geometry(
         return Err(bad("bit-exact mesh parity failed"));
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod directory_io_tests {
+    use super::*;
+    use crate::planet_size::{PlanetSize, PlanetSizeProfiles};
+    use std::io::{self, Cursor};
+
+    // Counts actual calls to the generic I/O delegate, not estimated system
+    // calls. A limited transfer size also exercises read_exact/write_all.
+    struct CountingIo<T> {
+        inner: T,
+        reads: Vec<usize>,
+        writes: Vec<usize>,
+        max_transfer: usize,
+    }
+    impl<T> CountingIo<T> {
+        fn new(inner: T, max_transfer: usize) -> Self {
+            Self { inner, reads: Vec::new(), writes: Vec::new(), max_transfer }
+        }
+    }
+    impl<T: Read> Read for CountingIo<T> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads.push(buf.len());
+            let n = buf.len().min(self.max_transfer);
+            self.inner.read(&mut buf[..n])
+        }
+    }
+    impl<T: Write> Write for CountingIo<T> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.writes.push(buf.len());
+            self.inner.write(&buf[..buf.len().min(self.max_transfer)])
+        }
+        fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+    }
+    impl<T: Seek> Seek for CountingIo<T> {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> { self.inner.seek(pos) }
+    }
+
+    // Independently encode the original 28-byte representation with known
+    // values. No terrain payload is claimed or generated by these index tests.
+    fn rows(count: usize, first_offset: u64) -> Vec<DirectoryRow> {
+        (0..count).map(|i| DirectoryRow {
+            id: ChunkId(i as u32), kind: TERRAIN_SECTION,
+            offset: first_offset + i as u64 * PAGE_BASE_BYTES as u64,
+            len: PAGE_BASE_BYTES as u32, checksum: i as u64 + 0xabcdef0123456789,
+        }).collect()
+    }
+    fn reference_bytes(rows: &[DirectoryRow]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for row in rows {
+            raw.extend_from_slice(&row.id.0.to_le_bytes());
+            raw.extend_from_slice(&row.kind.to_le_bytes());
+            raw.extend_from_slice(&[0,0]);
+            raw.extend_from_slice(&row.offset.to_le_bytes());
+            raw.extend_from_slice(&row.len.to_le_bytes());
+            raw.extend_from_slice(&row.checksum.to_le_bytes());
+        }
+        raw
+    }
+    #[test]
+    fn directory_block_writes_preserve_format_and_bounded_tail() {
+        for count in [1, DIRECTORY_BLOCK_ROWS-1, DIRECTORY_BLOCK_ROWS,
+                      DIRECTORY_BLOCK_ROWS+1, DIRECTORY_BLOCK_ROWS*2+3] {
+            let dir = rows(count, 0x0123456789abcdef);
+            let expected = reference_bytes(&dir);
+            let calls = (0..count).step_by(DIRECTORY_BLOCK_ROWS)
+                .map(|first| (count-first).min(DIRECTORY_BLOCK_ROWS) * 28)
+                .collect::<Vec<_>>();
+            for max_transfer in [usize::MAX, 4093] {
+                let mut out = CountingIo::new(Cursor::new(Vec::new()), max_transfer);
+                write_directory_padding(&mut out,count).unwrap();
+                assert_eq!(out.inner.get_ref().as_slice(),vec![0;count*28].as_slice());
+                if max_transfer == usize::MAX { assert_eq!(out.writes,calls); }
+                out.write_all(b"payload remains untouched").unwrap();
+                out.seek(SeekFrom::Start(0)).unwrap();
+                out.writes.clear();
+                write_directory_rows(&mut out,&dir).unwrap();
+                assert_eq!(out.inner.position(), expected.len() as u64);
+                assert_eq!(&out.inner.get_ref()[..expected.len()],expected.as_slice());
+                assert_eq!(&out.inner.get_ref()[expected.len()..],b"payload remains untouched");
+                if max_transfer == usize::MAX { assert_eq!(out.writes,calls); }
+                else if count > DIRECTORY_BLOCK_ROWS { assert!(out.writes.len() > calls.len()); }
+            }
+        }
+    }
+
+    // Index-only logical-length fixture: large declared page intervals but
+    // no actual payload bytes. Reading any page cannot succeed. This is only
+    // for the directory-open contract; real page/geometry tests remain separate.
+    struct IndexOnly {
+        prefix: Cursor<Vec<u8>>,
+        logical_len: u64,
+    }
+    impl Read for IndexOnly {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { self.prefix.read(buf) }
+    }
+    impl Seek for IndexOnly {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            if pos == SeekFrom::End(0) {
+                self.prefix.set_position(self.logical_len);
+                Ok(self.logical_len)
+            } else { self.prefix.seek(pos) }
+        }
+    }
+    fn index_reader(prefix: Vec<u8>, logical_len: u64, max_transfer: usize)
+        -> CountingIo<IndexOnly> {
+        CountingIo::new(IndexOnly { prefix: Cursor::new(prefix), logical_len },max_transfer)
+    }
+    #[test]
+    fn directory_block_open_validates_across_boundaries_without_reading_payloads() {
+        let t = PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml"))
+            .unwrap().get(PlanetSize::Small).with_curated_layout().terrain(ATLAS_SEED).unwrap();
+        let world = WorldpackIdentity::from_terrain(&t).unwrap();
+        let identity = pack_identity_bytes(&world,None);
+        let count = DIRECTORY_BLOCK_ROWS+1;
+        assert!(count <= world.grid.chunk_count());
+        let mut prefix = MAGIC.to_vec();
+        put_u32(&mut prefix,WORLDPACK_VERSION);
+        put_u32(&mut prefix,identity.len() as u32);
+        put_u32(&mut prefix,count as u32);
+        prefix.extend_from_slice(&identity);
+        let dir_start = prefix.len();
+        let first = (dir_start+count*28) as u64;
+        let dir = rows(count,first);
+        prefix.extend_from_slice(&reference_bytes(&dir));
+        let logical_len = first + count as u64 * PAGE_BASE_BYTES as u64;
+        let expected_ids = dir.iter().map(|r| r.id).collect::<Vec<_>>();
+        let mut reader = WorldpackReader::open(index_reader(prefix.clone(),logical_len,usize::MAX),&t).unwrap();
+        assert_eq!(reader.chunk_ids().collect::<Vec<_>>(),expected_ids);
+        assert_eq!(reader.r.reads,vec![20,identity.len(),DIRECTORY_BLOCK_ROWS*28,28]);
+        assert_eq!(reader.r.inner.prefix.position(),first);
+        assert!(reader.vegetation_chunk_ids().next().is_none());
+        assert!(reader.read_chunk(ChunkId(0)).is_err()); // no fabricated payload
+        let reader = WorldpackReader::open(index_reader(prefix.clone(),logical_len,4093),&t).unwrap();
+        assert_eq!(reader.chunk_ids().collect::<Vec<_>>(),expected_ids);
+        assert!(reader.r.reads.len()>4); // short reads still assemble whole blocks
+
+        let reject = |raw: Vec<u8>, length: u64, why: &str| {
+            let result = WorldpackReader::open(index_reader(raw,length,usize::MAX),&t);
+            assert!(matches!(result,Err(e) if e.contains(why)),"expected rejection: {why}");
+        };
+        let boundary = dir_start + DIRECTORY_BLOCK_ROWS*28;
+        for bad_id in [DIRECTORY_BLOCK_ROWS as u32-1, DIRECTORY_BLOCK_ROWS as u32-2, u32::MAX] {
+            let mut raw = prefix.clone();
+            raw[boundary..boundary+4].copy_from_slice(&bad_id.to_le_bytes());
+            reject(raw,logical_len,"foreign, duplicate or unsorted directory entry");
+        }
+        let mut raw = prefix.clone();
+        raw[boundary+6] = 1; // reserved at the first row of the next block
+        reject(raw,logical_len,"foreign, duplicate or unsorted directory entry");
+        let mut raw = prefix.clone();
+        raw[boundary+4..boundary+6].copy_from_slice(&3u16.to_le_bytes()); // unknown section
+        reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        for bad_offset in [dir[count-1].offset-1,dir[count-1].offset+1] {
+            let mut raw = prefix.clone();
+            raw[boundary+8..boundary+16].copy_from_slice(&bad_offset.to_le_bytes());
+            reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        }
+        for bad_len in [PAGE_BASE_BYTES as u32-1,PAGE_MAX_BYTES as u32+1] {
+            let mut raw = prefix.clone();
+            raw[boundary+16..boundary+20].copy_from_slice(&bad_len.to_le_bytes());
+            reject(raw,logical_len,"unknown section, overlapping or invalid page interval");
+        }
+        // Directory truncated mid-row (including a lying/short I/O source),
+        // and complete directory with too few/too many logical payload bytes.
+        for short in [dir_start+DIRECTORY_BLOCK_ROWS*28-1,boundary+5] {
+            reject(prefix[..short].to_vec(),short as u64,"truncated directory");
+            reject(prefix[..short].to_vec(),logical_len,"worldpack I/O:");
+        }
+        reject(prefix.clone(),logical_len-1,"truncated page interval");
+        reject(prefix,logical_len+1,"unindexed trailing bytes");
+    }
 }

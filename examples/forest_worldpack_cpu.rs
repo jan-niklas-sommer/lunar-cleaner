@@ -299,10 +299,189 @@ fn vegetation_pilot(t:&ForestTerrain)->Result<(),String>{
     Ok(())
 }
 
+/// Compile once off Jan's PC. Generate exactly one original layout for this size.
+#[cfg(not(feature="shipping"))]
+fn road_pilot(t:&ForestTerrain)->Result<(),String>{
+    use worldpack::{bake_road_fixture,road_graph::{RoadFixture,RoadLookup}};
+    let layout=fixture_layout(t)?;
+    let f=RoadFixture::from_layout(t,&layout)?;
+    let g=grid(t)?;
+    let occupied=f.occupied().collect::<BTreeSet<_>>();
+    let mut vacant=(0..g.chunk_count() as u32).map(ChunkId).filter(|id|!occupied.contains(id));
+    let empty=vacant.next().ok_or_else(||err("fixture needs a genuinely empty cell"))?;
+    let missing=vacant.next().ok_or_else(||err("fixture needs a distinct missing cell"))?;
+    let mut ids=occupied.iter().copied().collect::<Vec<_>>(); ids.push(empty);
+    let mut bytes=Cursor::new(Vec::new());
+    bake_road_fixture(&mut bytes,&f,&[empty],&[missing],&ids)?;
+    let length=bytes.get_ref().len();
+    let w2=PlacementWorld::fixture(t,&layout)?;
+    if WorldpackReader::open_with_vegetation(Cursor::new(bytes.get_ref()),&w2).is_ok()
+        || WorldpackReader::open(Cursor::new(bytes.get_ref()),t).is_ok() {return Err(err("domain downgrade"));}
+    let mut r=WorldpackReader::open_road_fixture(bytes,&f)?;
+    if r.road_chunk_ids().len()!=ids.len()
+        || r.vegetation_chunk_ids().collect::<Vec<_>>()!=[missing]
+        || r.chunk_ids().collect::<Vec<_>>()!=[empty]
+        || r.read_roads(missing)?.is_some() || r.read_roads(ChunkId(u32::MAX)).is_ok(){
+        return Err(err("wrong section range or missing/foreign cell semantics"));
+    }
+    let empty_page=r.read_roads(empty)?.ok_or_else(||err("empty page was lost"))?;
+    if !empty_page.owned.is_empty() || !empty_page.refs.is_empty() {return Err(err("incorrect empty page"));}
+    let mut owners=BTreeSet::new(); let mut refs=BTreeSet::new(); let mut seams=0;
+    let bits=|v:bevy::math::DVec3|v.to_array().map(f64::to_bits);
+    let support=|s:&layout::RoadSegment|[s.half_width_m,s.length_m,s.sampled_max_grade_deg,
+        s.sampled_max_surface_slope_deg,s.sampled_min_elevation_m].map(f64::to_bits);
+    for id in ids {
+        let p=r.read_roads(id)?.ok_or_else(||err("lost selected road page"))?;
+        for actual in p.owned {
+            let refrow=layout.road_by_id(actual.id).ok_or_else(||err("invented road"))?;
+            if !owners.insert(actual.id)||actual.from.0!=id.0||actual.from!=refrow.from||actual.to!=refrow.to
+                ||actual.kind!=refrow.kind||bits(actual.start)!=bits(refrow.start)
+                ||bits(actual.end)!=bits(refrow.end)||support(&actual)!=support(refrow)
+                ||r.lookup_road(actual.id)?!=RoadLookup::Present(*refrow){return Err(err("road row parity"));}
+            let a=g.cell_coords(id).ok_or_else(||err("foreign source node"))?.0;
+            let b=g.cell_coords(ChunkId(actual.to.0)).ok_or_else(||err("foreign target node"))?.0;
+            seams+=usize::from(a!=b);
+        }
+        for reference in p.refs {
+            let refrow=layout.road_by_id(reference).ok_or_else(||err("invented reference"))?;
+            if !refs.insert(reference)||refrow.to.0!=id.0{return Err(err("reference duplicated or in wrong page"));}
+        }
+    }
+    if owners.len()!=layout.roads().len()||owners!=refs{return Err(err("road source coverage mismatch"));}
+    let probe=layout.roads().first().ok_or_else(||err("no road to exercise partial owner lookup"))?;
+    let mut sparse=Cursor::new(Vec::new());
+    bake_road_fixture(&mut sparse,&f,&[empty],&[empty],&[ChunkId(probe.to.0)])?;
+    let mut partial=WorldpackReader::open_road_fixture(sparse,&f)?;
+    if partial.lookup_road(probe.id)?!=RoadLookup::MissingOwnerPage
+        || !partial.read_roads(ChunkId(probe.to.0))?.ok_or_else(||err("no incoming page"))?.refs.contains(&probe.id){
+        return Err(err("missing owner is not absent"));
+    }
+    let low=empty.0.min(missing.0); let high=empty.0.max(missing.0);
+    // 'vacant' is yielded in ascending order, so the smaller owner is the explicitly present empty page.
+    if r.lookup_road(layout::RoadId((u64::from(low)<<32)|u64::from(high)))?!=RoadLookup::KnownAbsent {
+        return Err(err("known empty owner was reported as missing"));
+    }
+    println!("offline NONSHIPPING roads={} endpoint_refs={} cross_face={} selected_pages={} bytes={length}; no finalized Homebase, cap query, mesh, or runtime",owners.len(),refs.len(),seams,occupied.len()+1);
+    Ok(())
+}
+
+/// Real anchors across the whole original graph; selected canonical V2 settlement
+/// rows replayed bit-exactly without a second expensive layout or placement cook.
+#[cfg(not(feature="shipping"))]
+fn village_pilot(t:&ForestTerrain,cap:&str)->Result<(),String>{
+    use worldpack::{bake_village_fixture,road_graph::{RoadFixture,VillageFixture,RoadLookup}};
+    let layout=fixture_layout(t)?;
+    let g=grid(t)?;
+    let mut selected=layout.villages().iter().filter(|a|!a.is_homebase).map(|a|a.id).collect::<Vec<_>>();
+    selected.sort_unstable();
+    if cap!="all"{
+        let n=cap.parse::<usize>().map_err(|_|err("village cap must be integer or all"))?;
+        if n>selected.len(){return Err(err("village cap exceeds genuine ordinary village count"));}
+        selected.truncate(n);
+    }
+    let f=VillageFixture::from_layout(t,&layout,&selected)?;
+    let selected=selected.into_iter().collect::<BTreeSet<_>>();
+    let actual_ids=f.village_ids().collect::<BTreeSet<_>>();
+    let mut vacancy=(0..g.chunk_count() as u32).map(ChunkId).filter(|id|!actual_ids.contains(id));
+    let empty=vacancy.next().ok_or_else(||err("no empty village owner cell"))?;
+    let missing=vacancy.next().ok_or_else(||err("no second empty village cell"))?;
+    let mut ids=actual_ids.iter().copied().collect::<Vec<_>>();ids.push(empty);
+    let roads=f.road_ids().collect::<Vec<_>>();
+    let mut raw=Cursor::new(Vec::new());
+    bake_village_fixture(&mut raw,&f,&[empty],&[missing],&roads,&ids)?;
+    let len=raw.get_ref().len();
+    let w3=RoadFixture::from_layout(t,&layout)?;
+    if WorldpackReader::open_road_fixture(Cursor::new(raw.get_ref()),&w3).is_ok(){
+        return Err(err("V4 to V3 downgrade"));
+    }
+    let mut r=WorldpackReader::open_village_fixture(raw,&f)?;
+    if r.village_chunk_ids().len()!=ids.len()||r.road_chunk_ids().collect::<Vec<_>>()!=roads
+        ||r.vegetation_chunk_ids().collect::<Vec<_>>()!=[missing]||r.chunk_ids().collect::<Vec<_>>()!=[empty]
+        ||r.read_village(ChunkId(u32::MAX)).is_ok()||r.read_village(missing)?.is_some(){
+        return Err(err("village sections or foreign/missing semantics"));
+    }
+    let empty_page=r.read_village(empty)?.ok_or_else(||err("missing known empty owner"))?;
+    if empty_page.anchor.is_some()||empty_page.composition.is_some(){return Err(err("wrong empty village semantics"));}
+    f.verify(&empty_page)?;
+    let (mut anchors,mut composed,mut station,mut buildings,mut plazas,mut decor,mut paths)=(0,0,0,0,0,0,0);
+    let mut building_ids=BTreeSet::new();
+    let mut decor_ids=BTreeSet::new();
+    for &source in layout.villages(){
+        let p=r.read_village(ChunkId(source.id.0))?.ok_or_else(||err("lost village source cell"))?;
+        f.verify(&p)?; // byte equality includes every f64 bit (including signed zero) and all actual pose/path fields
+        if p.anchor!=Some(source){return Err(err("original village anchor parity"));}
+        anchors+=1; station+=usize::from(source.is_homebase);
+        if p.composition.is_some()!=selected.contains(&source.id){return Err(err("wrong selected/unprepared status"));}
+        if let Some(v)=p.composition{
+            composed+=1;
+            for x in v.buildings.buildings{
+                buildings+=1;paths+=x.entry_directions.len();
+                let original=layout.road_by_id(x.road).ok_or_else(||err("foreign building road"))?;
+                if !building_ids.insert(x.id)||r.lookup_road(x.road)?!=RoadLookup::Present(*original){return Err(err("building identity/road parity"));}
+            }
+            if let Some(p)=v.plaza{
+                plazas+=1;paths+=p.road_approach.len();
+                let original=layout.road_by_id(p.road).ok_or_else(||err("foreign plaza road"))?;
+                if r.lookup_road(p.road)?!=RoadLookup::Present(*original){return Err(err("plaza road parity"));}
+            }
+            for d in v.decor_anchors{
+                decor+=1;if !decor_ids.insert((source.id,d.slot)){return Err(err("duplicate stable village decor identity"));}
+            }
+        }
+    }
+    if anchors!=actual_ids.len()||composed!=selected.len()||station!=1{return Err(err("village source coverage mismatch"));}
+    println!("offline NONSHIPPING village anchors={anchors} composed={composed} ordinary_unprepared={} homebase_anchor_only={station} buildings={buildings} plazas={plazas} decor={decor} path_points={paths} bytes={len}; no finalized station or product activation",anchors-composed-station);
+    Ok(())
+}
+
+/// Complete planning source rows; one actual layout and one composition per
+/// original village, including the historical home-site layout. Not a station.
+#[cfg(not(feature="shipping"))]
+fn snapshot_pilot(t:&ForestTerrain)->Result<(),String>{
+    use worldpack::{bake_layout_snapshot,road_graph::SnapshotFixture};
+    let layout=fixture_layout(t)?;
+    let f=SnapshotFixture::from_layout(t,&layout)?;
+    let mut raw=Cursor::new(Vec::new());
+    // Complete *layout* despite only one terrain/vegetation page each.
+    bake_layout_snapshot(&mut raw,&f,&[ChunkId(0)],&[ChunkId(0)])?;
+    let len=raw.get_ref().len();
+    let mut r=WorldpackReader::open_layout_snapshot(Cursor::new(raw.get_ref()),&f)?;
+    let result=r.read_layout_snapshot()?;
+    if &result.metadata!=f.expected()||result.villages.len()!=layout.villages().len()
+        ||result.roads.len()!=layout.roads().len(){return Err(err("complete snapshot count parity"));}
+    for (p,a) in result.villages.iter().zip(layout.villages()){
+        if p.anchor!=Some(*a)||p.composition.is_none(){return Err(err("lost original village sequence or composition"));}
+        f.verify(p)?; // exact source-bit witness, including original historical home-site buildings
+    }
+    let bits=|v:bevy::math::DVec3|v.to_array().map(f64::to_bits);
+    let support=|r:&layout::RoadSegment|[r.half_width_m,r.length_m,r.sampled_max_grade_deg,
+        r.sampled_max_surface_slope_deg,r.sampled_min_elevation_m].map(f64::to_bits);
+    for (a,b) in result.roads.iter().zip(layout.roads()){
+        if a.id!=b.id||a.from!=b.from||a.to!=b.to||a.kind!=b.kind||bits(a.start)!=bits(b.start)
+            ||bits(a.end)!=bits(b.end)||support(a)!=support(b){return Err(err("complete snapshot road parity"));}
+    }
+    // Real V5 file boundary mutations (without second layout cook).
+    drop(r);
+    let bytes=raw.into_inner();
+    let dir_start=20+u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let count=u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    let last=dir_start+(count-1)*28;
+    let mut wrong=bytes.clone();wrong[last..last+4].copy_from_slice(&1u32.to_le_bytes());
+    if WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f).is_ok(){return Err(err("foreign metadata key admitted"));}
+    let mut wrong=bytes.clone();wrong[last+4..last+6].copy_from_slice(&4u16.to_le_bytes());
+    if WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f).is_ok(){return Err(err("missing metadata admitted"));}
+    let mut wrong=bytes.clone();*wrong.last_mut().unwrap()^=1;
+    let mut wrong_reader=WorldpackReader::open_layout_snapshot(Cursor::new(wrong),&f)?;
+    if wrong_reader.read_layout_snapshot().is_ok(){return Err(err("corrupt snapshot metadata admitted"));}
+    let m=result.metadata;
+    println!("offline NONSHIPPING COMPLETE PLANNING villages={} roads={} home_site={} buildings={} plazas={} decor={} path_points={} bytes={len}; historical home-site composition only, not a finalized station",m.village_order.len(),m.road_ids.len(),m.home_site.0,m.building_count,m.plaza_count,m.decor_count,m.path_points);
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let a = std::env::args().skip(1).collect::<Vec<_>>();
     if a.len() < 3 {
-        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
+        return Err(err("usage: pilot <assets> <size> | bake <assets> <size> <new-output> <IDs... | --pilot | --region face u v width height> | verify <assets> <size> <pack> [IDs...] | snapshot-pilot <assets> <size> | village-pilot <assets> <size> [count|all] | road-pilot <assets> <size> | vegetation-pilot <assets> <size> | bake-vegetation-fixture <assets> <size> <new-output> <IDs... | --region face u v width height> | verify-vegetation-fixture <assets> <size> <pack> [IDs...]"));
     }
     let table = PlanetSizeProfiles::load(Path::new(&a[1]))?;
     let t = selected(&table,size_key(&a[2])?)?;
@@ -329,6 +508,12 @@ fn run() -> Result<(), String> {
             } else { bounded_ids(g,&t,&a[4..])? };
             verify_ids(&mut reader,&t,&ids)
         },
+        #[cfg(not(feature="shipping"))]
+        "snapshot-pilot" if a.len()==3=>snapshot_pilot(&t),
+        #[cfg(not(feature="shipping"))]
+        "village-pilot" if (3..=4).contains(&a.len())=>village_pilot(&t,a.get(3).map_or("1",String::as_str)),
+        #[cfg(not(feature="shipping"))]
+        "road-pilot" if a.len()==3=>road_pilot(&t),
         #[cfg(not(feature="shipping"))]
         "vegetation-pilot" if a.len()==3=>vegetation_pilot(&t),
         #[cfg(not(feature="shipping"))]
