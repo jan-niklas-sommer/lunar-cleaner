@@ -2685,6 +2685,7 @@ dependencies = [
  "bevy",
  "bevy-planet-engine",
  "bevy_lunex",
+ "blake3",
  "fastnoise-lite",
  "getrandom 0.4.3",
  "postcard",

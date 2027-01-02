@@ -10,6 +10,7 @@ serde = { version = "1", features = ["derive"] }
 getrandom = "0.4"
 bevy-planet-engine = { version = "=0.1.1", optional = true }
 fastnoise-lite = { version = "=1.1.1", features = ["f64"] }
+blake3 = "=1.8.7"
 toml = "1.1"
 postcard = { version = "1", features = ["use-std"] }
 tungstenite = { version = "0.30", features = ["native-tls"] }
