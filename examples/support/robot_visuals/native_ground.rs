@@ -436,6 +436,7 @@ mod tests {
             parent,
             part: Some((part, handle)),
             refined: 0,
+            simple_visual: false,
             built_tick: stream.stats().ticks,
             refined_original: vec![],
         };

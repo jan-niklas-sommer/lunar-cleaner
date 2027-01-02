@@ -384,3 +384,33 @@ a change inside the read footprint must invalidate both caches even at zero
 remaining scan budget. The focused regression is supplied, not yet executed.
 Rustfmt syntax/format and Git diff checks passed; the central combined Rust
 and all-tool native acceptance gates remain open.
+
+## 2027-01-01: actual user hang and bounded visual fallback (E353/E247)
+
+**Status: opt-in native regression evidence, not release acceptance.** The manual 2fd4e4f0 playtest rejected GPU packed-road tint on chunks 18186, 18242 and 18241. After a real ground receipt, the previous CPU contour path requested 762 exact source triangles (initially 13 ready), then produced 263,228 vertices / 1,429,920 indices with 211 deferred; last log at 20:57:13 CET, user reported a crash. Logs establish prior fallback blockage, not a confirmed OS fatal exception.
+
+Bounded visual lattice is intentionally approximate (hard 32,768 triangles / 98,304 vertices; measured Near rows 30,720 vertices and at most 98,304 indices). It is separately marked `simple_visual=true` / exact false; canonical frost, receipt and payout authority unchanged. Road GPU tint and straight merged top closure are experimental. A GPU run may genuinely release to CPU.
+
+CPU targeted tests at source 83d4ceef: 2 passed, 0 failed (large real thaw and reciprocal cube edge). No change to production code between 78ba93cb and 47df25ba, only proof harness; first build Exit0 402.078s executable SHA256 `9e672e1cb7a4099469b3c05e6dab86970ddabc46871599d0c3a6ddd1d4148858`; second Exit0 390.285s SHA256 `b8921150daadcff87408022cac14a63b31128e0492ea19578262f7d9763cb898`. QA asset manifests `85e45d6273be173d55d116615614816ccd0de9cfe3555a5264b3ced117cbf942` / `c3320f7d5cd40dfbc332418d6ae7fccd0705ffdb37440de56770220f0d2a6995`, respective 1,124 verified rows and fresh private 500k slots.
+
+| Actual native test | Positive receipts | Real area m² | Worst measured frame gap ms | Blank frames | Verdict |
+|---|---:|---:|---:|---:|---|
+| CPU bounded, Plasma | 4 | 1061.450 | 70.42 | 0 | PASS |
+| GPU enabled, Plasma with bounded fallback | 4 | 1061.494 | 52.47 | 0 | PASS |
+| CPU bounded, Lava | 23 | 15.562 | 37.01 | 0 | PASS |
+| GPU enabled, Lava with bounded fallback | 23 | 15.558 | 36.11 | 0 | PASS |
+| GPU capacity loss followed by bounded fallback | 59 | 70.142 | 37.09 | 0 | PASS |
+
+All five terminal guards and actual process Exit0. Road pair actual 18241/18242, direct route and genuine canonical receipts. Road GPU Lava captured real acknowledged tint owner at 18242/source11/token6; both later published bounded CPU rows, not GPU-only success. The capacity test activated true two-slot GPU before source0, actually revoked at source56 due retained simple edge run cap (native stderr), recovered same CPU lease owner and debt, then accepted 3 further positive receipts through source59/frontier60. Bounded row publish 42 ms after revoke (log timestamp difference, not monitor presentation latency); post-release ordinary motion 0.101m and look 0.0557 rad with unchanged area/source; 59 receipts, 70.142m², 37.09ms worst measured interval, 0 blank, actual before/after/final screenshots. Strict GPU-only comparison intentionally false; no equal-work FPS or full release claim.
+
+Visual review: actual Plasma and both Lava after screenshots inspected. Coarse fallback is visibly angular and can underrepresent tiny holes/edges; does not yet meet final cozy visual criteria. Retain the old exact default and keep the new path opt-in, no shipping/Coop or full world approval. Remaining: bounded wall modeling with less angular visual fallback, broader load and saved/rejoin pair verification, all tool/object/water/vehicle checks, equivalent admitted-intent GPU/CPU comparison.
+
+### Evidence index (local QA run basenames, SHA256)
+
+- `road-walk-pair-snow-regression-78ba93cb-cpu-plasma-1-20270101-213131316477`: native.log `7012beb216996f324cd0b5c8e4fd64e6930c394f42cbbaf9e95bee178dfb9b00`; native-err.log `c6edea754630dcb4b705410781f86c1832df5566f7286937bca24eb1d9292e5b`; heat-timing.tsv `9ee6a02b08d6eb81bcfeee85e7e056d015ea79ae12a4eabbb7c7c723b3808fab`; `heat-001981-road-pair-after.png` `ec39522297dfcfbbaf13db2da83a25265d4bb196b3d03cde972af333c23218e0`.
+- `road-walk-pair-snow-regression-78ba93cb-gpu-plasma-2-20270101-213213334336`: native.log `756c26ccbdb7e51415da4829fa5a86d2f0d94226df0ce134edc75a77c1acf6bf`; native-err.log `eb5f2d0f41cc2b9cba194cf9fb173f8787d6308c88ce49a716ddd28acf868fe5`; heat-timing.tsv `b98871891260cacf515b208dd3dddcefec43f2e0a0e374535c96c85a2a831849`; `heat-001818-road-pair-after.png` `9adafa124186c29af962eec6bc526ea28c6d725794623438e1dd09e5d0fa3fe9`.
+- `road-walk-pair-snow-regression-47df25ba-cpu-lava-1-20270101-214535554073`: native.log `3990a50d1791ea507746f46fd559e1edaf6227e8f82161a797d92e671013e1e9`; native-err.log `53470ca7dc4872829ac81a82fe74689a0480b6d5448dbcc704a190bb13f06665`; heat-timing.tsv `52c2bf2ecf4fb9a7abd6a4ae97fb47f50b8aa3a6fa059d1b34d5e485c9f72223`; `heat-001948-road-pair-after.png` `64c707cfbdd118e8002cf9e19e3d83fdb845d7a42a42cc3b3328543100b49905`.
+- `road-walk-pair-snow-regression-47df25ba-gpu-lava-2-20270101-214619904921`: native.log `41ed0f3ab817d30c9a0ebde10b63de095a43aa82eb3f837bac58acda754bbb71`; native-err.log `4f145f44247963ac2c3b87e3a7369e6a812f7ab9fa1e6083614165623f0e6fec`; heat-timing.tsv `c58347b1bf63661eb8f022fe4cb2e545e537bad5bd8240fe667f336276895293`; `heat-002056-road-pair-after.png` `d1385c9a6d31d41e0694a60c7cbaf1524fe4c459533580b2772f0fe999dc1d4f`.
+- `road-walk-capacity-recovery-47df25ba-simple-1-20270101-214702281981`: native.log `68ed9838fd2d9ff1bdf460d4ea8015ad9528d863a047810ada01e5c33c7f7775`; native-err.log `df4777b139bd9ca4763ad82b2b6993a640bde00fe6bb60eceac20258553ac1a5`; heat-timing.tsv `57e801d180743c6f96ffe380638040fcab31fd159a7e72fb351327c779995e67`; `heat-004304-heightfield-active-after.png` `4567e79669c91e93ac6e297f13dfc50f8f5fcee886cb15d5b09cc25218ad5a91`.
+
+Earlier rejected attempts kept as failures: initial launcher lacked required private road-walk prefix; previous Lava route found only two genuine targets before heat; old strict GPU sweep correctly rejected after capacity revocation (not a balanced FPS run). Revised proof screens both sides, requires real overlapping anchors, positive receipts across time and genuine post-release fallback.

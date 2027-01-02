@@ -3491,6 +3491,7 @@ pub struct GlobalFrostShell {
     /// them through original_order before logging or grouping.
     pub deferred_exact_triangles: Vec<(usize, ExactCandidateDeferral)>,
     strict_exact_candidate: bool,
+    simple_bounded_visual: bool,
     deferred_mesh_counts: Option<(usize,usize)>,
     radius_m: f64,
     terrain_seed: u64,
@@ -4458,6 +4459,107 @@ impl GlobalFrostShell {
             MAX_CHUNK_REFINEMENT_CELLS,
         )
     }
+    /// Visual-only, hard-bounded fixed lattice. No exact contour subdivision,
+    /// bevel searches, canonical area checks, or retries. Samples can miss
+    /// sub-lattice frost or clear pockets; authored Earth is never mutated.
+    /// Outer source edges interpolate the displaced base endpoints (the same
+    /// coarse chord as ordinary frozen shells), including across cube faces.
+    /// Caller must explicitly opt in and keep exact coverage/gates unclaimed.
+    pub fn build_simple_bounded(
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        nominal: f64,
+    ) -> Result<Self, String> {
+        const TRIANGLE_CAP: usize = 32_768;
+        const VERTEX_CAP: usize = 98_304;
+        if terrain.radius_m().to_bits() != frost.radius_m().to_bits()
+            || !nominal.is_finite() || nominal <= 0. || nominal > terrain.radius_m()*0.1 {
+            return Err("invalid simple snow reference or thickness".into());
+        }
+        let grid=ChunkGrid::new(geometry.spec.grid_side).map_err(str::to_owned)?;
+        geometry.spec.validate(grid).map_err(str::to_owned)?;
+        let earth=&geometry.earth;
+        let source_count=earth.triangle_count();
+        let side=usize::from(geometry.spec.segments)+1;
+        if earth.vertices.is_empty() || earth.vertices.len()>side*side || earth.indices.len()%3!=0 ||
+            earth.indices.len()>6*(side-1)*(side-1) || earth.indices.iter().any(|&i| i as usize>=earth.vertices.len()) || source_count>TRIANGLE_CAP {
+            return Err("invalid static Earth topology for simple snow".into());
+        }
+        let steps=[4usize,2,1].into_iter().find(|&n|source_count*n*n<=TRIANGLE_CAP).ok_or("simple snow lattice cap")?;
+        let per_triangle=(steps+1)*(steps+2)/2;
+        if source_count*per_triangle>VERTEX_CAP { return Err("simple snow vertex cap".into()); }
+        let boundary=ChunkEdge::ALL.into_iter().flat_map(|edge|geometry.edge(edge).windows(2).map(|p| {
+            (p[0].min(p[1]),p[0].max(p[1]))
+        })).collect::<BTreeSet<_>>();
+        let depths=earth.vertices.iter().map(|&v|sample_depth(frost,v)).collect::<Result<Vec<_>,_>>()?;
+        let mut shell=SurfaceMeshData{vertices:Vec::with_capacity(source_count*per_triangle),indices:Vec::with_capacity(3*source_count*steps*steps)};
+        let mut stats=GlobalFrostStats{earth_vertices:earth.vertices.len(),earth_triangles:source_count,..Default::default()};
+        for tri in earth.indices.chunks_exact(3) {
+            let ids=[tri[0],tri[1],tri[2]];
+            let source=ids.map(|i|earth.vertices[i as usize]);
+            let depth=ids.map(|i|depths[i as usize]);
+            let start=shell.vertices.len() as u32;
+            let mut positive=[false;15];
+            // Fixed barycentric lattice indices; each source triangle has at
+            // most 15 vertices and 16 output triangles, no topology growth.
+            let row=|i:usize,j:usize| i*(steps+1)-i*i.saturating_sub(1)/2+j;
+            for i in 0..=steps { for j in 0..=steps-i {
+                let iw=[steps-i-j,i,j];
+                let w=iw.map(|v|v as f64/steps as f64);
+                let base=source.iter().zip(w).map(|(v,s)|v.body_position*s).sum::<DVec3>();
+                let normal=source.iter().zip(w).map(|(v,s)|v.body_normal*s).sum::<DVec3>().try_normalize().ok_or("invalid simple snow support normal")?;
+                let direction=base.try_normalize().ok_or("invalid simple snow support direction")?;
+                let dominant=(0..3).max_by_key(|&k|iw[k]).unwrap();
+                let mut v=SurfaceVertex {
+                    body_position:base,body_normal:normal,direction,
+                    uv0:std::array::from_fn(|k|source.iter().zip(w).map(|(v,s)|f64::from(v.uv0[k])*s).sum::<f64>() as f32),
+                    support_elevation_m:source.iter().zip(w).map(|(v,s)|v.support_elevation_m*s).sum(),
+                    moisture:source.iter().zip(w).map(|(v,s)|f64::from(v.moisture)*s).sum::<f64>() as f32,
+                    water_kind:source[dominant].water_kind,
+                };
+                let active;
+                if iw[dominant]==steps {
+                    v=displaced_snow_vertex(source[dominant],depth[dominant],nominal);
+                    active=depth[dominant]>0;
+                } else {
+                    let opposite=iw.iter().position(|&x|x==0);
+                    let on_outer=opposite.is_some_and(|k|{
+                        let a=ids[(k+1)%3];let b=ids[(k+2)%3];
+                        boundary.contains(&(a.min(b),a.max(b)))
+                    });
+                    if on_outer {
+                        v.body_position=source.iter().zip(depth).zip(w).map(|((v,d),s)|displaced_snow_vertex(*v,d,nominal).body_position*s).sum();
+                        active=(0..3).any(|k|iw[k]>0&&depth[k]>0);
+                    } else {
+                        let d=sample_depth(frost,v)?;
+                        v=displaced_snow_vertex(v,d,nominal);active=d>0;
+                    }
+                }
+                // Opaque snow tapers to zero thickness (never alpha); only
+                // entirely zero-sampled triangles are omitted. No exact claim.
+                positive[row(i,j)]=active;
+                shell.vertices.push(v);
+            }}
+            let mut emit=|a:usize,b:usize,c:usize| {
+                if positive[a]||positive[b]||positive[c] {
+                    shell.indices.extend([start+a as u32,start+b as u32,start+c as u32]);
+                    stats.coarse_triangles+=1;
+                } else { stats.omitted_clear_triangles+=1; }
+            };
+            for i in 0..steps { for j in 0..steps-i {
+                emit(row(i,j),row(i+1,j),row(i,j+1));
+                if i+j+1<steps { emit(row(i+1,j),row(i+1,j+1),row(i,j+1)); }
+            }}
+            for k in 0..3 {
+                stats.max_coarse_edge_m=stats.max_coarse_edge_m.max(source[k].body_position.distance(source[(k+1)%3].body_position)/steps as f64);
+            }
+        }
+        debug_assert!(shell.vertices.len()<=VERTEX_CAP&&shell.triangle_count()<=TRIANGLE_CAP);
+        // No requested/refined/deferred exact counts fabricated. Explicitly
+        // distinguish this drawable approximate state from a proven exact shell.
+        Ok(Self{spec:geometry.spec,chunk_origin_body:geometry.chunk_origin_body,shell,stats,refined_triangles:Vec::new(),deferred_exact_triangles:Vec::new(),strict_exact_candidate:true,simple_bounded_visual:true,deferred_mesh_counts:None,radius_m:terrain.radius_m(),terrain_seed:terrain.seed(),terrain_settings:terrain.settings(),nominal})
+    }
     /// Caller can select exact near triangles by cell_rect, dirty tile keys,
     /// observer radius, or retain previous `refined_triangles`. The callback
     /// receives its remaining *chunk* cell budget and should call refine_exact.
@@ -4956,6 +5058,7 @@ impl GlobalFrostShell {
             refined_triangles,
             deferred_exact_triangles,
             strict_exact_candidate: true,
+            simple_bounded_visual: false,
             deferred_mesh_counts,
             radius_m: terrain.radius_m(),
             terrain_seed: terrain.seed(),
@@ -5237,6 +5340,7 @@ impl GlobalFrostShell {
             refined_triangles,
             deferred_exact_triangles,
             strict_exact_candidate: permit_cache_hits,
+            simple_bounded_visual: false,
             deferred_mesh_counts: None,
             radius_m: terrain.radius_m(),
             terrain_seed: terrain.seed(),
@@ -5264,10 +5368,14 @@ impl GlobalFrostShell {
     /// or unknown deferral is not a renderable current shell, even when it
     /// retained all previous IDs or started from a pristine resident.
     pub fn exact_candidate_complete(&self) -> bool {
+        if self.simple_bounded_visual { return false; }
         !self.strict_exact_candidate
             || (self.stats.requested_exact_refinements == self.stats.refined_triangles
                 && self.deferred_exact_triangles.is_empty())
     }
+    pub fn simple_bounded_visual(&self) -> bool { self.simple_bounded_visual }
+    /// A separately typed visual-only candidate is drawable, not exact coverage.
+    pub fn visual_candidate_complete(&self) -> bool { self.simple_bounded_visual || self.exact_candidate_complete() }
     /// Compute from the actual current indexed shell (after any real native
     /// water support lift, before Bevy conversion). Pure proof, never grants
     /// permission to change another chunk or release a publication gate.
@@ -5276,8 +5384,16 @@ impl GlobalFrostShell {
         geometry: &ChunkGeometry,
         edge: ChunkEdge,
     ) -> Result<GlobalFrostOuterSeam, String> {
-        if !self.exact_candidate_complete()
-            || self.spec != geometry.spec
+        if !self.exact_candidate_complete() { return Err("incomplete exact outer snow candidate".into()); }
+        self.outer_seam_witness_impl(geometry,edge)
+    }
+    /// A geometry-only witness, never an exact canonical coverage certificate.
+    pub fn visual_outer_seam_witness(&self,geometry:&ChunkGeometry,edge:ChunkEdge)->Result<GlobalFrostOuterSeam,String>{
+        if !self.simple_bounded_visual { return Err("not a simple bounded outer snow candidate".into()); }
+        self.outer_seam_witness_impl(geometry,edge)
+    }
+    fn outer_seam_witness_impl(&self,geometry:&ChunkGeometry,edge:ChunkEdge)->Result<GlobalFrostOuterSeam,String>{
+        if self.spec != geometry.spec
             || self.chunk_origin_body != geometry.chunk_origin_body
             || self.stats.earth_vertices != geometry.earth.vertices.len()
             || self.stats.earth_triangles != geometry.earth.triangle_count()
@@ -5385,7 +5501,7 @@ impl GlobalFrostShell {
     }
 
     pub fn to_bevy_mesh(&self, frame: LocalFrame) -> Result<Option<Mesh>, String> {
-        if !self.exact_candidate_complete() {
+        if !self.visual_candidate_complete() {
             return Err("incomplete exact frost candidate: retain actual previous resident".into());
         }
         if self.shell.is_empty() {
@@ -5768,6 +5884,45 @@ mod tests {
             .unwrap()
         );
         assert!(crossing.mesh.vertices.is_empty());
+    }
+    #[test]
+    fn simple_bounded_visual_is_drawable_but_never_exact_after_large_real_thaw() {
+        let t=terrain();let grid=ChunkGrid::new(56).unwrap();
+        let id=grid.cell_for(up()).unwrap();let g=geometry(&t,grid,id,32);
+        let original=g.earth.clone();let mut frost=FrostSurface::new(RADIUS,8192).unwrap();
+        let cold=GlobalFrostShell::build_simple_bounded(&g,&t,&frost,NOMINAL).unwrap();
+        assert!(cold.simple_bounded_visual()&&cold.visual_candidate_complete()&&!cold.exact_candidate_complete());
+        assert_eq!(cold.shell.triangle_count(),g.earth.triangle_count()*16);
+        assert_eq!(cold.shell.vertices.len(),g.earth.triangle_count()*15);
+        let center=grid.center(id).unwrap();
+        let delta=frost.apply_budgeted_disc(center,(800.0_f64/std::f64::consts::PI).sqrt(),800.).unwrap();
+        assert!(delta.newly_thawed_m2>0.);
+        let hot=GlobalFrostShell::build_simple_bounded(&g,&t,&frost,NOMINAL).unwrap();
+        assert!(hot.simple_bounded_visual()&&hot.visual_candidate_complete()&&!hot.exact_candidate_complete());
+        assert!(hot.shell.triangle_count()<cold.shell.triangle_count());
+        assert!(hot.shell.triangle_count()<=32_768&&hot.shell.vertices.len()<=98_304);
+        assert_eq!(hot.stats.requested_exact_refinements,0);
+        assert!(hot.refined_triangles.is_empty()&&hot.deferred_exact_triangles.is_empty());
+        assert_eq!(g.earth,original);
+        assert_eq!(hot.shell,GlobalFrostShell::build_simple_bounded(&g,&t,&frost,NOMINAL).unwrap().shell);
+        assert!(hot.outer_seam_witness(&g,ChunkEdge::UMin).is_err());
+        let frame=LocalFrame::from_radial(g.chunk_origin_body,center).unwrap();
+        assert!(hot.to_bevy_mesh(frame).unwrap().is_some());
+    }
+    #[test]
+    fn simple_bounded_visual_reciprocal_cube_edge_uses_actual_coarse_chord() {
+        let t=terrain();let grid=ChunkGrid::new(56).unwrap();
+        let n=u32::from(grid.side());let id=ChunkId((n/2)*n);
+        let edge=ChunkEdge::UMin;let neighbor=grid.neighbor(id,edge).unwrap();
+        let other=grid.reciprocal_edge(id,neighbor).unwrap();
+        assert_ne!(grid.cell_coords(id).unwrap().0,grid.cell_coords(neighbor).unwrap().0);
+        let a=geometry(&t,grid,id,16);let b=geometry(&t,grid,neighbor,16);
+        let mut frost=FrostSurface::new(RADIUS,8192).unwrap();
+        let middle=a.edge(edge)[a.edge(edge).len()/2];
+        frost.apply_disc(a.earth.vertices[middle as usize].direction,0.000001,FULL_FROST).unwrap();
+        let sa=GlobalFrostShell::build_simple_bounded(&a,&t,&frost,NOMINAL).unwrap();
+        let sb=GlobalFrostShell::build_simple_bounded(&b,&t,&frost,NOMINAL).unwrap();
+        assert!(sa.visual_outer_seam_witness(&a,edge).unwrap().matches_neighbor(&sb.visual_outer_seam_witness(&b,other).unwrap()).is_ok());
     }
     #[test]
     fn frozen_shell_and_fractional_normal_shrink_leave_exact_static_earth() {
