@@ -32,6 +32,7 @@ pub(super) struct SnowCutContext {
     height:f64,
     parked:Option<(usize,DVec3,DVec3,f64)>,
     object:global_object_frost::ObjectPresentationStamp,
+    tree_profile:u64,
 }
 impl SnowCutContext {
     pub(super) fn from_play(play:&NativeSessionPlay,seated:bool)->Option<Self>{
@@ -39,6 +40,7 @@ impl SnowCutContext {
             ||play.normal_tree_tag.is_none()||play.bridge.role()!=SessionRole::Solo||play.bridge.local_split_selected()
             ||play.bridge.station_solo_pending()||play.bridge.station_solo_seated()||play.bridge.fault().is_some(){return None;}
         let world=play.bridge.station_solo_world()?;
+        let tree_profile=play.normal_tree_tag?;
         let (foot,parked)=play.snow_motion_stamp.or(play.normal_foot_ready.zip(play.normal_station_parked))?;
         let camera=play.controls.presentation_camera(&play.bridge)?;
         let object=play.object_stamp?;
@@ -47,7 +49,7 @@ impl SnowCutContext {
             ||play.bridge.runtime().movement().foot_body()!=foot.foot
             ||play.bridge.confirmed_object_read()?.presentation_stamp()!=Some(object){return None;}
         Some(Self{world,camera,reach:f64::from(play.bridge.economy()?.selected().reach_m),
-            observer:foot.view.observer,frame:foot.view.frame,foot:foot.foot,height:foot.height_m,parked:parked.pose,object})
+            observer:foot.view.observer,frame:foot.view.frame,foot:foot.foot,height:foot.height_m,parked:parked.pose,object,tree_profile})
     }
 }
 
@@ -283,6 +285,7 @@ impl SnowBasisBank {
     /// replacement, grid/LOD/edge transition or a different Earth spec.
     pub(super) fn geometry(terrain:&ForestTerrain,grid:streaming::ChunkGrid,spec:Spec,
         access:Option<(&SnowBasisBank,&Arc<ForestTerrain>)>)->Result<Arc<Geometry>,String>{
+        spec.validate(grid).map_err(str::to_owned)?; // cache hits obey exactly the original grid/spec contract
         let access=access.filter(|(_,owner)|immutable_basis_enabled()&&std::ptr::eq(terrain,owner.as_ref())&&spec.grid_side==grid.side());
         if let Some((bank,owner))=access
             && let Ok(rows)=bank.0.try_lock()
@@ -310,6 +313,19 @@ mod tests{
         assert!(SnowScheduler::monotone(2,3,7));assert!(!SnowScheduler::monotone(3,3,7));
         assert!(!SnowScheduler::monotone(4,3,7));assert!(!SnowScheduler::monotone(2,8,7));
         assert!(!SnowScheduler::monotone(2,7,7)); // this is the existing exact completion
+    }
+    #[test]fn periodic_fair_lane_wraps_past_hot_nearest_row(){
+        let mut s=SnowScheduler::default();
+        for _ in 0..3{s.submitted(ChunkId(2));}
+        assert!(s.candidate_better(ChunkId(8),0.99,Some((ChunkId(2),0.001))));
+        assert!(!s.candidate_better(ChunkId(1),0.001,Some((ChunkId(8),0.99))));
+        for _ in 0..4{s.submitted(ChunkId(8));}assert!(s.stage_turn());
+    }
+    #[test]fn blocked_seam_seed_rotates_without_submitting_fake_work(){
+        let mut s=SnowScheduler::default();s.probed(ChunkId(4));
+        assert!(s.probe_better(ChunkId(7),Some(ChunkId(4))));
+        assert!(!s.probe_better(ChunkId(1),Some(ChunkId(7))));
+        assert_eq!(s.submitted,0);
     }
     #[test]fn empty_visible_mesh_fits_without_a_fabricated_upload(){
         assert!(SnowScheduler::within_intermediate_budget(None));
