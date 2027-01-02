@@ -180,7 +180,7 @@ impl TileSigns {
 }
 
 // Flat R8 virtual page table + exact R8 payload share ONE binding and one
-// revision fence. Two little-endian table bytes map 64² logical texels to a
+// revision fence. Two little-endian table bytes map 64x64 logical texels to a
 // 1-based physical slot. 0 is an authenticated pristine region (not missing
 // data); allocations never alias/evict live state. Discard candidate on cap.
 pub const FROST_ATLAS_SIDE:u32=2048;
@@ -389,6 +389,7 @@ pub struct SnowHeightfieldPage {
     gutter_index: Arc<BTreeMap<FrostTileKey, Vec<(u32,u32,FrostCell)>>>,
     support_index: Arc<OnceLock<Result<WallSupportIndex,String>>>,
     atlas: Option<FrostAtlas>,
+    initial_dirty:Option<Arc<[FrostTileKey]>>,
 }
 
 fn chart_components(face: FrostFace, p: DVec3) -> (f64, f64, f64) {
@@ -582,11 +583,16 @@ pub fn certify_live_pilot_boundary(
     rect: SnowHeightfieldRect,
     frost: &FrostSurface,
 ) -> Result<(), String> {
+    certify_pristine_outer_edges(rect,frost,[true;4])
+}
+/// Verify only the unpaired edges of an atomic group. Indices are in the
+/// frost chart, not ChunkGrid order: XMin, XMax, YMin, YMax.
+pub fn certify_pristine_outer_edges(rect:SnowHeightfieldRect,frost:&FrostSurface,required:[bool;4])->Result<(),String>{
     let n=frost.face_resolution();
     if rect.width==0||rect.height==0||rect.x0.checked_add(rect.width).is_none_or(|x|x>n)||rect.y0.checked_add(rect.height).is_none_or(|y|y>n){
         return Err("invalid pilot boundary".into());
     }
-    if let Some(edge) = pristine_boundary(rect, frost)
+    if let Some(edge) = pristine_selected_boundary(rect, frost, required)
         .iter()
         .position(|&pristine| !pristine)
     {
@@ -600,7 +606,8 @@ pub fn certify_live_pilot_boundary(
 /// Old CPU shell may be retained on a neighboring chunk only if a real
 /// padded canonical band has no thawed bytes at all. Whole mixed tiles are
 /// conservatively rejected even if their changed bytes lie outside the band.
-fn pristine_boundary(rect: SnowHeightfieldRect, frost: &FrostSurface) -> [bool; 4] {
+fn pristine_boundary(rect:SnowHeightfieldRect,frost:&FrostSurface)->[bool;4]{pristine_selected_boundary(rect,frost,[true;4])}
+fn pristine_selected_boundary(rect:SnowHeightfieldRect,frost:&FrostSurface,required:[bool;4])->[bool;4]{
     let n = frost.face_resolution();
     let e = frost.tile_edge();
     // Existing 6.3cm shoulder kernel: conservative cube-chart reach plus
@@ -634,25 +641,25 @@ fn pristine_boundary(rect: SnowHeightfieldRect, frost: &FrostSurface) -> [bool; 
         rect.y0 + rect.height,
     );
     [
-        check(
+        !required[0] || check(
             x0.checked_sub(pad),
             x0.checked_add(pad),
             y0.checked_sub(pad),
             y1.checked_add(pad),
         ),
-        check(
+        !required[1] || check(
             x1.checked_sub(pad),
             x1.checked_add(pad),
             y0.checked_sub(pad),
             y1.checked_add(pad),
         ),
-        check(
+        !required[2] || check(
             x0.checked_sub(pad),
             x1.checked_add(pad),
             y0.checked_sub(pad),
             y0.checked_add(pad),
         ),
-        check(
+        !required[3] || check(
             x0.checked_sub(pad),
             x1.checked_add(pad),
             y1.checked_sub(pad),
@@ -725,6 +732,7 @@ impl SnowHeightfieldPage {
             min = min.min(v.body_position);
             max = max.max(v.body_position);
         }
+        let mut initial_keys=BTreeSet::new();
         let (texels, gutters, atlas) = if paged {
             let (mut atlas,mut bytes)=FrostAtlas::empty(rect)?;
             let gutters=Gutters::build(rect,frost)?;
@@ -733,12 +741,15 @@ impl SnowHeightfieldPage {
                 for x in rect.x0/e..=(rect.x0+rect.width-1)/e {
                     let k=FrostTileKey{face:rect.face,x,y};
                     if frost.tile_state(k).ok_or("missing source tile")?.is_some(){
+                        initial_keys.insert(k);
                         atlas.copy_tile(&mut bytes,rect,frost,k,|_|{})?;
                     }
                 }
             }
             for (x,y,c) in gutters.iter(rect){
-                atlas.write(&mut bytes,x,y,frost.frost_cell(c).ok_or("missing exact gutter")?,|_|{})?;
+                let v=frost.frost_cell(c).ok_or("missing exact gutter")?;
+                if v!=FULL_FROST{initial_keys.insert(FrostTileKey{face:c.face,x:c.x/e,y:c.y/e});}
+                atlas.write(&mut bytes,x,y,v,|_|{})?;
             }
             (bytes,gutters,Some(atlas))
         }else{let (t,g)=texture_with_gutters(rect,frost)?;(t,g,None)};
@@ -784,7 +795,7 @@ impl SnowHeightfieldPage {
             chart_color,
             tile_signs,
             source_edges, gutter_index:Arc::new(gutter_index),
-            support_index:Arc::new(OnceLock::new()), atlas,
+            support_index:Arc::new(OnceLock::new()), atlas, initial_dirty:paged.then(||initial_keys.into_iter().collect::<Vec<_>>().into()),
         })
     }
     pub fn texture_dimensions(&self) -> [u32; 2] {
@@ -1011,6 +1022,7 @@ impl SnowHeightfieldPage {
                 }
             }
         }
+        self.initial_dirty=None;
         self.revision=revision;
         self.pristine_boundary=pristine_boundary(self.rect,frost);
         Ok(blocks.into_values().collect())
@@ -1380,6 +1392,10 @@ impl SnowHeightfieldPage {
         &self,
         dirty: Option<&[FrostTileKey]>,
     ) -> Result<BTreeSet<FrostTileKey>, String> {
+        // A virtual page began from actual canonical state; global defaults
+        // are all-positive and have no edges. Full extraction after a refresh
+        // must not use this one-time initial list.
+        let dirty=dirty.or(self.initial_dirty.as_deref());
         let s = &self.tile_signs;
         let mut tiles = BTreeSet::new();
         let mut add = |x: u32, y: u32| {

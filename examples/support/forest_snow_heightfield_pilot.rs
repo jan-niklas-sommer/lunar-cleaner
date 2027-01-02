@@ -39,7 +39,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
     ecs::system::SystemParam,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{collections::BTreeSet,sync::atomic::{AtomicU64, Ordering}};
 
 // Only one currently selected Near chunk. No entire planet allocation.
 const MAX_BYTES: usize = 24 * 1024 * 1024;
@@ -229,7 +229,7 @@ struct PatchBatch {
     base: u64,
     target: u64,
     rects: Vec<PatchRect>,
-    wall_bytes: Option<Vec<u8>>,
+    wall_bytes: Option<Vec<WallSpan>>,
 }
 #[derive(Resource, Default)]
 struct RenderPatchState {
@@ -250,6 +250,7 @@ struct PatchProgress {
     base: u64,
     target: u64,
     next_rect: usize,
+    next_wall:usize,
 }
 // Wall records are owned by canonical page-local tiles; only the dirty
 // extraction's rebuilt owner tiles are replaced. Support arrays are precisely
@@ -261,16 +262,76 @@ struct WallSupport {
     oct: Vec<[f32; 2]>,
     normals: Vec<Vec3>,
 }
+// Each slot owns its own address map; never derive offsets from another slot's
+// record count. Keeping unchanged owners at stable addresses removes the old
+// all-owner flatten/zero-pad/entire-buffer upload on every local thaw.
+#[derive(Clone,Default)]
+struct WallSlots {
+    owners:BTreeMap<thaw::FrostTileKey,Vec<usize>>, free:Vec<usize>, high:usize, count:usize,
+}
+#[derive(Clone)]
+struct WallSpan { first:usize, bytes:Vec<u8> }
+fn valid_spans(spans:&[WallSpan],capacity:usize)->bool{
+    let mut end=0;
+    spans.iter().all(|span|{
+        let n=span.bytes.len();
+        if n==0||n%SNOW_CONTOUR_WALL_RECORD_BYTES!=0||span.first<end{return false;}
+        let Some(next)=span.first.checked_add(n/SNOW_CONTOUR_WALL_RECORD_BYTES) else{return false;};
+        end=next;
+        next<=capacity && n<=MAX_PATCH_FRAME_BYTES
+    })
+}
+impl WallSlots {
+    fn update(&mut self,changed:&BTreeSet<thaw::FrostTileKey>,tiles:&BTreeMap<thaw::FrostTileKey,Vec<GpuWallRecord>>)->Result<Vec<WallSpan>,String>{
+        let mut edited=BTreeMap::<usize,[u8;SNOW_CONTOUR_WALL_RECORD_BYTES]>::new();
+        // Release surplus globally before reserving any new slots (no false
+        // exhaustion when a full page moves its contour between two tiles).
+        for k in changed{
+            let n=tiles.get(k).map_or(0,Vec::len);
+            if let Some(ids)=self.owners.get_mut(k){
+                if n<ids.len(){for id in ids.drain(n..){
+                    self.free.push(id); self.count-=1;
+                    edited.insert(id,[0;SNOW_CONTOUR_WALL_RECORD_BYTES]);
+                }}
+            }
+            if n==0{self.owners.remove(k);}
+        }
+        for k in changed{
+            let Some(rows)=tiles.get(k).filter(|r|!r.is_empty())else{continue;};
+            let ids=self.owners.entry(*k).or_default();
+            while ids.len()<rows.len(){
+                let id=if let Some(id)=self.free.pop(){id}else{
+                    if self.high>=LEASE_WALL_CAPACITY{return Err("lease wall slot capacity".into());}
+                    let id=self.high;self.high+=1;id
+                };
+                ids.push(id);self.count+=1;
+            }
+            for (&id,row) in ids.iter().zip(rows){
+                edited.insert(id,row.encoded());
+            }
+        }
+        let mut spans:Vec<WallSpan>=Vec::new();
+        for (id,bytes) in edited {
+            if let Some(last)=spans.last_mut().filter(|s|s.first+s.bytes.len()/SNOW_CONTOUR_WALL_RECORD_BYTES==id){
+                last.bytes.extend_from_slice(&bytes);
+            }else{spans.push(WallSpan{first:id,bytes:bytes.to_vec()});}
+        }
+        Ok(spans)
+    }
+}
 #[derive(Clone)]
 struct WallCpu {
     simple_edge:bool,
+    lease:Option<WallSlots>, patches:Vec<WallSpan>,
+    vertex_owners:BTreeMap<u32,BTreeSet<thaw::FrostTileKey>>,
+    displaced:Vec<Vec3>,
     simple_runs:BTreeMap<thaw::FrostTileKey,Vec<SnowSimpleContourRun>>,
     support: Arc<WallSupport>,
     tiles: BTreeMap<thaw::FrostTileKey, Vec<GpuWallRecord>>,
 }
 impl WallCpu {
     fn count(&self) -> usize {
-        self.tiles.values().map(Vec::len).sum()
+        self.lease.as_ref().map_or_else(||self.tiles.values().map(Vec::len).sum(),|s|s.count)
     }
 }
 struct PreparedWall {
@@ -940,21 +1001,37 @@ fn prepare_walls(
     mut cpu: WallCpu,
     dirty: Option<&[thaw::FrostTileKey]>,
 ) -> Result<(WallCpu, Option<PreparedWall>), String> {
+    let mut changed=BTreeSet::new();
     if cpu.simple_edge {
         let runs=page.extract_simple_edges(dirty,LEASE_WALL_CAPACITY)?;
-        if dirty.is_none(){cpu.simple_runs.clear();} else {for key in &runs.rebuilt_tiles{cpu.simple_runs.remove(key);}}
-        for r in runs.records {cpu.simple_runs.entry(r.owner_tile).or_default().push(r);}
-        // A dirty fine cell can change one of the shared coarse support
-        // vertices of a retained run outside its own dirty tiles. Recompute
-        // the bounded fixed top support once, then re-encode retained runs
-        // from their exact endpoint barycentric witnesses. No re-extraction
-        // of unrelated contour owners or per-cell source-triangle splits.
+        changed.extend(runs.rebuilt_tiles.iter().copied());
+        for key in &changed {
+            if let Some(old)=cpu.simple_runs.remove(key){for r in old{
+                for id in r.support_a.into_iter().chain(r.support_b) {
+                    if let Some(owners)=cpu.vertex_owners.get_mut(&id){owners.remove(key);}
+                }
+            }}
+        }
+        for r in runs.records {
+            for id in r.support_a.into_iter().chain(r.support_b){
+                cpu.vertex_owners.entry(id).or_default().insert(r.owner_tile);
+            }
+            cpu.simple_runs.entry(r.owner_tile).or_default().push(r);
+        }
         let frame=LocalFrame::from_axes(cpu.support.origin,DVec3::X,DVec3::Y,DVec3::Z).map_err(str::to_owned)?;
         let displaced=page.simple_displaced_vertices(frame,SNOW_M as f32)?;
-        cpu.tiles.clear();
-        for r in cpu.simple_runs.values().flatten() {
+        // A changed coarse support vertex can affect a distant retained run.
+        // Follow exact barycentric reverse dependencies, not all wall owners.
+        for (id,(old,new)) in cpu.displaced.iter().zip(&displaced).enumerate(){
+            if old!=new { if let Some(owners)=cpu.vertex_owners.get(&(id as u32)){
+                changed.extend(owners.iter().copied());
+            }}
+        }
+        cpu.displaced=displaced;
+        for key in &changed{cpu.tiles.remove(key);}
+        for r in changed.iter().filter_map(|k|cpu.simple_runs.get(k)).flatten(){
             let start=(r.body_a-cpu.support.origin).as_vec3();let end=(r.body_b-cpu.support.origin).as_vec3();
-            let [top_a,top_b]=r.interpolated_tops(&displaced).ok_or("invalid merged top endpoint witness")?;
+            let [top_a,top_b]=r.interpolated_tops(&cpu.displaced).ok_or("invalid merged top endpoint witness")?;
             // Fixed approximate 90-degree visual side; exact run texel
             // start/length/orientation remains encoded in each GPU record.
             let na=r.normal_a.as_vec3();let nb=r.normal_b.as_vec3();
@@ -967,6 +1044,7 @@ fn prepare_walls(
         }
     } else {
     let extraction = page.extract_contour_walls(dirty, MAX_SNOW_CONTOUR_WALL_SEGMENTS)?;
+    changed.extend(extraction.rebuilt_tiles.iter().copied());
     if dirty.is_none() {
         cpu.tiles.clear();
     } else {
@@ -1015,18 +1093,14 @@ fn prepare_walls(
         cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
     }
     }
-    let count = cpu
-        .tiles
-        .values()
-        .try_fold(0usize, |n, rows| n.checked_add(rows.len()))
-        .ok_or("wall count overflow")?;
-    if cpu.simple_edge{
-        if count>LEASE_WALL_CAPACITY{return Err("retained simple edge run cap".into());}
-        info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE prepared revision={} records={count}",page.revision);
-        // Simple mode requires the preallocated two-slot lane, so no compact
-        // intermediate wall mesh/buffer is allocated per dirty revision.
+    if let Some(slots)=cpu.lease.as_mut(){
+        cpu.patches=slots.update(&changed,&cpu.tiles)?;
+        // The initial zero-padded buffer is instantiated once in sorted owner
+        // order. All later revisions write only changed stable slot spans.
+        if dirty.is_none(){cpu.patches.clear();}
         return Ok((cpu,None));
     }
+    let count=cpu.count();
     if count > MAX_SNOW_CONTOUR_WALL_SEGMENTS {
         return Err("retained contour cap".into());
     }
@@ -1053,11 +1127,6 @@ fn lease_wall(cpu:&WallCpu)->Option<PreparedWall>{
     let records:Vec<_>=cpu.tiles.values().flat_map(|rows|rows.iter().copied()).collect();
     let count=records.len();
     Some(PreparedWall {buffer:snow_contour_wall_buffer_with_capacity(&records,LEASE_WALL_CAPACITY)?,mesh:snow_contour_wall_mesh(LEASE_WALL_CAPACITY)?,count,capacity:LEASE_WALL_CAPACITY,storage_records:LEASE_WALL_CAPACITY,stable:true})
-}
-fn lease_wall_bytes(cpu:&WallCpu)->Option<Vec<u8>>{
-    let records:Vec<_>=cpu.tiles.values().flat_map(|rows|rows.iter().copied()).collect();
-    let rows=snow_contour_wall_buffer_rows(&records,LEASE_WALL_CAPACITY)?;
-    Some(rows.into_iter().flat_map(|r|r.into_iter().flat_map(f32::to_ne_bytes)).collect())
 }
 fn install_wall(
     world: &mut World,
@@ -1916,7 +1985,7 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
             match result{
                 Ok((page,batch,wall_cpu,_))=>{
                     let count=wall_cpu.count();let Some(w)=b.wall.as_mut()else{state.lease_failed=true;return;};
-                    if count>w.storage_records || batch.wall_bytes.as_ref().is_none_or(|bytes|bytes.len()!=w.storage_records*SNOW_CONTOUR_WALL_RECORD_BYTES){state.lease_failed=true;return;}
+                    if count>w.storage_records || batch.wall_bytes.as_ref().is_none_or(|bytes|!valid_spans(bytes,w.storage_records)){state.lease_failed=true;return;}
                     w.count=count;b.page=Some(page);b.wall_cpu=Some(wall_cpu);b.upload_target=Some(target);b.wait_frames=0;
                     let token=batch.token;let mut probe=world.resource_mut::<GpuProbe>();probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
                     let Some(req)=probe.standby.as_mut()else{state.lease_failed=true;return;};
@@ -1948,8 +2017,8 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     let task=AsyncComputeTaskPool::get().spawn(async move{
         let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;certify_live_pilot_boundary(page.rect,&frost)?;
         let mut batch=pack_patch(&page,rects,token,base,now.source)?;
-        let (wall_cpu,_)=prepare_walls(&page,wall_cpu,Some(&keys))?;
-        batch.wall_bytes=Some(lease_wall_bytes(&wall_cpu).ok_or("lease wall capacity")?);
+        let (mut wall_cpu,_)=prepare_walls(&page,wall_cpu,Some(&keys))?;
+        batch.wall_bytes=Some(std::mem::take(&mut wall_cpu.patches));
         Ok((page,batch,wall_cpu,None))
     });
     state.patch_worker=Some((owner,now,task));
@@ -2085,7 +2154,7 @@ fn synchronize(world: &mut World) {
         if !bounded{state.rejected=Some(key);info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=page-budget",key.id,key.source);return;}
         let frost:FrostSurface=frost.clone();
         if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
-        let simple_edge=state.simple_edge;
+        let simple_edge=state.simple_edge;let leased=state.lease_requested;
         let task=AsyncComputeTaskPool::get().spawn(async move{
             // Same old CPU road cap. Only explicit simple lease supports the
             // immutable visual packed field; old exact mode remains unchanged.
@@ -2096,7 +2165,7 @@ fn synchronize(world: &mut World) {
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
             let page=if paged{SnowHeightfieldPage::build_virtual_chunk(&geometry,&frost,key.source)?}else{SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?};
-            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None)?;
+            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,lease:leased.then(WallSlots::default),patches:Vec::new(),vertex_owners:BTreeMap::new(),displaced:Vec::new(),simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None)?;
             let road_field=if road{Some(packed_road_field(&layout,&terrain,grid,&page,frost.face_resolution())?)}else{None};
             Ok((page,origin,wall_cpu,prepared,road_field))
         });
@@ -2248,6 +2317,7 @@ fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&
             base: batch.base,
             target: batch.target,
             next_rect: 0,
+            next_wall:0,
         });
     }
     let Some(progress) = current
@@ -2306,14 +2376,20 @@ fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&
         asset
     );
     if end == batch.rects.len() {
-        if let Some(bytes)=&batch.wall_bytes {
+        if let Some(spans)=&batch.wall_bytes {
             let Some(wall)=req.wall.as_ref() else{return;};
             let Some(buffer)=buffers.and_then(|b|b.get(wall.buffer)) else{return;};
-            if !wall.stable || current.stable_wall!=Some((wall.buffer,buffer.buffer.id())) || !buffer.had_data || buffer.buffer.size()!=bytes.len() as u64 || bytes.len()!=wall.storage_records*SNOW_CONTOUR_WALL_RECORD_BYTES {return;}
+            if !wall.stable || current.stable_wall!=Some((wall.buffer,buffer.buffer.id())) || !buffer.had_data
+                || buffer.buffer.size()!=(wall.storage_records*SNOW_CONTOUR_WALL_RECORD_BYTES) as u64 {return;}
             if current.wall_uploaded_token!=batch.token {
-                queue.write_buffer(&buffer.buffer,0,bytes);
+                if progress.next_wall==0 && !valid_spans(spans,wall.storage_records){return;}
+                let mut n=count;let mut used=frame_bytes;
+                while let Some(span)=spans.get(progress.next_wall) {
+                    if n>=MAX_PATCH_FRAME_RECTS || used+span.bytes.len()>MAX_PATCH_FRAME_BYTES {return;}
+                    queue.write_buffer(&buffer.buffer,(span.first*SNOW_CONTOUR_WALL_RECORD_BYTES) as u64,&span.bytes);
+                    n+=1;used+=span.bytes.len();progress.next_wall+=1;
+                }
                 current.wall_uploaded_token=batch.token;
-                info!("SNOW_HEIGHTFIELD_LEASE wall_patch token={} buffer={:?} bytes={}",batch.token,wall.buffer,bytes.len());
             }
         } else {current.wall_uploaded_token=batch.token;}
         current.revision = batch.target;

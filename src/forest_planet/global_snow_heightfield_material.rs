@@ -125,6 +125,13 @@ pub struct SnowContourWallRecord {
     rows: [[f32; 4]; 10],
 }
 impl SnowContourWallRecord {
+    pub fn encoded(&self)->[u8;SNOW_CONTOUR_WALL_RECORD_BYTES]{
+        let mut bytes=[0;SNOW_CONTOUR_WALL_RECORD_BYTES];
+        for (dst,f) in bytes.chunks_exact_mut(4).zip(self.rows.iter().flatten()) {
+            dst.copy_from_slice(&f.to_ne_bytes());
+        }
+        bytes
+    }
     /// Both endpoints must lie in the same actual indexed support triangle.
     /// The caller splits the canonical cell edge at every triangle crossing.
     /// Support positions/UVs/oct normals must be the exact same *local f32*
