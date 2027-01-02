@@ -697,9 +697,9 @@ struct GlobeSnow {
     // One cooperative cancellation token for the exact in-flight group.
     // It can stop private obsolete work, never grant publication/readiness.
     active_group_cancel:Option<(SnowGroupKey,Arc<std::sync::atomic::AtomicBool>)>,
-    cpu_heightfield_lease:Option<CpuHeightfieldLeaseProof>,
+    cpu_heightfield_leases:[Option<CpuHeightfieldLeaseProof>;2],
 }
-/// Scheduling-only one-row lease. Old CPU row and pending bit remain exact
+/// Scheduling-only per-row lease. Old CPU row and pending bit remain exact
 /// fallback debt until CPU publication; this is never a gameplay/receipt or
 /// mesh-current stamp. Counters are scoped to this one actual owner/row.
 #[derive(Clone,Copy,Debug)]
@@ -847,16 +847,16 @@ impl PendingSnowRefinement {
     }
 }
 impl GlobeSnow {
-    fn cpu_heightfield_lease_proof(&self)->Option<CpuHeightfieldLeaseProof>{self.cpu_heightfield_lease}
-    fn gpu_cpu_blocks(&self,id:ChunkId)->bool{self.cpu_heightfield_lease.is_some_and(|p|p.blocks(id))}
+    fn cpu_heightfield_lease_proof(&self)->Option<CpuHeightfieldLeaseProof>{self.cpu_heightfield_leases[0]}
+    fn gpu_cpu_blocks(&self,id:ChunkId)->bool{self.cpu_heightfield_leases.iter().flatten().any(|p|p.blocks(id))}
     fn gpu_cpu_submit(&mut self,id:ChunkId,parent:Entity,request:ChunkMeshRequest,frontier:u64){
-        if let Some(p)=self.cpu_heightfield_lease.as_mut(){p.note_cpu_submission(id,parent,request,frontier);}
+        for p in self.cpu_heightfield_leases.iter_mut().flatten(){p.note_cpu_submission(id,parent,request,frontier);}
     }
     fn gpu_cpu_publish(&mut self,id:ChunkId,parent:Entity,request:ChunkMeshRequest,frontier:u64){
-        if let Some(p)=self.cpu_heightfield_lease.as_mut(){p.note_cpu_publication(id,parent,request,frontier);}
+        for p in self.cpu_heightfield_leases.iter_mut().flatten(){p.note_cpu_publication(id,parent,request,frontier);}
     }
     fn gpu_cpu_discard(&mut self,id:ChunkId){
-        if let Some(p)=self.cpu_heightfield_lease.as_mut().filter(|p|p.blocks(id)){
+        for p in self.cpu_heightfield_leases.iter_mut().flatten().filter(|p|p.blocks(id)){
             p.discarded=p.discarded.saturating_add(1);
             info!("SNOW_GPU_CPU_LEASE DISCARD chunk={id:?} frontier={}",p.frontier);
         }
@@ -982,6 +982,19 @@ mod snow_frontier_regressions{
         p.note_cpu_publication(chunk,parent,q,4);assert!(!p.owed);assert_eq!(p.recovered,1);
         assert!(!p.same_row(replica::WorldIdentity{epoch:4,..world},5,chunk,parent,q));
         assert!(!p.same_row(world,6,chunk,parent,q));
+    }
+    #[test]fn distinct_gpu_owner_debts_cannot_recover_one_another(){
+        let owner=replica::WorldIdentity{epoch:3,profile:7};let parent=Entity::PLACEHOLDER;
+        let lease=|chunk|CpuHeightfieldLeaseProof{chunk,world:owner,epoch:5,parent,request:request(chunk,32,streaming::ChunkLod::Near),
+            source:8,frontier:2,baseline_built_tick:19,suppressed:0,submitted:0,discarded:0,recovered:0,owed:false,active:true};
+        let mut rows=[lease(ChunkId(0)),lease(ChunkId(1))];
+        for p in &mut rows{p.note_dirty(9,3,true);}
+        rows[0].active=false;
+        let q=rows[0].request;
+        for p in &mut rows{p.note_cpu_submission(ChunkId(0),parent,q,4);p.note_cpu_publication(ChunkId(0),parent,q,3);}
+        assert!(rows[0].owed&&!rows[0].active&&rows[1].blocks(ChunkId(1)));
+        for p in &mut rows{p.note_cpu_publication(ChunkId(0),parent,q,4);}
+        assert!(!rows[0].owed&&rows[1].blocks(ChunkId(1))&&rows[1].submitted==0&&rows[1].recovered==0);
     }
     #[test]fn advancing_dense_frontier_is_not_discarded_at_64_but_cycles_stop(){
         let id=ChunkId(0);let r=request(id,32,streaming::ChunkLod::Near);
@@ -4378,7 +4391,7 @@ fn native_session_dispatch(
                     // pair, stationary scene and canonical dispatch gates
                     // above still must pass. Never make snow_ready true.
                     let gpu_current=if gpu_cpu_lease_enabled(){
-                        forest_snow_heightfield_pilot::work_lease(world).is_some_and(|lease|{
+                        forest_snow_heightfield_pilot::work_leases(world).into_iter().flatten().any(|lease|{
                             let id=lease.chunk;
                             lease.source==source&&lease.frontier==play.pending.frontier(id)
                                 &&play.bridge.scene_world_identity()==Some(lease.world)
@@ -4387,7 +4400,7 @@ fn native_session_dispatch(
                                 &&stream.active_entities(id).is_some_and(|x|x.0==lease.parent)
                                 &&world.get::<Mesh3d>(lease.parent).is_some_and(|m|m.0.id()==lease.earth_mesh)
                                 &&world.get_resource::<GlobeSnow>().is_some_and(|snow|
-                                    snow.async_snow.epoch()==lease.epoch&&snow.cpu_heightfield_lease.is_some_and(|p|
+                                    snow.async_snow.epoch()==lease.epoch&&snow.cpu_heightfield_leases.iter().flatten().any(|p|
                                         p.active&&p.same_row(lease.world,lease.epoch,id,lease.parent,lease.request))
                                     &&!snow.async_snow.has_open_edge(id))
                                 &&stream.staged_request(id).is_none()
@@ -4398,7 +4411,7 @@ fn native_session_dispatch(
                                         &&world.get_resource::<GlobeSnow>().is_some_and(|snow|!snow.async_snow.has_open_edge(peer)))
                                 })
                                 &&play.heightfield_journal.as_ref().is_some_and(|j|
-                                    j.covers_lease(lease.journal_generation,lease.oldest_source,source))
+                                    j.covers_region(lease.lane,lease.journal_generation,lease.oldest_source,source))
                                 &&play.bridge.surface().is_some_and(|f|global_snow_heightfield::SnowHeightfieldRect::canonical_chunk(lease.request.spec,f.face_resolution()).ok()==Some(lease.rect)
                                     &&global_snow_heightfield::certify_live_pilot_boundary(lease.rect,f).is_ok())
                         })
@@ -5823,7 +5836,7 @@ fn setup_globe_gameplay(
             reflectance: 0.18,
             ..default()
         }),
-        resident: BTreeMap::new(),staged:BTreeMap::new(),staged_dirty:BTreeSet::new(),active_refinement:BTreeMap::new(),staged_refinement:BTreeMap::new(),completed_refinement:BTreeMap::new(),frost_owner:None,async_snow:SnowAsync::default(),schedule:SnowScheduler::default(),active_group_cancel:None,cpu_heightfield_lease:None,
+        resident: BTreeMap::new(),staged:BTreeMap::new(),staged_dirty:BTreeSet::new(),active_refinement:BTreeMap::new(),staged_refinement:BTreeMap::new(),completed_refinement:BTreeMap::new(),frost_owner:None,async_snow:SnowAsync::default(),schedule:SnowScheduler::default(),active_group_cancel:None,cpu_heightfield_leases:[None;2],
     });
     commands.insert_resource(NativeObjectVisuals {
         caps: GlobalVegetationCaps::default(),
@@ -6281,7 +6294,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){
-    snow.cpu_heightfield_lease=None;
+    snow.cpu_heightfield_leases=[None;2];
     snow.schedule=SnowScheduler::default();
     snow.cancel_active_group();snow.async_snow.invalidate();snow.async_snow.clear_open_pairs();
     let active=std::mem::take(&mut snow.resident);let staged=std::mem::take(&mut snow.staged);snow.staged_dirty.clear();snow.active_refinement.clear();snow.staged_refinement.clear();snow.completed_refinement.clear();snow.frost_owner=None;
@@ -6863,8 +6876,8 @@ fn advance_async_paired_snow(
 /// No receipt is removed or old CPU mesh relabelled; debt remains pending.
 fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&GlobalStreamRender,pilot:&Pilot,
     wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,staged:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,
-    offered:Option<forest_snow_heightfield_pilot::PilotWorkLease>,earth_meshes:&Query<&Mesh3d>){
-    let current=(||{
+    offered:[Option<forest_snow_heightfield_pilot::PilotWorkLease>;2],earth_meshes:&Query<&Mesh3d>){
+    let mut current=offered.map(|offered|{
         let lease=offered?;
         let SnowFrostOwner::Native{frontier,extended:Some(world)}=play.owner else{return None;};
         let source=frontier.sequence?;
@@ -6873,7 +6886,7 @@ fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&
             ||!play.frost.is_compact()||play.coverage.is_some()||play.camera.is_none()
             ||world!=lease.world||epoch!=lease.epoch||lease.source>source||lease.frontier>local_frontier
             ||stream.terrain().selected_planet_recipe().is_none_or(|r|r.version()!=2)
-            ||stream.state().grid().cell_for(pilot.dir)!=Some(id)||lease.request.spec.lod!=streaming::ChunkLod::Near
+            ||lease.request.spec.lod!=streaming::ChunkLod::Near
             ||wanted.get(&id)!=Some(&(lease.parent,lease.request))||staged.contains_key(&id)
             ||earth_meshes.get(lease.parent).ok().is_none_or(|m|m.0.id()!=lease.earth_mesh)
             ||snow.async_snow.has_open_edge(id)
@@ -6884,6 +6897,15 @@ fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&
         let row=snow.resident.get(&id)?;
         if row.parent!=lease.parent||row.request!=lease.request||row.part.is_none(){return None;}
         let grid=stream.state().grid();
+        let local=grid.cell_for(pilot.dir)?;
+        if id!=local {
+            // Secondary coverage is a single same-face adjacent Near region,
+            // never a global permission and never a joined rectangular cover.
+            if lease.lane!=1||!streaming::ChunkEdge::ALL.into_iter().any(|edge|grid.neighbor(local,edge)==Some(id)){return None;}
+            let (_,local_request)=wanted.get(&local)?;
+            if local_request.spec.lod!=streaming::ChunkLod::Near
+                ||global_snow_heightfield::SnowHeightfieldRect::canonical_chunk(local_request.spec,play.frost.face_resolution()).ok()?.face!=lease.rect.face{return None;}
+        }
         for edge in streaming::ChunkEdge::ALL{
             let peer=grid.neighbor(id,edge)?;let &(parent,request)=wanted.get(&peer)?;
             let reciprocal=grid.reciprocal_edge(id,peer)?;
@@ -6898,41 +6920,60 @@ fn refresh_gpu_cpu_lease(snow:&mut GlobeSnow,play:&mut SnowSyncRead<'_>,stream:&
         }
         if global_snow_heightfield::SnowHeightfieldRect::canonical_chunk(lease.request.spec,play.frost.face_resolution()).ok()!=Some(lease.rect)
             ||global_snow_heightfield::certify_live_pilot_boundary(lease.rect,play.frost).is_err(){return None;}
-        // Do not open a second debt while an older row awaits genuine CPU recovery.
-        if snow.cpu_heightfield_lease.is_some_and(|p|p.owed&&(!p.active||!p.same_row(world,epoch,id,lease.parent,lease.request))){
-            return None;
-        }
         Some((lease,source,local_frontier,row.built_tick))
-    })();
-    // A once-valid GPU ACK can no longer suppress CPU recovery forever.
-    // Timeouts count actual active streamer ticks, not duration measurements.
-    let current=current.filter(|(lease,_,frontier,_)|!forest_snow_schedule::budgeted_enabled()
-        ||snow.schedule.gpu_lease_alive(*lease,*frontier,stream.stats().ticks));
-    if let Some((lease,source,frontier,built_tick))=current{
-        let id=lease.chunk;
-        let eligible=play.pending.contains(&id)&&snow.active_refinement.get(&id).is_none_or(|retry|retry.eligible(frontier));
-        let p=snow.cpu_heightfield_lease.get_or_insert(CpuHeightfieldLeaseProof{chunk:id,world:lease.world,epoch:lease.epoch,
-            parent:lease.parent,request:lease.request,source,frontier,baseline_built_tick:built_tick,
-            suppressed:0,submitted:0,discarded:0,recovered:0,owed:false,active:true});
-        if !p.same_row(lease.world,lease.epoch,id,lease.parent,lease.request){
-            *p=CpuHeightfieldLeaseProof{chunk:id,world:lease.world,epoch:lease.epoch,parent:lease.parent,request:lease.request,
-                source,frontier,baseline_built_tick:built_tick,suppressed:0,submitted:0,discarded:0,recovered:0,owed:false,active:true};
+    });
+    // Two independently certified rows only. Preserve an occupied proof slot
+    // (including revoked but owed CPU recovery) until its real recovery, and
+    // never permit a second claim on the same row through another lane.
+    if current[0].is_some_and(|(first,_,_,_)|current[1].is_some_and(|(other,_,_,_)|first.chunk==other.chunk)){
+        current[1]=None;
+    }
+    let epoch=snow.async_snow.epoch();let tick=stream.stats().ticks;
+    // The historical proof path retains its original single debt slot. No
+    // opt-out may open another row before its old CPU debt has recovered.
+    let slots=if architecture_switch("FOREST_SNOW_MULTI_REGION"){2}else{1};
+    let mut handled=[false;2];
+    let matches=|p:CpuHeightfieldLeaseProof,l:forest_snow_heightfield_pilot::PilotWorkLease|p.same_row(l.world,l.epoch,l.chunk,l.parent,l.request);
+    // Existing slots first. If either row disappears or its independently
+    // ACK'd frontier stalls, reactivate only that row's original CPU debt.
+    for i in 0..snow.cpu_heightfield_leases.len(){
+        let Some(mut p)=snow.cpu_heightfield_leases[i]else{continue;};
+        if let Some((j, (lease,source,frontier,_)))=current.iter().copied().take(slots).enumerate()
+            .find_map(|(j,c)|c.filter(|(lease,_,_,_)|matches(p,*lease)).map(|c|(j,c))) {
+            handled[j]=true;
+            if (!p.owed||p.active)&&(!forest_snow_schedule::budgeted_enabled()||snow.schedule.gpu_lease_alive(i,lease,frontier,tick)) {
+                let eligible=play.pending.contains(&p.chunk)&&snow.active_refinement.get(&p.chunk).is_none_or(|retry|retry.eligible(frontier));
+                let new_debt=eligible&&(!p.owed||p.frontier!=frontier);
+                p.note_dirty(source,frontier,eligible);
+                if new_debt{info!("SNOW_GPU_CPU_LEASE SUPPRESS chunk={:?} source={source} frontier={frontier} baseline={}",p.chunk,p.baseline_built_tick);}
+                snow.cpu_heightfield_leases[i]=Some(p);
+                continue;
+            }
         }
-        let new_debt=eligible&&(!p.owed||p.frontier!=frontier);
-        p.note_dirty(source,frontier,eligible);
-        if new_debt{info!("SNOW_GPU_CPU_LEASE SUPPRESS chunk={id:?} source={source} frontier={frontier} baseline={built_tick}");}
-    }else if let Some(p)=snow.cpu_heightfield_lease.as_mut(){
         if p.active{info!("SNOW_GPU_CPU_LEASE REVOKE chunk={:?} frontier={} owed={}",p.chunk,p.frontier,p.owed);}
         p.active=false;
-        // Reinstate the actual latest dirty work before permits. A changed
-        // row/owner is handled by the existing pruning/reset path; no fake
-        // receipt frontier is created by a scheduling insertion.
+        // Independent source/stream invalidation retires only that proof.
+        // Never create a receipt; reinstate actual pending work when live.
         let live=matches!(play.owner,SnowFrostOwner::Native{extended:Some(world),..} if world==p.world)
-            &&p.epoch==snow.async_snow.epoch()&&wanted.get(&p.chunk)==Some(&(p.parent,p.request));
+            &&p.epoch==epoch&&wanted.get(&p.chunk)==Some(&(p.parent,p.request));
         if p.owed&&live{
             if let SnowFrostOwner::Native{frontier,..}=play.owner{if let Some(source)=frontier.sequence{p.source=source;}}
             p.frontier=play.pending.frontier(p.chunk);play.pending.insert(p.chunk);
         }else if !live{p.owed=false;}
+        snow.cpu_heightfield_leases[i]=Some(p);
+    }
+    for (j,lease) in current.into_iter().take(slots).enumerate(){
+        let Some((lease,source,frontier,built_tick))=lease else{continue;};
+        if handled[j]{continue;}
+        let Some(i)=snow.cpu_heightfield_leases[..slots].iter().position(|p|p.is_none_or(|p|!p.active&&!p.owed))else{continue;};
+        if forest_snow_schedule::budgeted_enabled()&&!snow.schedule.gpu_lease_alive(i,lease,frontier,tick){continue;}
+        let id=lease.chunk;
+        let eligible=play.pending.contains(&id)&&snow.active_refinement.get(&id).is_none_or(|retry|retry.eligible(frontier));
+        let mut p=CpuHeightfieldLeaseProof{chunk:id,world:lease.world,epoch:lease.epoch,parent:lease.parent,request:lease.request,
+            source,frontier,baseline_built_tick:built_tick,suppressed:0,submitted:0,discarded:0,recovered:0,owed:false,active:true};
+        p.note_dirty(source,frontier,eligible);
+        if eligible{info!("SNOW_GPU_CPU_LEASE SUPPRESS chunk={id:?} source={source} frontier={frontier} baseline={built_tick}");}
+        snow.cpu_heightfield_leases[i]=Some(p);
     }
 }
 /// Native stage phase: all real Frost receipt changes have already happened.
@@ -6955,13 +6996,13 @@ fn prepare_paired_snow(
     // exact current contiguous journal, never from an old source stamp alone.
     let offered_lease=if gpu_cpu_lease_enabled()&&book.as_ref().is_none_or(|b|b.is_hidden())
         &&loading.as_ref().is_none_or(|l|!l.pending()&&!l.blocks_input()){
-        lease_read.work_lease().filter(|lease|session.as_deref().is_some_and(|p|
+        lease_read.work_leases().map(|offer|offer.filter(|lease|session.as_deref().is_some_and(|p|
             !p.shop&&p.history_ready&&!p.fatal_visual&&p.bridge.fault().is_none()
                 &&p.bridge.role()==SessionRole::Solo&&!p.bridge.station_solo_pending()&&!p.bridge.station_solo_seated()
                 &&!p.bridge.local_split_selected()&&p.bridge.scene_world_identity()==Some(lease.world)
                 &&p.bridge.source_sequence().is_some_and(|source|p.heightfield_journal.as_ref().is_some_and(|j|
-                    j.covers_lease(lease.journal_generation,lease.oldest_source,source)))))
-    }else{None};
+                    j.covers_region(lease.lane,lease.journal_generation,lease.oldest_source,source))))))
+    }else{[None;2]};
     let Some(mut play)=read_snow(legacy.as_deref_mut(),session.as_deref_mut(),fleet.as_ref().is_some_and(|f|f.seated()))else{
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);
         profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
@@ -7152,7 +7193,7 @@ fn sync_snow(
         }
         profile.phase(SnowPhase::Selection);
         prune_snow_rows(&mut commands,&mut meshes,&mut snow.resident,&wanted);
-        if let Some(p)=snow.cpu_heightfield_lease.as_mut().filter(|p|wanted.get(&p.chunk)!=Some(&(p.parent,p.request))){p.active=false;p.owed=false;}
+        for p in snow.cpu_heightfield_leases.iter_mut().flatten().filter(|p|wanted.get(&p.chunk)!=Some(&(p.parent,p.request))){p.active=false;p.owed=false;}
         let staged_wanted:BTreeMap<_,_>=stream.staged_snow_jobs().into_iter().map(|(id,parent,request)|(id,(parent,request))).collect();
         prune_snow_rows(&mut commands,&mut meshes,&mut snow.staged,&staged_wanted);
         snow.staged_dirty.retain(|id|staged_wanted.contains_key(id));
@@ -7172,7 +7213,7 @@ fn sync_snow(
         if let Some(local)=play.local_resident_ready.as_deref_mut(){*local=resident;}
         return;
     }
-    snow.cpu_heightfield_lease=None;
+    snow.cpu_heightfield_leases=[None;2];
     // Historical opt-out preserves existing mesh timing and proof contract.
     // Unloaded pending IDs need no history: future residency reads the actual
     // current Frost again, so this set is bounded by the current streamer.
@@ -7757,7 +7798,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
         })
         .insert_resource(GlobeSnow {
             material,
-            resident: BTreeMap::new(),staged:BTreeMap::new(),staged_dirty:BTreeSet::new(),active_refinement:BTreeMap::new(),staged_refinement:BTreeMap::new(),completed_refinement:BTreeMap::new(),frost_owner:None,async_snow:SnowAsync::default(),schedule:SnowScheduler::default(),active_group_cancel:None,cpu_heightfield_lease:None,
+            resident: BTreeMap::new(),staged:BTreeMap::new(),staged_dirty:BTreeSet::new(),active_refinement:BTreeMap::new(),staged_refinement:BTreeMap::new(),completed_refinement:BTreeMap::new(),frost_owner:None,async_snow:SnowAsync::default(),schedule:SnowScheduler::default(),active_group_cancel:None,cpu_heightfield_leases:[None;2],
         })
         .add_plugins(GlobalStreamingRenderPlugin)
         .add_systems(Update, sync_snow.after(GlobalStreamingRenderSet));

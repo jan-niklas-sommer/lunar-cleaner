@@ -67,7 +67,7 @@ pub(super) struct SnowScheduler {
     submitted:u64,
     cursor:Option<ChunkId>,
     probe_cursor:Option<ChunkId>,
-    gpu:Option<(SnowJobKey,u64,u64,bool)>, // identity, acknowledged frontier, last progress, tracking lag
+    gpu:[Option<(SnowJobKey,u64,u64,bool)>;2], // identity, acknowledged frontier, last progress, tracking lag
     cut:Option<InFlightCut>,
     group:Option<FrozenGroup>,
     progress:Option<(SnowJobKey,SnowCutContext,u64)>,
@@ -77,17 +77,17 @@ impl SnowScheduler {
         old.is_none_or(|old|(self.probe_cursor.is_some_and(|c|id<=c),id)<(self.probe_cursor.is_some_and(|c|old<=c),old))
     }
     pub(super) fn probed(&mut self,id:ChunkId){self.probe_cursor=Some(id);}
-    pub(super) fn gpu_lease_alive(&mut self,lease:forest_snow_heightfield_pilot::PilotWorkLease,local:u64,tick:u64)->bool{
+    pub(super) fn gpu_lease_alive(&mut self,slot:usize,lease:forest_snow_heightfield_pilot::PilotWorkLease,local:u64,tick:u64)->bool{
         let key=SnowJobKey{epoch:lease.epoch,staged:false,id:lease.chunk,parent:lease.parent,request:lease.request,frontier:0};
         let dirty=lease.frontier<local;
-        let old=self.gpu.filter(|(k,_,_,_)|*k==key);
+        let old=self.gpu[slot].filter(|(k,_,_,_)|*k==key);
         let Some((_,ack,last,lag))=old else{
-            self.gpu=Some((key,lease.frontier,tick,dirty));return true;
+            self.gpu[slot]=Some((key,lease.frontier,tick,dirty));return true;
         };
         // A backwards ack without retiring this identity cannot extend a lease.
         if lease.frontier<ack{return false;}
         let last=if !dirty||!lag||lease.frontier>ack{tick}else{last};
-        self.gpu=Some((key,lease.frontier,last,dirty));
+        self.gpu[slot]=Some((key,lease.frontier,last,dirty));
         !dirty||tick.checked_sub(last).is_some_and(|age|age<24)
     }
     pub(super) fn advanced(&mut self,key:SnowJobKey,play:&SnowSyncRead<'_>,stream:&GlobalStreamRender){
