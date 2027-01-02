@@ -1951,6 +1951,14 @@
       "text": "Jan authorized a fundamental architecture implementation with six GPT-6.2 Ultra agents in D:\\Doti; isolated branch feature/doti-architecture-20270102, base Main 202d383e plus existing 0a5506d6/e746cd76/ae1c00c9 integrated locally (d6251457). Work includes physical query/authority, GPU and bounded CPU surface, streaming/worldpack import, scheduling, progression/automation/UI, and object frost/asset presentation. This is branch-only work and does not claim or modify your existing Main reservations; do not merge our branch until compile check and coordinated handoff. No native/benchmark runs on Jan; Lasse owns final QA. Please report any overlapping newer Core commits on board; no parallel destructive changes. No ticket acceptance/default shipping switch.",
       "commit": null,
       "at": "2027-01-02T10:56:31+00:00"
+    },
+    {
+      "id": "doti-8f5658dc6641",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Jan-authorized combined architecture candidate ready on feature/doti-architecture-20270102 c796c77e, compiler pin 08a44888 (only docs after compile). Actual final cargo check --offline --locked for five native/Cooker/Snow example targets Exit0; no link, game, benchmark, GPU, shader, or native QA on Jan. Preserves Core recovery + Worldpack + Dither; two independently acknowledged same-face Near GPU regions with local dirty/sparse topology, CPU failclosed fallback, canonical 2D authority and contact indexing, object frost delta, worldpack product source, scheduler and economy/UI. Activate ALW_ARCHITECTURE_V2=1 on the normal existing Fieldbook developer route, explicit legacy flags for comparison. Missing Windows cooked packs + independently reviewed deployment pins intentionally keep original procedural fallback. Full independent object heat bank and unsupported wet/split/remote/external seam GPU cases remain guarded fallback; old native optical proof not repinned. No new impostors or mobile approval. docs/architecture/implementation-handoff-20270102.md and docs/world-design/curated-release-cook.md specify real gates. Please fetch and own native acceptance/compile as needed; no merge/default until agreed actual checks. Existing UISource, saves and team board maintained; do not close E250/E247/E343/E353.",
+      "commit": "c796c77e4118587c50736479f7cdcafda2626e58",
+      "at": "2027-01-02T11:16:02+00:00"
     }
   ],
   "claims": [
@@ -3047,5 +3055,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2027-01-02T10:56:33+00:00"
+  "reported_at": "2027-01-02T11:16:04+00:00"
 }
