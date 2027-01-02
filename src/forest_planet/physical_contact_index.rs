@@ -419,6 +419,7 @@ impl PhysicalMesh {
 #[derive(Default)]
 pub(super) struct MeshBank {
     meshes: HashMap<AssetId<Mesh>, Arc<PhysicalMesh>>,
+    owner_stamps: HashMap<AssetId<Mesh>, (Entity, ContactGeometryEpoch, usize)>,
     tris: usize,
 }
 impl MeshBank {
@@ -427,6 +428,7 @@ impl MeshBank {
         cut: &ReadCut,
         id: AssetId<Mesh>,
         mesh: &Mesh,
+        owner: Option<(Entity, ContactGeometryEpoch, usize)>,
         aim: AimRay,
         ray: Ray3d,
         xf: &Affine3A,
@@ -451,7 +453,13 @@ impl MeshBank {
         }
         let mut verified = cut.verified.borrow_mut();
         if !verified.contains(&id) || !self.meshes.contains_key(&id) {
-            if !self.meshes.get(&id).is_some_and(|s| s.same(p, ids)) {
+            // The private publisher revokes its previously verified shape
+            // before mutation; unlike authored shared assets it has an actual
+            // monotone generation. Reuse it across reads without an array scan.
+            let certified = owner.is_some()
+                && self.owner_stamps.get(&id) == owner.as_ref()
+                && self.meshes.contains_key(&id);
+            if !certified && !self.meshes.get(&id).is_some_and(|s| s.same(p, ids)) {
                 // One bounded cold mesh preparation per borrowed scene. Other
                 // misses take the original exact picker, never a delayed hit.
                 if cut.built.replace(true) {
@@ -464,11 +472,17 @@ impl MeshBank {
                 // Bounded per SystemState, no global lock or unbounded retention.
                 if self.meshes.len() >= 24 || self.tris + triangles > 32768 {
                     self.meshes.clear();
+                    self.owner_stamps.clear();
                     verified.clear();
                     self.tris = 0;
                 }
                 self.tris += triangles;
                 self.meshes.insert(id, Arc::new(s));
+            }
+            if let Some(stamp) = owner {
+                self.owner_stamps.insert(id, stamp);
+            } else {
+                self.owner_stamps.remove(&id);
             }
             verified.insert(id);
         }

@@ -207,7 +207,7 @@ impl SceneContactQuery<'_, '_> {
         let ids=index.candidates(aim);
         drop(index);
         let hits=if let Some(ids)=ids{
-            self.collect_from_entities(aim,ids)
+            self.collect_from_rows(aim,ids.into_iter().filter_map(|id|self.tagged.get(id).ok()),true)
         }else{self.collect_from_rows(aim,self.tagged.iter(),true)};
         let hits=if mode==physical_index::Mode::Shadow{
             let original=self.collect_from_rows(aim,self.tagged.iter(),false);
@@ -226,7 +226,7 @@ impl SceneContactQuery<'_, '_> {
     /// untagged IDs did not participate in the whole-world query either.
     pub(crate) fn collect_from_entities(&self, aim:AimRay, ids:impl IntoIterator<Item=Entity>)
         -> Result<Vec<SurfaceHit>,SceneContactError> {
-        self.collect_from_rows(aim,ids.into_iter().filter_map(|id|self.tagged.get(id).ok()),physical_index::mode()!=physical_index::Mode::Legacy)
+        self.collect_from_rows(aim,ids.into_iter().filter_map(|id|self.tagged.get(id).ok()),physical_index::mode()==physical_index::Mode::Indexed)
     }
 
     fn collect_from_rows<'a>(&'a self, aim:AimRay, rows:impl IntoIterator<Item=ContactRow<'a>>,use_index:bool)
@@ -304,7 +304,9 @@ impl SceneContactQuery<'_, '_> {
             };
             if let Some((distance_m, surface, triangle, witness)) =
                 (if use_index && coverage==SnowCoverageMode::Opaque {
-                    self.bank.borrow_mut().cast(&self.cut,mesh3d.id(),mesh,aim,ray,&transform,&mut budget)
+                    let published=proof.and_then(|p|p.current(mesh3d.id(),mesh,epoch,aabb)
+                        .map(|_|(entity,p.token,p.allocation)));
+                    self.bank.borrow_mut().cast(&self.cut,mesh3d.id(),mesh,published,aim,ray,&transform,&mut budget)
                 }else{None}).map_or_else(
                     ||mesh_contact(aim,ray,mesh,&transform,coverage,&mut budget),
                     |hit|hit.map(|hit|hit.and_then(|h|finish_hit(aim,h))),
