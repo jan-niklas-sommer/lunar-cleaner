@@ -52,7 +52,7 @@ fn camera(w:&mut World)->Option<(Entity,Vec3,f64)>{
 fn mesh_rows(w:&World,root:Entity,key:RigKey,lod:u8)->Option<Vec<(Entity,MeshMat)>>{
     let bank=w.get_resource::<VerifiedHdFleetModelBank>()?;let models=w.get_resource::<NativeFleetOriginals>()?;
     let server=w.get_resource::<AssetServer>()?;let scenes=w.get_resource::<Assets<WorldAsset>>()?;
-    let source=models.original_source(Some(bank),server,scenes,key.tier.index(),lod,false)?;
+    let source=models.original_source(bank,server,scenes,key.tier.index(),lod,false)?;
     if w.get::<ChildOf>(root).is_some()||w.get::<Visibility>(root)!=Some(&Visibility::Inherited)
         ||w.get::<WorldAssetRoot>(root)?.0.id()!=source.0.id(){return None;}
     let source=&scenes.get(&source.0)?.world;

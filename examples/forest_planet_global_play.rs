@@ -6496,7 +6496,7 @@ fn group_member_failure_priority_never_promotes_a_hard_failure_or_stopped_peer()
     assert!(expansion.priority()<SnowGroupMemberFailure::PeerStopped.priority());
 }
 fn submit_active_snow_seam_group(snow:&mut GlobeSnow,play:&SnowSyncRead<'_>,stream:&GlobalStreamRender,
-    world:&WorldView,key:SnowGroupKey,profile:&mut SnowStageProfiler){
+    world:&WorldView,wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,key:SnowGroupKey,profile:&mut SnowStageProfiler){
     use std::sync::atomic::{AtomicBool,Ordering};
     SnowScheduler::capture_group(snow,play,stream,wanted,&key);
     let prior=key.rows.iter().map(|k|snow.resident.get(&k.id).filter(|r|r.request==k.request&&r.parent==k.parent)
@@ -6819,7 +6819,7 @@ fn advance_async_paired_snow(
                 if stream.terrain().selected_planet_recipe().is_some_and(|r|r.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION)
                     &&let Some(group)=collect_active_snow_group(grid,id,|i|active_snow_group_row(snow,play,wanted,i,None)){
                     for k in &group.rows{play.pending.insert(k.id);}
-                    submit_active_snow_seam_group(snow,play,stream,world,group,profile);return;
+                    submit_active_snow_seam_group(snow,play,stream,world,wanted,group,profile);return;
                 }
             }
             single.and_then(|(id,_)|wanted.get(&id).map(|&(parent,q)|(false,id,parent,q))).or(staged_candidate)
@@ -6827,7 +6827,7 @@ fn advance_async_paired_snow(
     }else{
         // Ordered original control path, including exact proof routes.
         let staged_candidate=staged_next();
-        if let Some(key)=active_snow_seam_group(snow,play,stream,wanted,pilot){submit_active_snow_seam_group(snow,play,stream,world,key,profile);return;}
+        if let Some(key)=active_snow_seam_group(snow,play,stream,wanted,pilot){submit_active_snow_seam_group(snow,play,stream,world,wanted,key,profile);return;}
         active_snow_jobs(wanted,snow,play,stream,pilot).into_iter().find(|(id,_,_)|!snow.async_snow.has_open_edge(*id))
             .map(|(id,parent,request)|(false,id,parent,request)).or(staged_candidate)
     };

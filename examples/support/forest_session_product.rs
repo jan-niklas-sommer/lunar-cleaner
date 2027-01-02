@@ -28,8 +28,10 @@ pub(super) fn world_source_for_size(
     profile:global_save_adapter::planet_size::PlanetSizeProfile, seed:u64,
 )->Result<NativeWorldSource,String>{
     let terrain=Arc::new(profile.terrain(seed)?);
-    let root=NATIVE_ASSET_ROOT.get().cloned().unwrap_or_else(fixture_asset_root);
-    selected_world_at(terrain,profile,&root)
+    match NATIVE_ASSET_ROOT.get(){
+        Some(root)=>selected_world_at(terrain,profile,root),
+        None=>build_world_source(terrain,profile.layout_settings()),
+    }
 }
 fn selected_world_at(terrain:Arc<ForestTerrain>,profile:global_save_adapter::planet_size::PlanetSizeProfile,root:&Path)->Result<NativeWorldSource,String>{
     if super::architecture_candidate_enabled() && terrain.seed()==crate::worldpack::ATLAS_SEED &&
