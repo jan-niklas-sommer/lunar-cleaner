@@ -3097,8 +3097,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -3111,8 +3111,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "4f7125f8 local real same-slot resume QA source ready; now root-coordinated native station activation and fieldbook glue only (not owner files, Doti handoff pending). No build while Lasse plays.",
-      "updated": "2027-01-02T13:56:15+00:00"
+      "note": "796682a9 native quarantined restore glue and 4f7125f8 genuine same-slot QA source local; static checks PASS. Waiting on Doti owner/reexport handover before build/native QA.",
+      "updated": "2027-01-02T14:04:43+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3189,14 +3189,14 @@
     },
     {
       "task": "PERF-SNOW-PHYSICAL-MOTION-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_configured_heat.rs"
       ],
-      "note": "Extending existing bridge scope only global_session_bridge.rs for safe quarantined same-world Solo body restore/Homebase fallback, no changed fresh/Host/Guest grants, no save owner mutation until handoff.",
-      "updated": "2027-01-02T13:53:43+00:00"
+      "note": "44d32daf isolated bridge quarantine, 2 extracted regression tests PASS; actual native support and owner integration gates open.",
+      "updated": "2027-01-02T14:04:38+00:00"
     },
     {
       "task": "E353-CONTACT-RECEIPT-CORE",
@@ -3282,15 +3282,15 @@
     },
     {
       "task": "SNOW-GPU-CPU-LEASE-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Extending only examples/forest_planet_global_play.rs (existing core scope) with actual confirmed safe Solo pose cache after native frame, no save codec/owner or current user build change; previous GPU-CPU lease evidence retained.",
-      "updated": "2027-01-02T13:55:07+00:00"
+      "note": "7edaf3a8 native last safe pose capture cache, static syntax/diff PASS; owner and native proof pending. Prior snow lease evidence unchanged.",
+      "updated": "2027-01-02T14:04:40+00:00"
     },
     {
       "task": "SNOW-BOUNDED-TEST-FIXTURE-CORE",
@@ -3574,5 +3574,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T14:02:57+00:00"
+  "reported_at": "2027-01-02T14:04:45+00:00"
 }
