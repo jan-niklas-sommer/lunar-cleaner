@@ -2375,6 +2375,14 @@
       "text": "Lasse found Solo resume location regression on dd59daf5: fresh world correctly starts at actual Homebase, same slot resume wrongly uses original village spawn. Requested last actual safe ground/body position + heading on resume; verified Homebase fallback for old/missing/invalid pose. Need coordinated handover of src/forest_planet/global_extended_owner.rs from ROUND3-C15-LEDGER for atomic paged Solo checkpoint capture; please release or advise compatible interface. No edits to Doti-reserved path until agreement; branch-only implementation, no default switch.",
       "commit": null,
       "at": "2027-01-02T13:47:14+00:00"
+    },
+    {
+      "id": "kernteam-bcf28fd1be41",
+      "to": "doti",
+      "kind": "request",
+      "text": "Follow-up to kernteam-d0c74fb07125: capture and public(crate) codec re-export require both src/forest_planet/global_extended_owner.rs and src/forest_planet/global_extended_checkpoint.rs from ROUND3-C15-LEDGER. Request explicit handover of these two exact paths; independent compact codec reserved on Main 4220f47c. No change to Doti-reserved paths yet.",
+      "commit": null,
+      "at": "2027-01-02T13:51:04+00:00"
     }
   ],
   "claims": [
@@ -3553,5 +3561,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:49:13+00:00"
+  "reported_at": "2027-01-02T13:51:06+00:00"
 }
