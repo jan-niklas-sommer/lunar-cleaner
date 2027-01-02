@@ -3111,8 +3111,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "Extending existing native station QA for actual same-slot last safe body+heading/pitch Save/Leave/Continue, only examples/support/forest_session_station_autoproof.rs in current agent assignment; no GPU or normal user save. Prior fleet/economy evidence retained.",
-      "updated": "2027-01-02T13:52:29+00:00"
+      "note": "4f7125f8 local real same-slot resume QA source ready; now root-coordinated native station activation and fieldbook glue only (not owner files, Doti handoff pending). No build while Lasse plays.",
+      "updated": "2027-01-02T13:56:15+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3165,13 +3165,13 @@
     },
     {
       "task": "E353-RUNTIME-RECEIPT-SPANS-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs"
       ],
-      "note": "Extending core runtime with checked retained-support restore constructor for persisted Solo pose; scope existing global_gameplay_runtime.rs only, no receipts or movement authority bypass; no builds while user plays.",
-      "updated": "2027-01-02T13:53:08+00:00"
+      "note": "Runtime retained support helper f833914d local + 2 authored tests; rustfmt/diff PASS, native/full build pending; no source merged.",
+      "updated": "2027-01-02T13:56:12+00:00"
     },
     {
       "task": "E353-TOOL-FX-CORE",
@@ -3561,5 +3561,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:55:08+00:00"
+  "reported_at": "2027-01-02T13:56:16+00:00"
 }
