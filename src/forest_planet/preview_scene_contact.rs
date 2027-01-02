@@ -2,6 +2,9 @@
 //! Only explicitly tagged rendered mesh entities participate. Ground is handled
 //! by the terrain sampler and ephemeral visuals are untagged/ignored.
 
+#[path="physical_contact_index.rs"]
+mod physical_index;
+
 use crate::preview_aim::{AimRay, SceneHit, SceneKind};
 use crate::preview_snow_coverage::{CoverageError, SnowCoverageMode, nearest_visible_after_hit};
 use bevy::{
@@ -127,6 +130,9 @@ impl PublishedContactBounds {
 #[derive(SystemParam)]
 pub struct SceneContactQuery<'w, 's> {
     meshes: Res<'w, Assets<Mesh>>,
+    cut: physical_index::ReadCut,
+    index: Local<'s, std::cell::RefCell<physical_index::SceneIndex>>,
+    bank: Local<'s, std::cell::RefCell<physical_index::MeshBank>>,
     tagged: Query<
         'w,
         's,
@@ -152,6 +158,7 @@ pub(crate) struct TriangleWitness {
     pub barycentric: Vec3,
     pub world_vertices: [Vec3; 3],
 }
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct SurfaceHit {
     pub hit: SceneHit,
     pub surface: Option<(Vec3, Vec3)>,
@@ -182,7 +189,35 @@ impl SceneContactQuery<'_, '_> {
         &self,
         aim: AimRay,
     ) -> Result<Vec<SurfaceHit>, SceneContactError> {
-        self.collect_from_rows(aim, self.tagged.iter())
+        let mode=physical_index::mode();
+        if mode==physical_index::Mode::Legacy{
+            return self.collect_from_rows(aim,self.tagged.iter(),false);
+        }
+        // Scope is a single immutable ECS fetch, not a render frame or a
+        // change tick. A second heat validation in the same cut may reuse
+        // exact physical triangle observations; gameplay remains rechecked.
+        if let Some((_,hits))=self.cut.rays.borrow().iter().find(|(r,_)|*r==aim){
+            return hits.clone();
+        }
+        let mut index=self.index.borrow_mut();
+        if !self.cut.synced.get(){
+            index.sync(self.tagged.iter(),&self.meshes);
+            self.cut.synced.set(true);
+        }
+        let ids=index.candidates(aim);
+        drop(index);
+        let hits=if let Some(ids)=ids{
+            self.collect_from_entities(aim,ids)
+        }else{self.collect_from_rows(aim,self.tagged.iter(),true)};
+        let hits=if mode==physical_index::Mode::Shadow{
+            let original=self.collect_from_rows(aim,self.tagged.iter(),false);
+            if hits!=original{bevy::log::warn!("physical contact parity mismatch; authoritative legacy result retained");}
+            original
+        }else{hits};
+        let mut memo=self.cut.rays.borrow_mut();
+        // Keep only small results (two actors + synchronous rechecks).
+        if memo.len()<4 && hits.as_ref().map_or(true,|v|v.len()<=256){memo.push((aim,hits.clone()));}
+        hits
     }
     /// Cosmetic callers may restrict the existing exact contact query to a
     /// bounded, currently verified authored scene hierarchy. No change to
@@ -191,10 +226,10 @@ impl SceneContactQuery<'_, '_> {
     /// untagged IDs did not participate in the whole-world query either.
     pub(crate) fn collect_from_entities(&self, aim:AimRay, ids:impl IntoIterator<Item=Entity>)
         -> Result<Vec<SurfaceHit>,SceneContactError> {
-        self.collect_from_rows(aim, ids.into_iter().filter_map(|id|self.tagged.get(id).ok()))
+        self.collect_from_rows(aim,ids.into_iter().filter_map(|id|self.tagged.get(id).ok()),physical_index::mode()!=physical_index::Mode::Legacy)
     }
 
-    fn collect_from_rows<'a>(&'a self, aim:AimRay, rows:impl IntoIterator<Item=ContactRow<'a>>)
+    fn collect_from_rows<'a>(&'a self, aim:AimRay, rows:impl IntoIterator<Item=ContactRow<'a>>,use_index:bool)
         ->Result<Vec<SurfaceHit>,SceneContactError> {
         let ray = Ray3d::new(
             aim.origin(),
@@ -268,7 +303,12 @@ impl SceneContactQuery<'_, '_> {
                 tag.coverage_mode()
             };
             if let Some((distance_m, surface, triangle, witness)) =
-                mesh_contact(aim, ray, mesh, &transform, coverage, &mut budget).map_err(
+                (if use_index && coverage==SnowCoverageMode::Opaque {
+                    self.bank.borrow_mut().cast(&self.cut,mesh3d.id(),mesh,aim,ray,&transform,&mut budget)
+                }else{None}).map_or_else(
+                    ||mesh_contact(aim,ray,mesh,&transform,coverage,&mut budget),
+                    |hit|hit.map(|hit|hit.and_then(|h|finish_hit(aim,h))),
+                ).map_err(
                     |e| match e {
                         MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
                         MeshContactError::WorkLimit => SceneContactError::WorkLimit,
@@ -406,12 +446,7 @@ fn mesh_contact(
     let Some(hit) = hit else {
         return Ok(None);
     };
-    let metric = |h: &bevy::picking::mesh_picking::ray_cast::RayMeshHit| {
-        let d = (h.point - aim.origin()).dot(aim.direction());
-        let sideways = (h.point - aim.point_at(d)).length();
-        (d.is_finite() && d >= 0. && d <= aim.reach_m() && sideways <= 0.0003).then_some(d)
-    };
-    if metric(&hit).is_none() {
+    if metric(aim,&hit).is_none() {
         return Ok(None);
     }
     let visible = nearest_visible_after_hit(mesh, affine, ray, hit, coverage_mode, budget)
@@ -419,8 +454,18 @@ fn mesh_contact(
             CoverageError::WorkLimit => MeshContactError::WorkLimit,
             _ => MeshContactError::Malformed,
         })?;
-    Ok(visible.and_then(|hit| {
-        let distance = metric(&hit)?;
+    Ok(visible.and_then(|hit|finish_hit(aim,hit)))
+}
+
+fn metric(aim:AimRay,h:&bevy::picking::mesh_picking::ray_cast::RayMeshHit)->Option<f32>{
+        let d = (h.point - aim.origin()).dot(aim.direction());
+        let sideways = (h.point - aim.point_at(d)).length();
+        (d.is_finite() && d >= 0. && d <= aim.reach_m() && sideways <= 0.0003).then_some(d)
+}
+
+fn finish_hit(aim:AimRay,hit:bevy::picking::mesh_picking::ray_cast::RayMeshHit)
+    ->Option<(f32, Option<(Vec3,Vec3)>, usize, Option<TriangleWitness>)> {
+        let distance = metric(aim,&hit)?;
         // Bevy returns world-space vertices. Using their cross product
         // also handles nonuniform scale and a back-facing winding.
         let surface = hit.triangle.and_then(|[a, b, c]| {
@@ -441,7 +486,6 @@ fn mesh_contact(
             hit.triangle_index.unwrap_or(usize::MAX),
             witness,
         ))
-    }))
 }
 
 #[cfg(test)]

@@ -111,7 +111,7 @@ mod tests {
     use bevy::math::DVec3;
     fn stamp()->GroundThawStamp{GroundThawStamp{world:(1,7),actor:1,mount_generation:2,serial:3,source:0}}
     fn command()->ValidatedGroundThaw{
-        ValidatedGroundThaw{contact:GroundContact{direction:DVec3::Z,point:DVec3::Z*2000.,distance_m:10.},
+        ValidatedGroundThaw{aim:crate::global_object_heat::BodyHeatAim{frame:crate::preview_streaming_mesh::LocalFrame::from_radial(DVec3::Z*2010.,DVec3::Z).unwrap(),origin:DVec3::Z*2010.,forward:-DVec3::Z,eye_height_m:1.75},thickness_bits:0.6f64.to_bits(),contact:GroundContact{direction:DVec3::Z,point:DVec3::Z*2000.,distance_m:10.},
             pulse:HeatPulse{reach_m:100.,radius_m:0.35,budget_m2:0.3},ground_reach:GroundReachWitness::nominal(),tool_index:13}
     }
     #[test]

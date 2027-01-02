@@ -165,6 +165,22 @@ fn clearance(terrain:&ForestTerrain,thickness_m:f64,p:DVec3,scalar:u8)->Option<f
     let d=p.length()-(terrain.frost_support_radius_m(p)?+thickness_m*f64::from(scalar)/255.);
     d.is_finite().then_some(d)
 }
+/// Conservative spherical bound from the actual profile, not four samples
+/// or a rendered mesh. Every terrain noise term and the selected dune detail
+/// is clamped to [-1,1]; water support <= max(ground, lake), frost <= thickness.
+/// A strict exclusion removes the *whole* continuous segment; the original
+/// chart-edge march and sample phase remain exact for everything else.
+fn outside_all_thermal_surfaces(terrain:&ForestTerrain,thickness:f64,origin:DVec3,dir:DVec3,stop:f64)->bool{
+    let s=terrain.settings();
+    let outer=terrain.radius_m()+s.elevation_bounds_m().1.max(s.lake_level_m)+thickness;
+    let ss=dir.length_squared();
+    if !outer.is_finite()||!ss.is_finite()||ss<=0.{return false;}
+    let t=(-origin.dot(dir)/ss).clamp(0.,stop);
+    let closest=(origin+dir*t).length();
+    let eps=(origin.abs().max_element()+stop+outer.abs()+1.)*128.*f64::EPSILON+1e-8;
+    closest.is_finite()&&eps.is_finite()&&closest>outer+eps
+}
+
 /// Actual thermal origin test, shared by hand/fleet arbitration. An
 /// embedded source is blocked (not a miss through ground/ice).
 pub(crate) fn heat_origin_clear(terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3)->Result<bool,String>{
@@ -196,6 +212,7 @@ pub fn first_ground_contact_checked(
     if !heat_origin_clear(terrain,frost,thickness_m,origin)?{
         return Err("blocked embedded thermal trace origin".into())
     }
+    if outside_all_thermal_surfaces(terrain,thickness_m,origin,ray,stop){return Ok(None);}
     const FORWARD_GUARD_M:f64=1e-8;
     const MAX_INTERVALS:usize=131_072;
     let contact=|d:f64|->Result<Option<GroundContact>,String>{

@@ -296,6 +296,8 @@ pub(crate) fn dispatch_due_configured_heat(
 /// receives it but has no World, scene, marks or economy access.
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct ValidatedGroundThaw {
+    aim:BodyHeatAim,
+    thickness_bits:u64,
     contact:GroundContact,
     pulse:HeatPulse,
     ground_reach:GroundReachWitness,
@@ -304,7 +306,11 @@ pub(crate) struct ValidatedGroundThaw {
 impl ValidatedGroundThaw {
     pub(crate) fn contact(self)->GroundContact{self.contact}
     pub(crate) fn same_command(&self,other:&Self)->bool{
-        self.tool_index==other.tool_index
+        self.tool_index==other.tool_index && self.thickness_bits==other.thickness_bits
+            && self.aim.frame==other.aim.frame
+            && self.aim.origin.to_array().map(f64::to_bits)==other.aim.origin.to_array().map(f64::to_bits)
+            && self.aim.forward.to_array().map(f64::to_bits)==other.aim.forward.to_array().map(f64::to_bits)
+            && self.aim.eye_height_m.to_bits()==other.aim.eye_height_m.to_bits()
             &&self.contact.point.to_array().map(f64::to_bits)==other.contact.point.to_array().map(f64::to_bits)
             &&self.contact.direction.to_array().map(f64::to_bits)==other.contact.direction.to_array().map(f64::to_bits)
             &&self.contact.distance_m.to_bits()==other.contact.distance_m.to_bits()
@@ -366,7 +372,7 @@ fn prepare_validated_pulse(
             let ground_reach = heat_trace!("forest_heat_ground_reach_witness",GroundReachWitness::for_contact(
                 &tool.id,pulse,contact,Some(aim.eye_height_m),aim.origin,aim.forward,
             )).ok_or(ObjectHeatError::InvalidGround)?;
-            return Ok(PreparedConfiguredHeat::Ground(ValidatedGroundThaw{contact,pulse,ground_reach,tool_index:economy.selected_index()}));
+            return Ok(PreparedConfiguredHeat::Ground(ValidatedGroundThaw{aim,thickness_bits:thickness.to_bits(),contact,pulse,ground_reach,tool_index:economy.selected_index()}));
         }
         HeatTarget::Object(hit) => {
             let base=f64::from(pulse.reach_m);

@@ -634,6 +634,9 @@ impl ConfirmedObjectFrostRead for GuestObjectReplica {
             None
         }
     }
+    fn visit_marks_for_id(&self,id:DecorId,visit:&mut dyn FnMut(ObjectMarkEntry))->bool {
+        self.ready() && self.marks.as_ref().is_some_and(|m|m.visit_marks_for_id(id,visit))
+    }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
         self.ready() && self.marks.as_ref().is_some_and(|marks| marks.visit_marks(visit))
     }

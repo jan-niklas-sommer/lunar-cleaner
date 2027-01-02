@@ -1109,7 +1109,12 @@ fn resolve_configured_memo(
 }
 /// Development-only pilot. The normal synchronous owner remains the default.
 fn async_solo_ground_enabled()->bool {
-    !cfg!(feature="shipping") && std::env::var_os("FOREST_SNOW_AUTHORITY_ASYNC").as_deref()==Some(std::ffi::OsStr::new("1"))
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    !cfg!(feature="shipping") && *ENABLED.get_or_init(||{
+        std::env::var_os("FOREST_SNOW_AUTHORITY_ASYNC")
+            .or_else(||std::env::var_os("ALW_ARCHITECTURE_V2"))
+            .as_deref()==Some(std::ffi::OsStr::new("1"))
+    })
 }
 const MAX_ASYNC_GROUND_RECOMPUTES:u8=2;
 struct SoloGroundInFlight {

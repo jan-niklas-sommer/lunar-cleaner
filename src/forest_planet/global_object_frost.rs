@@ -796,6 +796,11 @@ pub trait ConfirmedObjectFrostRead {
     /// Visit canonical marks without allocating a snapshot. False means no
     /// confirmed full enumeration; callers discard any temporary cache.
     fn visit_marks(&self, _visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool { false }
+    /// The published rows of this stable object, in insertion order. True
+    /// includes a confirmed empty object; an unavailable reader returns false.
+    fn visit_marks_for_id(&self,id:DecorId,visit:&mut dyn FnMut(ObjectMarkEntry))->bool {
+        self.visit_marks(&mut |m| if m.id==id {visit(m)})
+    }
     /// Complete indexed row changes, unlike the bounded cosmetic wet journal.
     /// No callbacks on a journal gap; the consumer must rebuild from its stamp.
     fn visit_mark_deltas_since(&self, _revision: u64,
@@ -1885,6 +1890,14 @@ impl ConfirmedObjectFrostRead for GlobalObjectMarks {
         &self, revision: u64, visit: &mut dyn FnMut(&ObjectWetChange),
     ) -> Option<u64> {
         self.wet_journal.visit_since(revision, visit)
+    }
+    fn visit_marks_for_id(&self,id:DecorId,visit:&mut dyn FnMut(ObjectMarkEntry))->bool {
+        if let Some(rows)=self.marks.get(&id){
+            for page in &rows.pages {for &(point_m,radius_m) in &page.rows {
+                visit(ObjectMarkEntry{id,point_m,radius_m});
+            }}
+        }
+        true
     }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
         for row in self.marks.rows_after(None) {
