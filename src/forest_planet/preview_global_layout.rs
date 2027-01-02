@@ -440,7 +440,7 @@ fn collect_projected_vegetation<T>(layout:&ForestLayout,terrain:&ForestTerrain,b
 )->Result<Vec<T>,String>{
     let mut found=Vec::new();
     for &cell in cells {
-        for anchor in layout.vegetation_for_cell(terrain,cell){
+        for anchor in COOKED_VEGETATION.get().and_then(|get|get(layout,terrain,cell)).unwrap_or_else(||layout.vegetation_for_cell(terrain,cell)){
             let Some(position)=basis.ground_position(anchor.ground_position)else{continue;};
             if !bounds.contains(DVec2::new(position.x,position.z)){continue;}
             if max_anchors.is_some_and(|max|found.len()>=max){
@@ -957,3 +957,7 @@ mod tests {
         check_seed(237, DVec3::NEG_Y);
     }
 }
+
+type CookedVegetation=fn(&ForestLayout,&ForestTerrain,NodeId)->Option<Vec<VegetationAnchor>>;
+static COOKED_VEGETATION:std::sync::OnceLock<CookedVegetation>=std::sync::OnceLock::new();
+pub(crate) fn install_cooked_vegetation(get:CookedVegetation){let _=COOKED_VEGETATION.set(get);}

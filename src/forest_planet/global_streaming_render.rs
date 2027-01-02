@@ -139,7 +139,9 @@ impl GlobalStreamStats {
 /// A detached, CPU-only job. Only the main-thread renderer can allocate Mesh
 /// assets or entities. Result signatures are checked again after a move/rebase,
 /// neighbor LOD change, eviction, or native world epoch change.
+type CookedGeometry=fn(&ForestTerrain,crate::preview_streaming_mesh::ChunkMeshSpec)->Option<ChunkGeometry>;
 pub struct GlobalChunkMeshJob {
+    cooked:Option<CookedGeometry>,
     pub request: ChunkMeshRequest,
     terrain: Arc<ForestTerrain>,
     grid: ChunkGrid,
@@ -150,7 +152,7 @@ pub struct GlobalChunkMeshResult {
 }
 impl GlobalChunkMeshJob {
     pub fn build(self) -> Result<GlobalChunkMeshResult, (ChunkMeshRequest, &'static str)> {
-        let geometry = build_chunk_mesh(&self.terrain, self.grid, self.request.spec)
+        let geometry = self.cooked.and_then(|get|get(&self.terrain,self.request.spec)).map(Ok).unwrap_or_else(||build_chunk_mesh(&self.terrain, self.grid, self.request.spec))
             .map_err(|error| (self.request, error))?;
         Ok(GlobalChunkMeshResult {
             request: self.request,
@@ -273,6 +275,7 @@ struct SnowPairing {
 
 #[derive(Resource)]
 pub struct GlobalStreamRender {
+    cooked:Option<CookedGeometry>,
     terrain: Arc<ForestTerrain>,
     state: StreamingState,
     frame: LocalFrame,
@@ -310,6 +313,7 @@ impl GlobalStreamRender {
     ) -> Result<Self, &'static str> {
         budget.validate(settings)?;
         Ok(Self {
+            cooked:None,
             state: StreamingState::for_world(stream_epoch, terrain.radius_m(), settings)?,
             terrain,
             frame,
@@ -332,6 +336,7 @@ impl GlobalStreamRender {
             stats: GlobalStreamStats::default(),
         })
     }
+    pub(crate) fn use_cooked_geometry(&mut self,get:CookedGeometry){self.cooked=Some(get);}
     pub fn terrain(&self) -> &ForestTerrain {
         &self.terrain
     }
@@ -612,6 +617,7 @@ impl GlobalStreamRender {
         self.requests_settled=false;
         self.inflight.insert(id, r);
         Some(GlobalChunkMeshJob {
+            cooked:self.cooked,
             request: r,
             terrain: self.terrain.clone(),
             grid: self.state.grid(),

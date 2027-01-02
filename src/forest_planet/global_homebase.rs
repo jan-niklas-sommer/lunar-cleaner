@@ -1598,3 +1598,4 @@ mod curated_homebase_regressions{
     }
 }
 // CURATED_V2_HOMEBASE_END
+#[path = "world_design/imported_station.rs"] mod imported_station;

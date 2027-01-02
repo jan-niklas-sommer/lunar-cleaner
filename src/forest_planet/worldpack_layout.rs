@@ -59,7 +59,7 @@ impl RoadPage {
         }
         Ok(())
     }
-    fn bytes(&self) -> Vec<u8> {
+    pub(super) fn bytes(&self) -> Vec<u8> {
         let mut b=Vec::with_capacity(HEADER+OWNED_BYTES*self.owned.len()+8*self.refs.len());
         put_u32(&mut b,self.chunk.0); put_u16(&mut b,PAGE_VERSION);
         put_u16(&mut b,self.owned.len() as u16); put_u16(&mut b,self.refs.len() as u16);
@@ -308,7 +308,7 @@ impl VillagePage{
         }
         Ok(())
     }
-    fn bytes(&self)->Vec<u8>{
+    pub(super) fn bytes(&self)->Vec<u8>{
         let mut b=Vec::new();
         put_u32(&mut b,self.chunk.0);put_u16(&mut b,VILLAGE_PAGE_VERSION);
         b.push(u8::from(self.anchor.is_some())+u8::from(self.composition.is_some()));
@@ -559,7 +559,7 @@ impl LayoutSnapshot{
         }
         Ok(())
     }
-    fn bytes(&self)->Vec<u8>{
+    pub(super) fn bytes(&self)->Vec<u8>{
         let mut b=Vec::new();put_u16(&mut b,SNAPSHOT_VERSION);b.push(1); // explicit complete planning graph mode
         put_u32(&mut b,self.home_site.0);put_u32(&mut b,self.village_order.len() as u32);put_u32(&mut b,self.road_ids.len() as u32);
         for n in [self.building_count,self.plaza_count,self.decor_count,self.path_points]{put_u32(&mut b,n);}

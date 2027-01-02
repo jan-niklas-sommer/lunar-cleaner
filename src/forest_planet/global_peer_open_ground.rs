@@ -61,7 +61,7 @@ const MOTION_RECIPES:[(&str,&[u8],u64);19]=[
     ("cabin-originals",include_bytes!("preview_building_data.rs"),0xf2a6701dbe208a94),
     ("village-placement",include_bytes!("preview_world_placements.rs"),0x5b9337557dee2b12),
     ("original-support",include_bytes!("preview_world_support.rs"),0xfe63eab569b3bbd7),
-    ("normal-base",include_bytes!("global_homebase.rs"),0x88bd4c95a1a0dcfe),
+    ("normal-base",homebase_recipe_bytes::PHYSICAL,0x88bd4c95a1a0dcfe),
     ("original-decor",include_bytes!("global_decor_render.rs"),0xf0a52b5861685dee),
     // Real new skin from the original source graph, convex edge clipping and
     // bounded normal lift. Also pin the actual contact ownership resolver.
@@ -605,3 +605,5 @@ impl VerifiedOriginalNatureEnvelopes {
     /// bank invalidation; no automatic recovery on a changed original.
     pub(crate) fn invalidate(&mut self){self.valid=false;}
 }
+
+#[path = "world_design/homebase_recipe_bytes.rs"] mod homebase_recipe_bytes;

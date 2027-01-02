@@ -28,10 +28,39 @@ pub(super) fn world_source_for_size(
     profile:global_save_adapter::planet_size::PlanetSizeProfile, seed:u64,
 )->Result<NativeWorldSource,String>{
     let terrain=Arc::new(profile.terrain(seed)?);
+    let root=NATIVE_ASSET_ROOT.get().cloned().unwrap_or_else(fixture_asset_root);
+    selected_world_at(terrain,profile,&root)
+}
+fn selected_world_at(terrain:Arc<ForestTerrain>,profile:global_save_adapter::planet_size::PlanetSizeProfile,root:&Path)->Result<NativeWorldSource,String>{
+    if super::architecture_candidate_enabled() && terrain.seed()==crate::worldpack::ATLAS_SEED &&
+        profile.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION{
+        let loaded=(|| -> Result<Option<NativeWorldSource>,String>{
+            let Some(mut verified)=crate::worldpack::release::load_plan(root,&terrain,profile)? else{return Ok(None);};
+            let layout=verified.layout.take().ok_or("verified cooked source missing layout")?;
+            let mut world=finish_world_source(terrain.clone(),Arc::new(layout))?;
+            verified.install(&world.terrain,Arc::get_mut(&mut world.layout).ok_or("unexpected shared cooked layout")?,world.start,
+                |t,l|Ok(global_save_adapter::global_save_profile(t,l,SNOW_M)?.identity().layout.recipe_digest))?;
+            Ok(Some(world))
+        })();
+        match loaded{Ok(Some(world))=>{install_cooked_callbacks();return Ok(world);},Ok(None)=>{},Err(e)=>eprintln!("Curated worldpack rejected; using original generator: {e}")}
+    }
     build_world_source(terrain,profile.layout_settings())
 }
 fn build_world_source(terrain:Arc<ForestTerrain>,settings:ForestLayoutSettings)->Result<NativeWorldSource,String>{
     let layout=Arc::new(ForestLayout::new(&terrain,settings)?);
+    finish_world_source(terrain,layout)
+}
+pub(super) fn place_world_station(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3)->Result<preview_world_support::NormalHomebasePlan,String>{
+    if super::architecture_candidate_enabled(){
+        if let Some(p)=crate::worldpack::release::apply_installed_station(layout,t,start){return Ok(p);}
+    }
+    preview_world_support::NormalHomebasePlan::place_and_reserve(layout,t,start)
+}
+fn install_cooked_callbacks(){
+    crate::preview_world_placements::VillageLayoutV2::install_cooked(crate::worldpack::release::cached_village);
+    crate::preview_global_layout::install_cooked_vegetation(crate::worldpack::release::cached_vegetation);
+}
+fn finish_world_source(terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>)->Result<NativeWorldSource,String>{
     let home=*layout.villages().iter().find(|v|v.is_homebase).ok_or("actual home anchor missing")?;
     let endpoint=layout.roads().iter().find_map(|r|{
         if r.from==home.node{Some(r.end)}else if r.to==home.node{Some(r.start)}else{None}
@@ -90,10 +119,10 @@ impl NativeProductSources{
         }
         // Future approved product uses the same actual typed source as the
         // candidate. Approval remains absent; no legacy-size substitution.
-        let mut world=world_source_for_size(size,seed)?;
+        let mut world=selected_world_at(Arc::new(size.terrain(seed)?),size,root)?;
         // Reserve the one verified construction plot before computing the
         // canonical profile or lending the layout to any runtime consumer.
-        let plan=preview_world_support::NormalHomebasePlan::place_and_reserve(
+        let plan=place_world_station(
             Arc::get_mut(&mut world.layout).ok_or("new product layout shared before Homebase selection")?,
             &world.terrain,world.start)?;
         let actual=global_save_adapter::global_save_profile(&world.terrain,&world.layout,SNOW_M)?;
@@ -103,7 +132,7 @@ impl NativeProductSources{
         // the authority. Local selected slots are rechecked here as well.
         launch.verify_world(&startup,&actual)?;
         let heading=tangent(plan.base().frame.origin.normalize(),world.start);
-        let first=world.terrain.ground_position(world.start).ok_or("actual product spawn ground missing")?;
+        let first=crate::worldpack::release::cached_sample(&world.terrain,world.start).map(|s|s.ground_position()).or_else(||world.terrain.ground_position(world.start)).ok_or("actual product spawn ground missing")?;
         let frame=LocalFrame::from_radial(first,world.start)?;
         // Same previously shared lazy movement/asset root; do this only
         // after actual approval, bank/role and world-source validation.

@@ -1,0 +1,6 @@
+# Compile-time reviewed deployment pins. A missing target/size activates the exact
+# procedural fallback, never trusts a hash supplied by the file being decoded.
+# Build this catalog with tools/world_design/cook_curated_release.py on release
+# machine, inspect generated pins and packages, then rebuild the release binary.
+version = 1
+pins = []

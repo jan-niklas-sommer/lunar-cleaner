@@ -1039,3 +1039,6 @@ mod directory_io_tests {
         reject(prefix,logical_len+1,"unindexed trailing bytes");
     }
 }
+
+#[path = "world_design/release_worldpack.rs"]
+pub mod release;

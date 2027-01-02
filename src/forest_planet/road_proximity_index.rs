@@ -193,3 +193,7 @@ mod tests {
         assert_eq!(local.road_near(mid).unwrap().road, second.id);
     }
 }
+
+// Cache-only import, isolated from the frozen physical generation recipe.
+#[path = "world_design/imported_layout.rs"]
+mod imported_layout;

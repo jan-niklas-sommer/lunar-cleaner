@@ -700,6 +700,7 @@ pub fn place_village_v2(
     if !layout.matches_terrain(terrain) {
         return Err("village profile mismatch".into());
     }
+    if let Some(plan)=COOKED_V2.get().and_then(|get|get(layout,terrain,id)){return Ok(plan);}
     let anchor = *layout
         .villages()
         .iter()
@@ -1090,4 +1091,10 @@ mod tests {
             "unknown village ID"
         );
     }
+}
+// Dispatch is registered exclusively after verified curated-world admission.
+type CookedV2=fn(&ForestLayout,&ForestTerrain,VillageId)->Option<VillageLayoutV2>;
+static COOKED_V2:std::sync::OnceLock<CookedV2>=std::sync::OnceLock::new();
+impl VillageLayoutV2{
+    pub(crate) fn install_cooked(get:CookedV2){let _=COOKED_V2.set(get);}
 }

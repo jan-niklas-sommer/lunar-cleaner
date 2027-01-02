@@ -365,7 +365,7 @@ fn compiled_homebase_recipe_digest(curated:bool)->&'static [u8;32]{
     static V1:OnceLock<[u8;32]>=OnceLock::new();
     static V2:OnceLock<[u8;32]>=OnceLock::new();
     let name=b"normal-homebase-construction";
-    let source=include_bytes!("global_homebase.rs");
+    let source=homebase_recipe_bytes::PHYSICAL;
     if curated {V2.get_or_init(||isolated_source_recipe_digest(name,source))}
     else{V1.get_or_init(||isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(source)))}
 }
@@ -411,7 +411,7 @@ mod layout_recipe_tests {
     }
     #[test]
     fn exact_curated_homebase_extension_preserves_v1_source_only(){
-        let source=include_bytes!("global_homebase.rs");
+        let source=homebase_recipe_bytes::PHYSICAL;
         let name=b"normal-homebase-construction";
         assert_eq!(isolated_source_recipe_digest(name,source),V2_HOMEBASE_PERFORMANCE_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(source)),V1_HOMEBASE_DIGEST);
@@ -420,7 +420,7 @@ mod layout_recipe_tests {
         assert_ne!(*compiled_homebase_recipe_digest(true),V2_HOMEBASE_DIGEST);
         let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(crlf.as_bytes())),V1_HOMEBASE_DIGEST);
-        let changed=[source.as_slice(),b"\n// unreviewed homebase change\n"].concat();
+        let changed=[source,b"\n// unreviewed homebase change\n"].concat();
         assert_eq!(selected_v1_homebase_bytes(&changed).as_ref(),changed.as_slice());
         let changed_inside=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replacen("// CURATED_V2_HOMEBASE_BEGIN\n",
             "// CURATED_V2_HOMEBASE_BEGIN\n// unreviewed inside-marker change\n",1);
@@ -747,7 +747,7 @@ fn global_save_profile_inner(
         // Explicit new domain: pin actual full V2 source including the separate
         // placement module. Never project V2 back to the V1 geometry recipe.
         h.recipe(b"settlement-placement",include_bytes!("preview_world_placements.rs"));
-        h.recipe(b"curated-village-layout-v2",include_bytes!("world_design/village_layout.rs"));
+        h.recipe(b"curated-village-layout-v2",village_import_projection::physical());
         // These modules own stable authored detail poses, slot IDs and
         // collision support. A physical V2 source change is a new identity.
         h.recipe(b"curated-village-decor-v2",include_bytes!("world_design/village_decor.rs"));
@@ -1276,3 +1276,7 @@ mod size_recipe_tests {
         assert!(global_save_profile_for_size(&terrain,&layout,0.15,small).is_err());
     }
 }
+
+#[path = "world_design/homebase_recipe_bytes.rs"] mod homebase_recipe_bytes;
+
+#[path = "world_design/village_import_projection.rs"] mod village_import_projection;
