@@ -3312,6 +3312,19 @@
       ],
       "note": "8cfce986 (local candidate) explicit paged Solo V2 footer with V1 read compatibility, strict canonical and writer checks; safe invalid metadata fallback, 5 extracted/standalone tests PASS. Needs Doti owner/re-export handoff and full build/native proof. Not Main source or acceptance.",
       "updated": "2027-01-02T13:54:17+00:00"
+    },
+    {
+      "task": "WORLDPACK-MEDIUM-NATIVE-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/world_design/worldpack-release.toml",
+        "src/forest_planet/world_design/release_worldpack.rs",
+        "examples/support/forest_session_product.rs",
+        "docs/abnahme/playtest-20270102-worldpack.md"
+      ],
+      "note": "User explicitly requests actual pre-cooked world before measuring. Full native Windows medium bake from handed-off stable architecture; verified pins and opt-in truthful cache hit/miss/fallback counters, no Doti foundation path edits or shipping/default merge; own sparse isolated branch.",
+      "updated": "2027-01-02T14:02:55+00:00"
     }
   ],
   "acks": [
@@ -3561,5 +3574,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:56:16+00:00"
+  "reported_at": "2027-01-02T14:02:57+00:00"
 }
