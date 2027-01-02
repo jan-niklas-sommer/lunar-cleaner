@@ -378,7 +378,7 @@ pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
 }
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     let live_paint=match std::env::var_os("FOREST_GRAPHICS_PROFILE_CANDIDATE"){
-        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        None=>super::architecture_candidate_enabled()&&app.world().contains_resource::<native_book::NativeBookController>()&&app.world().contains_resource::<NativeVisualRig>(),Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_GRAPHICS_PROFILE_CANDIDATE must be 0 or 1"),
     };
     if live_paint&&!(app.world().contains_resource::<native_book::NativeBookController>()
