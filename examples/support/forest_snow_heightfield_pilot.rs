@@ -62,13 +62,30 @@ const MAPS: [&str; 3] = [
 /// Direct Solo only. Every source sequence must come from the actual bridge
 /// attribution; unknown vehicle/robot/restore gaps force a fresh baseline.
 #[derive(Default)]
-pub(super) struct PilotJournal {
+pub(super) struct RegionJournal {
     generation: u64,
     last: Option<u64>,
     rows: BTreeMap<u64, Vec<thaw::FrostTileKey>>,
     total: usize,
     scope: Option<JournalScope>,
     latest_guard_change:Option<u64>,
+}
+#[derive(Default)]
+pub(super) struct PilotJournal { lanes:[RegionJournal;2], pair:bool }
+impl std::ops::Deref for PilotJournal {type Target=RegionJournal;fn deref(&self)->&RegionJournal{&self.lanes[0]}}
+impl std::ops::DerefMut for PilotJournal {fn deref_mut(&mut self)->&mut RegionJournal{&mut self.lanes[0]}}
+impl PilotJournal {
+    pub(super) fn observe(&mut self,tick:&global_session_bridge::SessionTick,source:Option<u64>){
+        self.lanes[0].observe(tick,source);
+        if self.pair{self.lanes[1].observe(tick,source);}
+    }
+    pub(super) fn reset(&mut self,source:Option<u64>){for lane in &mut self.lanes{lane.reset(source);}}
+    pub(super) fn covers_region(&self,id:usize,generation:u64,base:u64,target:u64)->bool{
+        self.lanes.get(id).is_some_and(|j|j.covers_lease(generation,base,target))
+    }
+    pub(super) fn pristine_guard_since(&self,rect:SnowHeightfieldRect,base:u64,target:u64,generation:u64)->bool{
+        self.lanes.iter().any(|lane|lane.pristine_guard_since(rect,base,target,generation))
+    }
 }
 #[derive(Clone, Copy)]
 struct JournalScope {
@@ -95,7 +112,7 @@ impl JournalScope {
         x < x1 && y < y1 && x + edge > x0 && y + edge > y0
     }
 }
-impl PilotJournal {
+impl RegionJournal {
     pub(super) fn reset(&mut self, source: Option<u64>) {
         if let Some(next) = self.generation.checked_add(1) {
             self.generation = next;
@@ -204,6 +221,7 @@ impl PilotJournal {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Key {
+    lane:usize,multi:bool,
     epoch: u64,
     journal_generation: u64,
     world: replica::WorldIdentity,
@@ -219,7 +237,7 @@ struct Key {
 }
 impl Key {
     fn same_geometry(self, other: Self) -> bool {
-        self.epoch == other.epoch
+        self.lane == other.lane && self.multi == other.multi && self.epoch == other.epoch
             && self.journal_generation == other.journal_generation
             && self.world == other.world
             && self.id == other.id
@@ -240,7 +258,7 @@ struct PatchBatch {
     wall_bytes: Option<Vec<WallSpan>>,
 }
 #[derive(Resource, Default)]
-struct RenderPatchState {
+struct RenderPatchState<const L:usize=0> {
     current: Vec<RenderMaskState>,
 }
 struct RenderMaskState {
@@ -320,7 +338,7 @@ impl WallSlots {
         }
         let mut spans:Vec<WallSpan>=Vec::new();
         for (id,bytes) in edited {
-            if let Some(last)=spans.last_mut().filter(|s|s.first+s.bytes.len()/SNOW_CONTOUR_WALL_RECORD_BYTES==id){
+            if let Some(last)=spans.last_mut().filter(|s|s.bytes.len()<256*1024 && s.first+s.bytes.len()/SNOW_CONTOUR_WALL_RECORD_BYTES==id){
                 last.bytes.extend_from_slice(&bytes);
             }else{spans.push(WallSpan{first:id,bytes:bytes.to_vec()});}
         }
@@ -394,13 +412,14 @@ struct RenderWitness {
     patch: Option<Arc<PatchBatch>>,
     dimensions: [u32; 2],
     history_start:Option<f64>,
+    multi:bool,
     wall: Option<WallWitness>,
     wall_revision: u64,
     wall_count: usize,
 }
 #[derive(Clone, Default, Resource, ExtractResource)]
 #[extract_app(RenderApp)]
-struct GpuProbe {
+struct GpuProbe<const L:usize=0> {
     request: Option<RenderWitness>,
     ack: Arc<AtomicU64>,
     // Separate actual active-draw acknowledgement for QA, never a gameplay gate.
@@ -433,7 +452,7 @@ struct Candidate {
 #[derive(Clone,Copy)]
 struct SwapTransition { prior:Key, prior_token:u64, next_token:u64, frames:u8 }
 #[derive(Resource, Default)]
-struct PilotState {
+struct PilotState<const L:usize=0> {
     maps: Option<[Handle<Image>; 3]>,
     worker: Option<(
         Key,
@@ -465,7 +484,7 @@ struct PilotState {
     active_slot: usize,
     swap_transition:Option<SwapTransition>,
     simple_blocked_owner:Option<Key>,
-    temporal:bool,
+    temporal:bool, multi:bool,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -474,21 +493,26 @@ pub(super) fn install(app: &mut App) {
     }
     let lease_requested=super::architecture_switch("FOREST_SNOW_HEIGHTFIELD_LEASE");
     let simple_edge=lease_requested&&super::architecture_switch("FOREST_SNOW_SIMPLE_EDGE");
+    let multi=lease_requested && super::architecture_switch("FOREST_SNOW_VIRTUAL_PAGES") && super::architecture_switch("FOREST_SNOW_MULTI_REGION");
+    app.add_plugins(SnowHeightfieldPlugin);
+    install_lane::<0>(app,lease_requested,simple_edge,multi);
+    if multi{install_lane::<1>(app,lease_requested,simple_edge,true);}
+}
+fn install_lane<const L:usize>(app:&mut App,lease_requested:bool,simple_edge:bool,multi:bool){
     if simple_edge{info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE opt-in approximate vertical contour runs; exact canonical coverage and normal lease gates retained");}
-    app.add_plugins(SnowHeightfieldPlugin)
-        .insert_resource(PilotState { lease_requested,simple_edge,temporal:lease_requested&&super::architecture_switch("FOREST_SNOW_TEMPORAL"), ..Default::default() })
-        .init_resource::<GpuProbe>()
-        .add_plugins(ExtractResourcePlugin::<GpuProbe>::default())
-        .add_systems(Startup, load_maps)
+    app.insert_resource(PilotState::<L> { lease_requested,simple_edge,multi,temporal:lease_requested&&super::architecture_switch("FOREST_SNOW_TEMPORAL"), ..Default::default() })
+        .init_resource::<GpuProbe<L>>()
+        .add_plugins(ExtractResourcePlugin::<GpuProbe<L>>::default())
+        .add_systems(Startup, load_maps::<L>)
         // Bevy audio sink insertion and project audio cleanup both use
         // deferred commands in PostUpdate. Do not introduce any extra
         // exclusive flush boundary within Update or PostUpdate. Last owns
         // private worker/assets/staged entities; this ordinary system changes
         // existing material/layer components only, before camera/light culling.
-        .add_systems(Last, synchronize)
+        .add_systems(Last, synchronize::<L>)
         .add_systems(
             PostUpdate,
-            presentation_switch
+            presentation_switch::<L>
                 .after(native_object_scene)
                 .after(native_book::NativeBookVisibilityReady)
                 .after(native_split::sync_camera)
@@ -497,24 +521,24 @@ pub(super) fn install(app: &mut App) {
         );
     app.get_sub_app_mut(RenderApp)
         .expect("selected native RenderApp")
-        .init_resource::<RenderPatchState>()
+        .init_resource::<RenderPatchState<L>>()
         .add_systems(
             Render,
-            apply_gpu_patch
+            apply_gpu_patch::<L>
                 .after(RenderSystems::PrepareAssets)
                 .before(RenderSystems::Render),
         )
         .add_systems(
             Render,
-            observe_gpu
+            observe_gpu::<L>
                 .after(RenderSystems::Render)
                 .before(RenderSystems::Cleanup),
         );
     info!(
-        "FOREST_SNOW_HEIGHTFIELD_PILOT enabled; one actual full Near chunk only; fallback retained"
+        "FOREST_SNOW_HEIGHTFIELD_PILOT lane={} spatial_pair={}; per-owner drawable fallback retained", L, multi
     );
 }
-fn load_maps(server: Res<AssetServer>, mut state: ResMut<PilotState>) {
+fn load_maps<const L:usize>(server: Res<AssetServer>, mut state: ResMut<PilotState<L>>) {
     let load = |path: &'static str, is_srgb: bool| {
         server
             .load_builder()
@@ -541,13 +565,32 @@ fn load_maps(server: Res<AssetServer>, mut state: ResMut<PilotState>) {
 pub(super) struct PilotWorkLease {
     pub chunk:ChunkId,pub world:replica::WorldIdentity,pub source:u64,pub frontier:u64,pub epoch:u64,
     pub request:ChunkMeshRequest,pub parent:Entity,pub earth_mesh:AssetId<Mesh>,pub journal_generation:u64,
-    pub oldest_source:u64,pub rect:SnowHeightfieldRect,
+    pub oldest_source:u64,pub lane:usize,pub rect:SnowHeightfieldRect,
 }
 #[derive(SystemParam)]
-pub(super) struct PilotWorkLeaseRead<'w>{state:Option<Res<'w,PilotState>>,probe:Option<Res<'w,GpuProbe>>}
-impl PilotWorkLeaseRead<'_>{pub(super) fn work_lease(&self)->Option<PilotWorkLease>{lease_certificate(self.state.as_deref()?,self.probe.as_deref()?,true)}}
-pub(super) fn work_lease(world:&World)->Option<PilotWorkLease>{lease_certificate(world.get_resource::<PilotState>()?,world.get_resource::<GpuProbe>()?,false)}
-fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:bool)->Option<PilotWorkLease>{
+pub(super) struct PilotWorkLeaseRead<'w>{
+    state:Option<Res<'w,PilotState<0>>>,probe:Option<Res<'w,GpuProbe<0>>>,
+    peer:Option<Res<'w,PilotState<1>>>,peer_probe:Option<Res<'w,GpuProbe<1>>>,
+}
+impl PilotWorkLeaseRead<'_>{
+    pub(super) fn work_leases(&self)->[Option<PilotWorkLease>;2]{[
+        self.state.as_deref().zip(self.probe.as_deref()).and_then(|(s,p)|lease_certificate(s,p,true)),
+        self.peer.as_deref().zip(self.peer_probe.as_deref()).and_then(|(s,p)|lease_certificate(s,p,true)),
+    ]}
+    pub(super) fn work_lease(&self)->Option<PilotWorkLease>{self.work_leases().into_iter().flatten().next()}
+}
+pub(super) fn work_leases(world:&World)->[Option<PilotWorkLease>;2]{
+    fn at<const L:usize>(w:&World)->Option<PilotWorkLease>{lease_certificate(w.get_resource::<PilotState<L>>()?,w.get_resource::<GpuProbe<L>>()?,false)}
+    [at::<0>(world),at::<1>(world)]
+}
+fn actor_lane(world:&World)->Option<usize>{
+    if !world.get_resource::<PilotState<0>>()?.multi{return Some(0);}
+    let grid=world.get_resource::<GlobalStreamRender>()?.state().grid();
+    let dir=world.get_resource::<Pilot>()?.dir;
+    Some(usize::from(grid.cell_coords(grid.cell_for(dir)?)?.1%2))
+}
+pub(super) fn work_lease(world:&World)->Option<PilotWorkLease>{work_leases(world)[actor_lane(world)?]}
+fn lease_certificate<const L:usize>(state:&PilotState<L>,probe:&GpuProbe<L>,allow_swap_transition:bool)->Option<PilotWorkLease>{
     let a=state.candidate.as_ref()?;let b=state.standby.as_ref()?;let r=probe.request.as_ref()?;let standby=probe.standby.as_ref()?;
     if !state.lease_requested || !state.lease_armed || state.lease_failed || !a.suppresses_fallback || b.suppresses_fallback || !r.enabled || standby.enabled || r.token!=a.token || r.revision!=a.key.source || r.wall_revision!=a.key.source || probe.ack.load(Ordering::Acquire)!=a.token || r.images[0]!=a.mask.id() || standby.images[0]!=b.mask.id() || r.road_tint!=a.road_tint.as_ref().map(RoadTintGpu::witness) || standby.road_tint!=b.road_tint.as_ref().map(RoadTintGpu::witness) || r.road_tint!=standby.road_tint || !a.key.same_geometry(b.key) || a.mask==b.mask || a.mesh!=b.mesh {return None;}
     let certified=if probe.active_ack.load(Ordering::Acquire)==a.token {a.key} else {
@@ -560,14 +603,17 @@ fn lease_certificate(state:&PilotState,probe:&GpuProbe,allow_swap_transition:boo
         if t.frames>3 || t.next_token!=a.token || t.prior_token!=b.token || t.prior!=b.key || standby.token!=b.token || standby.revision!=b.key.source || b.upload_target.is_some() || state.patch_worker.is_some(){return None;}
         t.prior
     };
-    Some(PilotWorkLease{chunk:certified.id,world:certified.world,source:certified.source,frontier:certified.frontier,epoch:certified.epoch,request:certified.request,parent:certified.parent,earth_mesh:certified.earth_mesh,journal_generation:certified.journal_generation,oldest_source:a.key.source.min(b.key.source),rect:a.page.as_ref()?.rect})
+    Some(PilotWorkLease{lane:L,chunk:certified.id,world:certified.world,source:certified.source,frontier:certified.frontier,epoch:certified.epoch,request:certified.request,parent:certified.parent,earth_mesh:certified.earth_mesh,journal_generation:certified.journal_generation,oldest_source:a.key.source.min(b.key.source),rect:a.page.as_ref()?.rect})
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) struct PilotLeaseSlotIdentity{pub mask:AssetId<Image>,pub staged_material:UntypedAssetId,pub active_material:UntypedAssetId,pub source:u64,pub wall_buffer:Option<AssetId<ShaderBuffer>>,pub wall_mesh:Option<AssetId<Mesh>>,pub wall_staged_material:Option<UntypedAssetId>,pub wall_active_material:Option<UntypedAssetId>,pub wall_records:usize}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) struct PilotLeaseQaSnapshot{pub slots:[PilotLeaseSlotIdentity;2],pub active_slot:usize,pub chunk:ChunkId,pub source:u64,pub frontier:u64,pub mesh:AssetId<Mesh>,pub token:u64,pub gpu_ack:u64,pub fallback_suppressed:bool,pub simple_edge:bool,pub road_tint:Option<AssetId<Image>>}
 pub(super) fn qa_lease_snapshot(world:&World)->Option<PilotLeaseQaSnapshot>{
-    let l=work_lease(world)?;let current=qa_snapshot(world)?;let s=world.resource::<PilotState>();let a=s.candidate.as_ref()?;let b=s.standby.as_ref()?;
+    if actor_lane(world)?==0{qa_lease_lane::<0>(world)}else{qa_lease_lane::<1>(world)}
+}
+fn qa_lease_lane<const L:usize>(world:&World)->Option<PilotLeaseQaSnapshot>{
+    let l=work_leases(world)[L]?;let current=qa_lane::<L>(world)?;let s=world.get_resource::<PilotState<L>>()?;let a=s.candidate.as_ref()?;let b=s.standby.as_ref()?;
     let slot=|c:&Candidate|PilotLeaseSlotIdentity{mask:c.mask.id(),staged_material:c.staged.id().untyped(),active_material:c.active.id().untyped(),source:c.key.source,wall_buffer:c.wall.as_ref().map(|w|w.buffer.id()),wall_mesh:c.wall.as_ref().map(|w|w.mesh.id()),wall_staged_material:c.wall.as_ref().map(|w|w.staged.id().untyped()),wall_active_material:c.wall.as_ref().map(|w|w.active.id().untyped()),wall_records:c.wall.as_ref().map_or(0,|w|w.count)};
     let slots=if s.active_slot==0{[slot(a),slot(b)]}else{[slot(b),slot(a)]};
     let simple_edge=a.wall_cpu.as_ref()?.simple_edge;if b.wall_cpu.as_ref().is_none_or(|cpu|cpu.simple_edge!=simple_edge){return None;}
@@ -592,9 +638,12 @@ pub(super) struct PilotQaSnapshot {
     pub gpu_ack: u64,
 }
 pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
-    let state = world.get_resource::<PilotState>()?;
+    if actor_lane(world)?==0{qa_lane::<0>(world)}else{qa_lane::<1>(world)}
+}
+fn qa_lane<const L:usize>(world:&World)->Option<PilotQaSnapshot>{
+    let state = world.get_resource::<PilotState<L>>()?;
     let c = state.candidate.as_ref()?;
-    let probe = world.get_resource::<GpuProbe>()?;
+    let probe = world.get_resource::<GpuProbe<L>>()?;
     let r = probe.request.as_ref()?;
     let wall_records = c.wall_cpu.as_ref()?.count();
     let ack = probe.active_ack.load(Ordering::Acquire);
@@ -616,7 +665,7 @@ pub(super) fn qa_snapshot(world: &World) -> Option<PilotQaSnapshot> {
         || !c.suppresses_fallback
         || c.upload_target.is_some()
         || state.patch_worker.is_some()
-        || current_key(world) != Some(c.key)
+        || current_key::<L>(world,c.key.multi) != Some(c.key)
         || !candidate_valid(world, c)
         || !candidate_geometry_valid(world, c)
         || !r.enabled
@@ -729,7 +778,19 @@ fn qa_candidate_kind(world:&World,id:ChunkId,road:bool)->bool{
     })()
     .is_some()
 }
-fn current_key(world: &World) -> Option<Key> {
+// A stable two-chunk same-face lane pair. Owners never swap physical lanes
+// across an internal boundary; duplicates are impossible even while an old
+// job is being retired. Missing/odd final columns preserve CPU ownership.
+fn region_target(grid:streaming::ChunkGrid,dir:DVec3,lane:usize,multi:bool)->Option<ChunkId>{
+    let here=grid.cell_for(dir)?;
+    if !multi{return (lane==0).then_some(here);}
+    let (face,col,row)=grid.cell_coords(here)?;
+    if usize::from(col%2)==lane{return Some(here);}
+    let target=if col%2==0{grid.neighbor(here,streaming::ChunkEdge::UMax)?}else{grid.neighbor(here,streaming::ChunkEdge::UMin)?};
+    let (f,c,r)=grid.cell_coords(target)?;
+    (f==face&&r==row&&c/2==col/2&&usize::from(c%2)==lane).then_some(target)
+}
+fn current_key<const L:usize>(world:&World,multi:bool)->Option<Key>{
     let play = world.get_resource::<NativeSessionPlay>()?;
     let stream = world.get_resource::<GlobalStreamRender>()?;
     let view = world.get_resource::<WorldView>()?;
@@ -767,7 +828,7 @@ fn current_key(world: &World) -> Option<Key> {
         return None;
     }
     let grid = stream.state().grid();
-    let id = grid.cell_for(pilot.dir)?;
+    let id=region_target(grid,pilot.dir,L,multi)?;
     let row = snow.resident.get(&id)?;
     let (parent, _) = stream.active_entities(id)?;
     let request = stream.active_request(id)?;
@@ -810,10 +871,11 @@ fn current_key(world: &World) -> Option<Key> {
         return None;
     }
     Some(Key {
+        lane:L,multi,
         epoch: snow.async_snow.epoch(),
         journal_generation: play
             .heightfield_journal
-            .as_ref()
+            .as_ref().map(|j|&j.lanes[L])
             .filter(|j| j.last == Some(source))?
             .generation,
         world: identity,
@@ -854,14 +916,14 @@ fn valid_dims(width: u32, height: u32, bytes: usize) -> bool {
         && bytes <= MAX_BYTES
         && (width as usize).checked_mul(height as usize) == Some(bytes)
 }
-fn clear_probe(world: &mut World) {
-    let mut probe = world.resource_mut::<GpuProbe>();
+fn clear_probe<const L:usize>(world: &mut World) {
+    let mut probe = world.resource_mut::<GpuProbe<L>>();
     probe.request = None;
     probe.standby=None;probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
     probe.ack.store(0, Ordering::Release);
     probe.active_ack.store(0, Ordering::Release);
 }
-fn retire(world: &mut World, mut candidate: Candidate) {
+fn retire<const L:usize>(world: &mut World, mut candidate: Candidate) {
     debug_assert!(
         !candidate.suppresses_fallback,
         "Last must never retire a visible pilot before the component-only switch"
@@ -889,7 +951,7 @@ fn retire(world: &mut World, mut candidate: Candidate) {
     let mut mats = world.resource_mut::<Assets<SnowHeightfieldMaterial>>();
     mats.remove(candidate.staged.id());
     mats.remove(candidate.active.id());
-    clear_probe(world);
+    clear_probe::<L>(world);
     info!(
         "SNOW_HEIGHTFIELD_PILOT fallback chunk={:?} source={} token={}",
         candidate.key.id, candidate.key.source, candidate.token
@@ -1287,9 +1349,9 @@ fn packed_road_field(layout:&ForestLayout,terrain:&ForestTerrain,grid:streaming:
     if !bytes.iter().any(|&b|b!=0){info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE road cap includes no positive sampled packed influence chunk={:?}",page.spec.id);}
     Ok(RoadTintCpu{size,bytes})
 }
-fn stage(
+fn stage<const L:usize>(
     world: &mut World,
-    state: &mut PilotState,
+    state: &mut PilotState<L>,
     key: Key,
     page: SnowHeightfieldPage,
     origin: DVec3,
@@ -1457,12 +1519,12 @@ fn stage(
         initial_revision: key.source,
         revision: key.source,
         patch: None,
-        dimensions: [width, height],history_start:None,
+        dimensions: [width, height],history_start:None,multi:key.multi,
         wall: wall.as_ref().map(WallCandidate::witness),
         wall_revision: key.source,
         wall_count,
     };
-    let mut probe = world.resource_mut::<GpuProbe>();
+    let mut probe = world.resource_mut::<GpuProbe<L>>();
     probe.ack.store(0, Ordering::Release);
     probe.active_ack.store(0, Ordering::Release);
     probe.request = Some(witness);
@@ -1499,7 +1561,7 @@ fn stage(
         wall,
     })
 }
-fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option<Candidate>{
+fn create_standby<const L:usize>(world:&mut World, state:&mut PilotState<L>, a:&Candidate)->Option<Candidate>{
     let page=a.page.as_ref()?.clone();let wall_cpu=a.wall_cpu.as_ref()?.clone();
     let [width,height]=page.storage_dimensions();let core=UVec2::new(page.rect.width,page.rect.height);let storage_core=UVec2::new(width-2,height-2);
     snow_heightfield_two_slot_payload_bytes(storage_core,LEASE_WALL_CAPACITY)?;
@@ -1527,18 +1589,20 @@ fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option
     let entity=world.spawn((Name::new("Opt-in inactive fixed snow heightfield slot"),bevy::mesh::MeshTag::new(0),Mesh3d(mesh.clone()),MeshMaterial3d(staged.clone()),Transform::IDENTITY,Visibility::Inherited,ChildOf(key.parent),SceneContactTag::Ignore,bounds)).id();
     let token=state.next_token.checked_add(1)?;state.next_token=token;
     let maps=state.maps.as_ref()?;
-    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],road_tint:road_tint.as_ref().map(RoadTintGpu::witness),staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],history_start:None,wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
-    let mut probe=world.resource_mut::<GpuProbe>();probe.standby=Some(witness);probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
+    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],road_tint:road_tint.as_ref().map(RoadTintGpu::witness),staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],history_start:None,multi:key.multi,wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
+    let mut probe=world.resource_mut::<GpuProbe<L>>();probe.standby=Some(witness);probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
     info!("SNOW_HEIGHTFIELD_LEASE standby staged chunk={:?} source={} token={} shared_mesh={:?} mask={:?} wall_buffer={:?}",key.id,key.source,token,mesh.id(),mask.id(),wall.buffer.id());
     Some(Candidate{key,token,camera,entity,mesh,mask,road_tint,staged,active,suppresses_fallback:false,page:Some(page),upload_target:None,wait_frames:0,debt_frames:0,wall_cpu:Some(wall_cpu),wall:Some(wall)})
 }
 fn reset_journal_if_needed(world: &mut World) {
+    let multi=world.contains_resource::<PilotState<1>>();
     if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>() {
         let source = play.bridge.source_sequence();
         if let Some(source) = source {
             let journal = play
                 .heightfield_journal
                 .get_or_insert_with(PilotJournal::default);
+            if journal.pair!=multi{journal.pair=multi;journal.lanes[1].reset(Some(source));}
             if journal.last != Some(source) {
                 journal.reset(Some(source));
             }
@@ -1550,9 +1614,9 @@ fn reset_journal_if_needed(world: &mut World) {
 /// to its original default. Every visibility/material change occurs together
 /// before Bevy camera and shadow visibility, never after culling.
 #[allow(clippy::too_many_arguments)]
-fn presentation_switch(
-    mut state: ResMut<PilotState>,
-    mut probe: ResMut<GpuProbe>,
+fn presentation_switch<const L:usize>(
+    mut state: ResMut<PilotState<L>>,
+    mut probe: ResMut<GpuProbe<L>>,
     play: Option<Res<NativeSessionPlay>>,
     stream: Option<Res<GlobalStreamRender>>,
     snow: Option<Res<GlobeSnow>>,
@@ -1599,7 +1663,7 @@ fn presentation_switch(
                 let (camera,cam,layers)=cameras.single().ok()?;
                 if camera!=a.camera||!cam.is_active||layers.is_some_and(|l|!l.intersects(&RenderLayers::layer(0)))
                     || bridge.role()!=SessionRole::Solo||bridge.local_split_selected(){return None;}
-                if !st.snow_pairing_enabled() || bridge.scene_world_identity()!=Some(k.world) || sn.async_snow.epoch()!=k.epoch || st.active_request(k.id)!=Some(k.request) || st.active_entities(k.id)!=Some((k.parent,None)) || !std::ptr::eq(v.terrain.as_ref(),st.terrain()) || st.state().grid().cell_for(pilot.dir)!=Some(k.id) {return None;}
+                if !st.snow_pairing_enabled() || bridge.scene_world_identity()!=Some(k.world) || sn.async_snow.epoch()!=k.epoch || st.active_request(k.id)!=Some(k.request) || st.active_entities(k.id)!=Some((k.parent,None)) || !std::ptr::eq(v.terrain.as_ref(),st.terrain()) || region_target(st.state().grid(),pilot.dir,k.lane,k.multi)!=Some(k.id) {return None;}
                 let (marker,visible,earth)=parents.get(k.parent).ok()?;
                 if marker.staged || marker.layer!=StreamSurfaceLayer::Earth || marker.request!=k.request || *visible!=Visibility::Visible || earth.0.id()!=k.earth_mesh{return None;}
                 Some(())
@@ -1630,7 +1694,7 @@ fn presentation_switch(
             if !same_cpu_row {state.lease_failed=true;return;}
             let grid=st.state().grid();
             let clean_edges=streaming::ChunkEdge::ALL.into_iter().all(|edge|grid.neighbor(k.id,edge).is_some_and(|peer|st.active_request(peer).is_some_and(|other|k.request.compatible_edge(other,grid,edge)&&!p.pending.contains(&peer)&&!sn.async_snow.has_open_edge(peer)&&sn.resident.get(&peer).is_some_and(|row|row.request==other&&st.active_entities(peer).is_some_and(|e|e.0==row.parent)))));
-            let exact_latest=b.key.same_geometry(a.key)&&k.source>a.key.source&&bridge.source_sequence()==Some(k.source)&&bridge.area_m2().is_some_and(|x|x.to_bits()==k.area_bits)&&p.pending.frontier(k.id)==k.frontier&&!sn.async_snow.has_open_edge(k.id)&&clean_edges&&p.heightfield_journal.as_ref().is_some_and(|j|j.generation==k.journal_generation&&j.last==Some(k.source))&&b.page.as_ref().is_some_and(|page|page.revision==k.source&&page.pristine_boundary.iter().all(|x|*x))&&b.upload_target.is_none()&&state.patch_worker.is_none();
+            let exact_latest=b.key.same_geometry(a.key)&&k.source>a.key.source&&bridge.source_sequence()==Some(k.source)&&bridge.area_m2().is_some_and(|x|x.to_bits()==k.area_bits)&&p.pending.frontier(k.id)==k.frontier&&!sn.async_snow.has_open_edge(k.id)&&clean_edges&&p.heightfield_journal.as_ref().map(|j|&j.lanes[L]).is_some_and(|j|j.generation==k.journal_generation&&j.last==Some(k.source))&&b.page.as_ref().is_some_and(|page|page.revision==k.source&&page.pristine_boundary.iter().all(|x|*x))&&b.upload_target.is_none()&&state.patch_worker.is_none();
             let actual_standby=r.token==b.token&&r.revision==k.source&&r.wall_revision==k.source&&!r.enabled&&r.candidate==b.entity&&r.mesh==b.mesh.id()&&r.images[0]==b.mask.id()&&r.road_tint==b.road_tint.as_ref().map(RoadTintGpu::witness)&&r.staged==b.staged.id().untyped()&&r.active==b.active.id().untyped()&&b.wall.as_ref().is_some_and(|w|r.wall.as_ref().is_some_and(|rw|rw.entity==w.entity&&rw.buffer==w.buffer.id()&&rw.mesh==w.mesh.id()&&rw.count==w.count&&rw.staged==w.staged.id().untyped()&&rw.active==w.active.id().untyped()&&rw.storage_records==w.storage_records))&&probe.standby_ack.load(Ordering::Acquire)==b.token;
             let hidden_fallback=shells.get_mut(a.key.fallback).ok().is_some_and(|(p,m,v,l)|p.parent()==k.parent&&m.0.id()==a.key.fallback_mesh&&*v==Visibility::Inherited&&*l==RenderLayers::none());
             if !exact_latest || !actual_standby || !hidden_fallback || !actual_slot(b,false,&mut tops,&mut walls) || probe.active_ack.load(Ordering::Acquire)!=a.token || probe.ack.load(Ordering::Acquire)!=a.token{return;}
@@ -1695,7 +1759,7 @@ fn presentation_switch(
             || bridge.scene_world_identity() != Some(key.world)
             || bridge.source_sequence() != Some(key.source)
             || bridge.area_m2()?.to_bits() != key.area_bits
-            || play.heightfield_journal.as_ref().is_none_or(|j| {
+            || play.heightfield_journal.as_ref().map(|j|&j.lanes[L]).is_none_or(|j| {
                 j.generation != key.journal_generation || j.last != Some(key.source)
             })
             || snow.async_snow.epoch() != key.epoch
@@ -1704,7 +1768,7 @@ fn presentation_switch(
             return None;
         }
         let grid = stream.state().grid();
-        if grid.cell_for(pilot.dir) != Some(key.id)
+        if region_target(grid,pilot.dir,key.lane,key.multi) != Some(key.id)
             || stream.active_request(key.id) != Some(key.request)
             || stream.active_entities(key.id) != Some((key.parent, None))
             || snow.async_snow.has_open_edge(key.id)
@@ -1903,10 +1967,10 @@ fn persistent_owner(world: &World, key: Key) -> Result<(), &'static str> {
         || bridge.source_sequence().is_none_or(|s|s < key.source)
     { return Err("authority-owner-changed"); }
     if snow.async_snow.epoch() != key.epoch { return Err("snow-epoch-changed"); }
-    if play.heightfield_journal.as_ref().is_none_or(|j|j.generation!=key.journal_generation || j.last!=bridge.source_sequence()) {
+    if play.heightfield_journal.as_ref().map(|j|&j.lanes[key.lane]).is_none_or(|j|j.generation!=key.journal_generation || j.last!=bridge.source_sequence()) {
         return Err("journal-owner-changed");
     }
-    if stream.state().grid().cell_for(pilot.dir)!=Some(key.id)
+    if region_target(stream.state().grid(),pilot.dir,key.lane,key.multi)!=Some(key.id)
         || stream.active_request(key.id)!=Some(key.request)
         || !active_without_water(world,key)
         || world.get::<GlobalStreamChunkPart>(key.parent).is_none_or(|p|p.staged || p.layer!=StreamSurfaceLayer::Earth || p.request!=key.request)
@@ -1990,29 +2054,29 @@ fn pack_patch(
         wall_bytes:None,
     })
 }
-fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
+fn sync_lease<const L:usize>(world:&mut World,state:&mut PilotState<L>,key:Option<Key>){
     let Some(a)=state.candidate.as_ref()else{return;};
-    let Some(b)=state.standby.as_ref()else{state.lease_failed=true;if !a.suppresses_fallback {let a=state.candidate.take().unwrap();state.rejected=Some(a.key);retire(world,a);}return;};
+    let Some(b)=state.standby.as_ref()else{state.lease_failed=true;if !a.suppresses_fallback {let a=state.candidate.take().unwrap();state.rejected=Some(a.key);retire::<L>(world,a);}return;};
     // Same exact owner throughout; a lost/cancelled lease leaves old drawable
     // GPU state untouched until the component-only CPU handover.
     if persistent_owner(world,a.key).is_err() || persistent_owner(world,b.key).is_err() || !candidate_geometry_valid(world,a) || !candidate_geometry_valid(world,b){state.lease_failed=true;}
     if state.lease_failed {
         state.lease_armed=false;
         if !a.suppresses_fallback {
-            let b=state.standby.take().unwrap();let a=state.candidate.take().unwrap();state.rejected=key.or(Some(a.key));retire(world,b);retire(world,a);state.patch_worker=None;
+            let b=state.standby.take().unwrap();let a=state.candidate.take().unwrap();state.rejected=key.or(Some(a.key));retire::<L>(world,b);retire::<L>(world,a);state.patch_worker=None;
             info!("SNOW_HEIGHTFIELD_LEASE retired after CPU handover");
         }
         return;
     }
     if !state.lease_armed {
-        let probe=world.resource::<GpuProbe>();
+        let probe=world.resource::<GpuProbe<L>>();
         if a.suppresses_fallback && probe.active_ack.load(Ordering::Acquire)==a.token && probe.standby_ack.load(Ordering::Acquire)==b.token {
             state.lease_armed=true;info!("SNOW_HEIGHTFIELD_LEASE armed source={} slots=({}, {})",a.key.source,a.token,b.token);
         }else if key.is_none_or(|k|k.source!=a.key.source || !k.same_geometry(a.key)) {state.lease_failed=true;}else{let a=state.candidate.as_mut().unwrap();a.wait_frames=a.wait_frames.saturating_add(1);if a.wait_frames>240{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=initial-ack-timeout");}}
         return;
     }
     if let Some(t)=state.swap_transition.as_mut(){
-        let probe=world.resource::<GpuProbe>();
+        let probe=world.resource::<GpuProbe<L>>();
         if t.next_token==a.token && probe.active_ack.load(Ordering::Acquire)==a.token && probe.ack.load(Ordering::Acquire)==a.token {
             state.swap_transition=None;
             info!("SNOW_HEIGHTFIELD_LEASE swap display ack source={} token={}",a.key.source,a.token);
@@ -2030,7 +2094,7 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     let Some((rect,base_guarded))=a.page.as_ref().map(|p|(p.rect,p.revision))else{state.lease_failed=true;return;};
     state.candidate.as_mut().unwrap().debt_frames=0;
     let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual lease Frost");
-    let guard_ok=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().is_some_and(|j|j.pristine_guard_since(rect,base_guarded,now.source,now.journal_generation));
+    let guard_ok=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().map(|j|&j.lanes[L]).is_some_and(|j|j.pristine_guard_since(rect,base_guarded,now.source,now.journal_generation));
     if !guard_ok && certify_live_pilot_boundary(rect,frost).is_err(){state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=boundary");return;}
     if let Some((owner,target,task))=state.patch_worker.as_mut(){
         if let Some(result)=check_ready(task){let owner=*owner;let target=*target;state.patch_worker=None;
@@ -2040,7 +2104,7 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
                     let count=wall_cpu.count();let Some(w)=b.wall.as_mut()else{state.lease_failed=true;return;};
                     if count>w.storage_records || batch.wall_bytes.as_ref().is_none_or(|bytes|!valid_spans(bytes,w.storage_records)){state.lease_failed=true;return;}
                     w.count=count;b.page=Some(page);b.wall_cpu=Some(wall_cpu);b.upload_target=Some(target);b.wait_frames=0;
-                    let token=batch.token;let mut probe=world.resource_mut::<GpuProbe>();probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
+                    let token=batch.token;let mut probe=world.resource_mut::<GpuProbe<L>>();probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
                     let Some(req)=probe.standby.as_mut()else{state.lease_failed=true;return;};
                     if req.enabled{state.lease_failed=true;return;}
                     req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.wall=Some(w.witness());req.wall_revision=target.source;req.wall_count=count;
@@ -2055,19 +2119,19 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     }
     // Two immutable sources: coalesce incoming receipts while the prior
     // displayed state is still sampled. Never blend from an obsolete target.
-    if world.resource::<GpuProbe>().request.as_ref().and_then(|r|r.history_start).is_some(){return;}
+    if world.resource::<GpuProbe<L>>().request.as_ref().and_then(|r|r.history_start).is_some(){return;}
     let Some(b)=state.standby.as_mut()else{return;};
     if let Some(target)=b.upload_target {
-        let mut probe=world.resource_mut::<GpuProbe>();let token=probe.standby.as_ref().map(|r|r.token);
+        let mut probe=world.resource_mut::<GpuProbe<L>>();let token=probe.standby.as_ref().map(|r|r.token);
         if token.is_some_and(|t|probe.standby_ack.load(Ordering::Acquire)==t){b.token=token.unwrap();b.key=target;b.upload_target=None;b.wait_frames=0;if let Some(r)=probe.standby.as_mut(){r.patch=None;}info!("SNOW_HEIGHTFIELD_LEASE patch ack slot={} revision={} token={}",1-state.active_slot,target.source,b.token);}
         else{b.wait_frames=b.wait_frames.saturating_add(1);if b.wait_frames>240{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=upload-ack-timeout");}}
         return;
     }
     let a=state.candidate.as_ref().unwrap();
     let history=if state.temporal{a.wall_cpu.as_ref().map(|w|Arc::clone(&w.displaced))}else{None};
-    if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(a.key.source.min(b.key.source));}
+    if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut().map(|j|&mut j.lanes[L]){j.prune(a.key.source.min(b.key.source));}
     if now.source==a.key.source || now.source==b.key.source {return;}
-    let Some(keys)=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().and_then(|j|j.keys(b.key.source,now.source))else{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=journal-gap");return;};
+    let Some(keys)=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().map(|j|&j.lanes[L]).and_then(|j|j.keys(b.key.source,now.source))else{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=journal-gap");return;};
     let Some(token)=state.next_token.checked_add(1)else{state.lease_failed=true;return;};state.next_token=token;
     let Some(mut page)=b.page.take()else{state.lease_failed=true;return;};let Some(wall_cpu)=b.wall_cpu.take()else{state.lease_failed=true;return;};
     let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual lease Frost").clone();let owner=b.token;let base=b.key.source;
@@ -2080,10 +2144,10 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     });
     state.patch_worker=Some((owner,now,task));
 }
-fn synchronize(world: &mut World) {
+fn synchronize<const L:usize>(world: &mut World) {
     reset_journal_if_needed(world);
-    world.resource_scope(|world,mut state:Mut<PilotState>|{
-        let key=current_key(world);
+    world.resource_scope(|world,mut state:Mut<PilotState<L>>|{
+        let key=current_key::<L>(world,state.multi);
         if state.lease_requested && state.candidate.is_some(){sync_lease(world,&mut state,key);return;}
         // Observe completed physical patch work even if its logical owner retired.
         if let Some((owner,target,task))=state.patch_worker.as_mut(){
@@ -2099,7 +2163,7 @@ fn synchronize(world: &mut World) {
                             if let Some(old)=c.wall.take(){old.retire(world);}c.wall=wall;c.wall_cpu=Some(wall_cpu);
                             c.page=Some(page);c.upload_target=Some(target);c.wait_frames=0;
                             let token=batch.token;
-                            let mut probe=world.resource_mut::<GpuProbe>();probe.ack.store(0,Ordering::Release);probe.active_ack.store(0,Ordering::Release);
+                            let mut probe=world.resource_mut::<GpuProbe<L>>();probe.ack.store(0,Ordering::Release);probe.active_ack.store(0,Ordering::Release);
                             if let Some(req)=probe.request.as_mut(){req.token=token;req.revision=target.source;req.patch=Some(Arc::new(batch));req.enabled=false;req.wall=c.wall.as_ref().map(WallCandidate::witness);req.wall_revision=target.source;req.wall_count=wall_count;}
                             info!("SNOW_HEIGHTFIELD_PILOT patch queued chunk={:?} base={} target={} token={} wall_records={} wall_capacity={}",target.id,c.key.source,target.source,token,wall_count,c.wall.as_ref().map_or(0,|w|w.capacity));
                         }
@@ -2119,7 +2183,7 @@ fn synchronize(world: &mut World) {
             if state.candidate.as_ref().is_some_and(|c|c.suppresses_fallback){return;}
             let c=state.candidate.take().unwrap();
             info!("SNOW_HEIGHTFIELD_PILOT retire reason={reason} chunk={:?} source={} token={}",c.key.id,c.key.source,c.token);
-            retire(world,c);
+            retire::<L>(world,c);
         }
         if let Some(mut c)=state.candidate.take(){
             let Some(now)=key else{
@@ -2128,26 +2192,26 @@ fn synchronize(world: &mut World) {
                 if c.suppresses_fallback{state.candidate=Some(c);return;}
                 c.debt_frames=c.debt_frames.saturating_add(1);
                 if c.debt_frames==1{info!("SNOW_HEIGHTFIELD_PILOT retain staged during CPU pair debt chunk={:?} source={} token={}",c.key.id,c.key.source,c.token);}
-                if c.debt_frames>240{info!("SNOW_HEIGHTFIELD_PILOT retire reason=pair-debt-timeout chunk={:?} token={}",c.key.id,c.token);retire(world,c);return;}
+                if c.debt_frames>240{info!("SNOW_HEIGHTFIELD_PILOT retire reason=pair-debt-timeout chunk={:?} token={}",c.key.id,c.token);retire::<L>(world,c);return;}
                 state.candidate=Some(c);return;
             };
             c.debt_frames=0;
-            if c.suppresses_fallback&&(now!=c.key||world.resource::<GpuProbe>().ack.load(Ordering::Acquire)!=c.token){state.candidate=Some(c);return;}
+            if c.suppresses_fallback&&(now!=c.key||world.resource::<GpuProbe<L>>().ack.load(Ordering::Acquire)!=c.token){state.candidate=Some(c);return;}
             if let Some(target)=c.upload_target{
-                let request=world.resource::<GpuProbe>().request.as_ref().map(|r|r.token);
-                if request.is_some_and(|token|world.resource::<GpuProbe>().ack.load(Ordering::Acquire)==token){
+                let request=world.resource::<GpuProbe<L>>().request.as_ref().map(|r|r.token);
+                if request.is_some_and(|token|world.resource::<GpuProbe<L>>().ack.load(Ordering::Acquire)==token){
                     c.token=request.unwrap();c.key=target;c.upload_target=None;c.wait_frames=0;
-                    if let Some(req)=world.resource_mut::<GpuProbe>().request.as_mut(){req.patch=None;}
-                    if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(target.source);}
+                    if let Some(req)=world.resource_mut::<GpuProbe<L>>().request.as_mut(){req.patch=None;}
+                    if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut().map(|j|&mut j.lanes[L]){j.prune(target.source);}
                     info!("SNOW_HEIGHTFIELD_PILOT patch ack chunk={:?} revision={} token={}",target.id,target.source,c.token);
                 }
                 // A failed GPU upload never activates. Retire if the owner
                 // vanished; otherwise the exact existing CPU shell remains.
-                if c.upload_target.is_some(){c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire(world,c);return;}}
+                if c.upload_target.is_some(){c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe<L>>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe<L>>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire::<L>(world,c);return;}}
                 state.candidate=Some(c);return;
             }
             if state.patch_worker.is_some(){state.candidate=Some(c);return;}
-            if c.page.is_none(){state.rejected=Some(now);retire(world,c);return;}
+            if c.page.is_none(){state.rejected=Some(now);retire::<L>(world,c);return;}
             // A CPU-only frontier replacement at unchanged source/area does not invalidate the canonical page.
             let same_revision=now.source==c.key.source&&now.area_bits==c.key.area_bits;
             if same_revision {
@@ -2155,18 +2219,18 @@ fn synchronize(world: &mut World) {
                 // newly validated exact current shell, never its retired ID.
                 c.key=now;
                 if !c.suppresses_fallback&&world.get::<RenderLayers>(now.fallback).is_none(){world.entity_mut(now.fallback).insert(RenderLayers::layer(0));}
-                if !c.suppresses_fallback{c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire(world,c);return;}}
+                if !c.suppresses_fallback{c.wait_frames=c.wait_frames.saturating_add(1);if c.wait_frames>120{info!("SNOW_HEIGHTFIELD_PILOT retire reason=render-ack-timeout chunk={:?} old_token={} requested_token={:?} actual_ack={}",c.key.id,c.token,world.resource::<GpuProbe<L>>().request.as_ref().map(|r|r.token),world.resource::<GpuProbe<L>>().ack.load(Ordering::Acquire));state.rejected=Some(now);retire::<L>(world,c);return;}}
                 state.candidate=Some(c);return;
             }
             // No source gap is ever guessed. Even a zero-change receipt has
             // a real sequence attribution in the journal.
-            let keys=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().and_then(|j|j.keys(c.key.source,now.source));
-            let Some(keys)=keys else{info!("SNOW_HEIGHTFIELD_PILOT retire reason=journal-gap chunk={:?} base={} target={}",c.key.id,c.key.source,now.source);retire(world,c);return;};
-            let Some(token)=state.next_token.checked_add(1)else{retire(world,c);return;};state.next_token=token;
+            let keys=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().map(|j|&j.lanes[L]).and_then(|j|j.keys(c.key.source,now.source));
+            let Some(keys)=keys else{info!("SNOW_HEIGHTFIELD_PILOT retire reason=journal-gap chunk={:?} base={} target={}",c.key.id,c.key.source,now.source);retire::<L>(world,c);return;};
+            let Some(token)=state.next_token.checked_add(1)else{retire::<L>(world,c);return;};state.next_token=token;
             let base=c.key.source;let owner=c.token;
             info!("SNOW_HEIGHTFIELD_PILOT patch submitted chunk={:?} base={} target={} token={} dirty_keys={}",now.id,base,now.source,token,keys.len());
             let mut page=c.page.take().unwrap();
-            let Some(wall_cpu)=c.wall_cpu.take()else{retire(world,c);return;};
+            let Some(wall_cpu)=c.wall_cpu.take()else{retire::<L>(world,c);return;};
             let frost:FrostSurface=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual pilot Frost").clone();
             let task=AsyncComputeTaskPool::get().spawn(async move{
                 let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;
@@ -2186,7 +2250,7 @@ fn synchronize(world: &mut World) {
                         let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
                         let mut play=world.resource_mut::<NativeSessionPlay>();
                         let edge=play.bridge.surface().map(|f|(f.tile_edge(),guard_cells(f)));
-                        if let Some(j)=play.heightfield_journal.as_mut(){j.prune(finished.source);j.scope=rect.zip(edge).map(|(rect,(tile_edge,guard))|JournalScope{rect,tile_edge,guard}); j.latest_guard_change=None;}
+                        if let Some(j)=play.heightfield_journal.as_mut().map(|j|&mut j.lanes[L]){j.prune(finished.source);j.scope=rect.zip(edge).map(|(rect,(tile_edge,guard))|JournalScope{rect,tile_edge,guard}); j.latest_guard_change=None;}
                     }},
                     Err(e)=>{info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason={e}",finished.id,finished.source);state.rejected=Some(finished);},
                 }}
@@ -2210,7 +2274,7 @@ fn synchronize(world: &mut World) {
         })};
         if !bounded{state.rejected=Some(key);info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=page-budget",key.id,key.source);return;}
         let frost:FrostSurface=frost.clone();
-        if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(key.source);j.scope=None;}
+        if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut().map(|j|&mut j.lanes[L]){j.prune(key.source);j.scope=None;}
         let simple_edge=state.simple_edge;let leased=state.lease_requested;
         let task=AsyncComputeTaskPool::get().spawn(async move{
             // Same old CPU road cap. Only explicit simple lease supports the
@@ -2233,14 +2297,16 @@ fn synchronize(world: &mut World) {
 /// Pure bound calculation shared by the real render submission cursor and
 /// CPU regression. An empty revision is a legitimate zero-byte final batch.
 fn frame_upload_count(lengths: impl Iterator<Item = usize>) -> Option<(usize, usize)> {
-    let mut count = 0usize;
-    let mut total = 0usize;
+    quota_upload_count(lengths,MAX_PATCH_FRAME_BYTES,MAX_PATCH_FRAME_RECTS)
+}
+fn quota_upload_count(lengths:impl Iterator<Item=usize>,budget:usize,calls:usize)->Option<(usize,usize)>{
+    let mut count=0usize;let mut total=0usize;
     for len in lengths {
-        if len == 0 || len > MAX_PATCH_FRAME_BYTES {
+        if len == 0 || len > budget {
             return None;
         }
         let next = total.checked_add(len)?;
-        if count >= MAX_PATCH_FRAME_RECTS || next > MAX_PATCH_FRAME_BYTES {
+        if count >= calls || next > budget {
             break;
         }
         count += 1;
@@ -2248,13 +2314,13 @@ fn frame_upload_count(lengths: impl Iterator<Item = usize>) -> Option<(usize, us
     }
     Some((count, total))
 }
-fn apply_gpu_patch(
-    probe: Option<Res<GpuProbe>>,
+fn apply_gpu_patch<const L:usize>(
+    probe: Option<Res<GpuProbe<L>>>,
     images: Option<Res<RenderAssets<GpuImage>>>,
     queue: Option<Res<RenderQueue>>,
     instances: Option<Res<RenderMaterialInstances>>,
     buffers: Option<Res<RenderAssets<GpuShaderBuffer>>>,
-    mut state: ResMut<RenderPatchState>,
+    mut state: ResMut<RenderPatchState<L>>,
 ) {
     let (Some(probe), Some(images), Some(queue)) = (probe, images, queue) else {return;};
     state.current.retain(|m|[probe.request.as_ref(),probe.standby.as_ref()].into_iter().flatten().any(|r|r.images[0]==m.asset));
@@ -2262,7 +2328,7 @@ fn apply_gpu_patch(
         apply_gpu_patch_one(req,&images,&queue,instances.as_deref(),buffers.as_deref(),&mut state);
     }
 }
-fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&RenderQueue,instances:Option<&RenderMaterialInstances>,buffers:Option<&RenderAssets<GpuShaderBuffer>>,state:&mut RenderPatchState) {
+fn apply_gpu_patch_one<const L:usize>(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&RenderQueue,instances:Option<&RenderMaterialInstances>,buffers:Option<&RenderAssets<GpuShaderBuffer>>,state:&mut RenderPatchState<L>) {
     let asset = req.images[0];
     let Some(gpu) = images.get(asset) else {
         return;
@@ -2388,8 +2454,9 @@ fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&
     if start > batch.rects.len() {
         return;
     }
+    let share=if req.multi{2}else{1};let calls=MAX_PATCH_FRAME_RECTS/share;let bytes_limit=MAX_PATCH_FRAME_BYTES/share;
     let Some((count, frame_bytes)) =
-        frame_upload_count(batch.rects[start..].iter().map(|p| p.bytes.len()))
+        quota_upload_count(batch.rects[start..].iter().map(|p| p.bytes.len()),bytes_limit,calls)
     else {
         return;
     };
@@ -2442,7 +2509,7 @@ fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&
                 if progress.next_wall==0 && !valid_spans(spans,wall.storage_records){return;}
                 let mut n=count;let mut used=frame_bytes;
                 while let Some(span)=spans.get(progress.next_wall) {
-                    if n>=MAX_PATCH_FRAME_RECTS || used+span.bytes.len()>MAX_PATCH_FRAME_BYTES {return;}
+                    if n>=calls || used+span.bytes.len()>bytes_limit {return;}
                     queue.write_buffer(&buffer.buffer,(span.first*SNOW_CONTOUR_WALL_RECORD_BYTES) as u64,&span.bytes);
                     n+=1;used+=span.bytes.len();progress.next_wall+=1;
                 }
@@ -2454,8 +2521,8 @@ fn apply_gpu_patch_one(req:&RenderWitness,images:&RenderAssets<GpuImage>,queue:&
         current.progress = None;
     }
 }
-fn observe_gpu(
-    probe: Option<Res<GpuProbe>>,
+fn observe_gpu<const L:usize>(
+    probe: Option<Res<GpuProbe<L>>>,
     meshes: Option<Res<RenderAssets<RenderMesh>>>,
     images: Option<Res<RenderAssets<GpuImage>>>,
     materials: Option<Res<ErasedRenderAssets<PreparedMaterial>>>,
@@ -2463,7 +2530,7 @@ fn observe_gpu(
     specialized: Option<Res<SpecializedMaterialPipelineCache>>,
     cache: Option<Res<PipelineCache>>,
     views: Query<(&ExtractedView, &RenderVisibleEntities)>,
-    masks: Res<RenderPatchState>,
+    masks: Res<RenderPatchState<L>>,
     buffers: Option<Res<RenderAssets<GpuShaderBuffer>>>,
     mut diagnostic: Local<(u64, u32, u32)>,
 ) {
@@ -2473,7 +2540,7 @@ fn observe_gpu(
     }
 }
 #[allow(clippy::too_many_arguments)]
-fn observe_gpu_one(r:&RenderWitness,ack:&AtomicU64,active_ack:&AtomicU64,meshes:&RenderAssets<RenderMesh>,images:&RenderAssets<GpuImage>,materials:&ErasedRenderAssets<PreparedMaterial>,instances:&RenderMaterialInstances,specialized:&SpecializedMaterialPipelineCache,cache:&PipelineCache,views:&Query<(&ExtractedView,&RenderVisibleEntities)>,masks:&RenderPatchState,buffers:Option<&RenderAssets<GpuShaderBuffer>>,diagnostic:&mut (u64,u32,u32)) {
+fn observe_gpu_one<const L:usize>(r:&RenderWitness,ack:&AtomicU64,active_ack:&AtomicU64,meshes:&RenderAssets<RenderMesh>,images:&RenderAssets<GpuImage>,materials:&ErasedRenderAssets<PreparedMaterial>,instances:&RenderMaterialInstances,specialized:&SpecializedMaterialPipelineCache,cache:&PipelineCache,views:&Query<(&ExtractedView,&RenderVisibleEntities)>,masks:&RenderPatchState<L>,buffers:Option<&RenderAssets<GpuShaderBuffer>>,diagnostic:&mut (u64,u32,u32)) {
     let key = RetainedViewEntity::new(MainEntity::from(r.camera), None, 0);
     let actual = MainEntity::from(r.candidate);
     let visible = views.iter().any(|(view, visible)| {
