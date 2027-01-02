@@ -4,7 +4,7 @@
 //! ForestEconomy HeatPulse and passes it exactly once to dispatch.
 use crate::{
     global_heat::{
-        GlobalHeatReceipt, GroundContact, GroundReachWitness, first_ground_contact_checked,
+        GlobalHeatReceipt, GroundContact, GroundReachWitness, ClearThermalOrigin,
         standing_ground_reach,
     },
     global_object_frost::{
@@ -123,6 +123,7 @@ pub(crate) fn ray_for(aim: BodyHeatAim, reach: f64) -> Result<AimRay, ObjectHeat
 /// ground picker returns None both on invalid and genuine miss, so validate
 /// its preconditions here before treating a missing crossing as clear space.
 fn canonical_ground(
+    clear:&ClearThermalOrigin<'_>,
     terrain: &ForestTerrain,
     frost: &FrostSurface,
     thickness: f64,
@@ -155,7 +156,7 @@ fn canonical_ground(
     if !(aim.origin + ray * reach).is_finite() {
         return Err(ObjectHeatError::InvalidGround);
     }
-    first_ground_contact_checked(terrain,frost,thickness,aim.origin,ray,reach,None)
+    clear.first_contact(ray,reach,None)
         .map_err(ObjectHeatError::Ground)
 }
 #[derive(Clone, Copy)]
@@ -191,10 +192,10 @@ fn resolve(
     }
     let reach = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);
     let ray=heat_trace!("forest_heat_ray_setup",ray_for(aim,reach))?;
-    if !heat_trace!("forest_heat_origin_clear",crate::global_heat::heat_origin_clear(terrain,frost,thickness,aim.origin)).map_err(ObjectHeatError::Ground)?{
+    let Some(clear)=heat_trace!("forest_heat_origin_clear",crate::global_heat::certify_thermal_origin(terrain,frost,thickness,aim.origin)).map_err(ObjectHeatError::Ground)? else{
         return Ok(Resolved{target:HeatTarget::Blocked{distance_m:0.},ground:None})
-    }
-    let ground = heat_trace!("forest_heat_canonical_ground",canonical_ground(terrain, frost, thickness, aim, reach))?;
+    };
+    let ground = heat_trace!("forest_heat_canonical_ground",canonical_ground(&clear,terrain, frost, thickness, aim, reach))?;
     let witness = ground.map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
         distance_m: g.distance_m,
         body_point: g.point,
@@ -307,7 +308,8 @@ impl ValidatedGroundThaw {
     pub(crate) fn contact(self)->GroundContact{self.contact}
     pub(crate) fn same_command(&self,other:&Self)->bool{
         self.tool_index==other.tool_index && self.thickness_bits==other.thickness_bits
-            && self.aim.frame==other.aim.frame
+            // A presentation origin rebase is not motion. The world-space
+            // actor ray and a fresh actual scene result must agree instead.
             && self.aim.origin.to_array().map(f64::to_bits)==other.aim.origin.to_array().map(f64::to_bits)
             && self.aim.forward.to_array().map(f64::to_bits)==other.aim.forward.to_array().map(f64::to_bits)
             && self.aim.eye_height_m.to_bits()==other.aim.eye_height_m.to_bits()

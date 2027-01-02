@@ -183,11 +183,25 @@ fn outside_all_thermal_surfaces(terrain:&ForestTerrain,thickness:f64,origin:DVec
 
 /// Actual thermal origin test, shared by hand/fleet arbitration. An
 /// embedded source is blocked (not a miss through ground/ice).
+pub(crate) struct ClearThermalOrigin<'a>{
+    terrain:&'a ForestTerrain,frost:&'a FrostSurface,origin:DVec3,thickness:f64,scalar:u8,clearance:f64
+}
+impl ClearThermalOrigin<'_>{
+    pub(crate) fn first_contact(&self,forward:DVec3,reach:f64,blocker:Option<f64>)->Result<Option<GroundContact>,String>{
+        ground_trace_inner(self.terrain,self.frost,self.thickness,self.origin,forward,reach,blocker,Some((self.scalar,self.clearance)))
+    }
+}
 pub(crate) fn heat_origin_clear(terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3)->Result<bool,String>{
+    Ok(certify_thermal_origin(terrain,frost,thickness_m,origin)?.is_some())
+}
+/// This witness borrows the exact immutable terrain+frost inputs, so its
+/// initial support sample cannot be reused after a simulation mutation.
+pub(crate) fn certify_thermal_origin<'a>(terrain:&'a ForestTerrain,frost:&'a FrostSurface,thickness_m:f64,origin:DVec3)->Result<Option<ClearThermalOrigin<'a>>,String>{
     if terrain.radius_m().to_bits()!=frost.radius_m().to_bits()||!thickness_m.is_finite()
         ||thickness_m<0.||!origin.is_finite(){return Err("invalid ground trace origin".into())}
     let scalar=frost.frost_at(origin).ok_or("invalid initial frost sample")?;
-    Ok(clearance(terrain,thickness_m,origin,scalar).ok_or("invalid initial ground")?>0.)
+    let distance=clearance(terrain,thickness_m,origin,scalar).ok_or("invalid initial ground")?;
+    Ok((distance>0.).then_some(ClearThermalOrigin{terrain,frost,origin,thickness:thickness_m,scalar,clearance:distance}))
 }
 
 /// Bounded canonical trace, partitioned at true frost-grid boundaries. Smooth
@@ -197,6 +211,12 @@ pub(crate) fn heat_origin_clear(terrain:&ForestTerrain,frost:&FrostSurface,thick
 pub fn first_ground_contact_checked(
     terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3,forward:DVec3,
     reach_m:f64,scene_blocker_m:Option<f64>,
+)->Result<Option<GroundContact>,String>{
+    ground_trace_inner(terrain,frost,thickness_m,origin,forward,reach_m,scene_blocker_m,None)
+}
+fn ground_trace_inner(
+    terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3,forward:DVec3,
+    reach_m:f64,scene_blocker_m:Option<f64>,confirmed:Option<(u8,f64)>,
 )->Result<Option<GroundContact>,String>{
     if terrain.radius_m().to_bits()!=frost.radius_m().to_bits()||!thickness_m.is_finite()
         ||thickness_m<0.||!origin.is_finite()||!reach_m.is_finite()||reach_m<=0.
@@ -209,9 +229,13 @@ pub fn first_ground_contact_checked(
     };
     if stop<=0.{return Ok(None)}
     if !(origin+ray*stop).is_finite(){return Err("invalid ground trace end".into())}
-    if !heat_origin_clear(terrain,frost,thickness_m,origin)?{
-        return Err("blocked embedded thermal trace origin".into())
-    }
+    let (origin_scalar,origin_clearance)=match confirmed{
+        Some(read)=>read,
+        None=>{
+            let read=certify_thermal_origin(terrain,frost,thickness_m,origin)?.ok_or("blocked embedded thermal trace origin")?;
+            (read.scalar,read.clearance)
+        }
+    };
     if outside_all_thermal_surfaces(terrain,thickness_m,origin,ray,stop){return Ok(None);}
     const FORWARD_GUARD_M:f64=1e-8;
     const MAX_INTERVALS:usize=131_072;
@@ -228,7 +252,9 @@ pub fn first_ground_contact_checked(
         let edge=edge.max(probe).min(stop);
         // Higher frosted cell entered from a previously clear interval:
         // return its side hit using the forward-side canonical witness.
-        let a=clearance(terrain,thickness_m,origin+ray*probe,scalar).ok_or("invalid traced ground")?;
+        let a=if probe==0. && scalar==origin_scalar{origin_clearance}else{
+            clearance(terrain,thickness_m,origin+ray*probe,scalar).ok_or("invalid traced ground")?
+        };
         if a<=0.{return contact(probe)}
         let mut lo=probe;
         // Uniform tile spans are usually long on near-radial rays: do not

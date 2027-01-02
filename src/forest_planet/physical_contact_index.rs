@@ -159,7 +159,14 @@ impl SceneIndex {
         if !h.is_finite() || b.half_extents.min_element() < 0. {
             return Membership::Always;
         }
-        let pad = (c.abs() + h + bevy::math::Vec3A::ONE) * (32. * f32::EPSILON)
+        // A transformed center may suffer cancellation (model coordinates
+        // counter-translated at the instance). Bound rounding using term
+        // magnitudes, not just the small resulting |center|.
+        let center_terms = af.translation.abs()
+            + m.x_axis.abs() * b.center.x.abs()
+            + m.y_axis.abs() * b.center.y.abs()
+            + m.z_axis.abs() * b.center.z.abs();
+        let pad = (center_terms + h + bevy::math::Vec3A::ONE) * (64. * f32::EPSILON)
             + bevy::math::Vec3A::splat(0.001);
         range((c - h - pad).into(), (c + h + pad).into(), 32)
             .map_or(Membership::Always, |(a, b)| Membership::Bounded(a, b))
