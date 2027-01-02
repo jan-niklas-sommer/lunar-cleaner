@@ -3505,6 +3505,7 @@ fn sync_native_object_scene(
         // Clear all presenters before any source-read gate on a replacement
         // binding/generation, and whenever no confirmed read is available.
         if reset || marks.is_none() {
+            world.remove_resource::<global_object_frost::presentation_cache::NativeMarkFrontier>();
             caps.clear(world);
             buildings.clear(world);
             icicles.clear(world);
@@ -3514,6 +3515,11 @@ fn sync_native_object_scene(
         let Some(marks) = marks else { return false; };
         let frame_marks = global_object_frost::presentation_cache::FrameMarks::new(marks);
         let marks: &dyn ConfirmedObjectFrostRead = &frame_marks;
+        if architecture_candidate_enabled() && !global_object_frost::presentation_cache::prepare_native(world,marks,bridge.decor().residents().map(|r| r.id()),reset) {
+            // The cache is derived only: invalidate all consumers before using their exact FrameMarks fallback.
+            caps.clear(world); buildings.clear(world); icicles.clear(world);
+            global_object_frost::revoke_building_frost_contacts(world); *last_counts=(0,0,0,0);
+        }
         let result=global_frost_scene::sync_frost_scene(world,bridge.decor(),caps,marks,
             global_frost_scene::FrostSceneInput{frame,observer_body:frame.origin_body(),dt_s,building_vertex_budget:global_object_frost::MAX_OBJECT_VERTEX_SAMPLES},
             &material,
@@ -3547,6 +3553,7 @@ fn sync_native_object_scene(
                 true
             }
             Err(e) => {
+                world.remove_resource::<global_object_frost::presentation_cache::NativeMarkFrontier>();
                 caps.clear(world);
                 buildings.clear(world);
                 icicles.clear(world);
