@@ -606,14 +606,27 @@ pub fn certify_pristine_outer_edges(rect:SnowHeightfieldRect,frost:&FrostSurface
 /// Old CPU shell may be retained on a neighboring chunk only if a real
 /// padded canonical band has no thawed bytes at all. Whole mixed tiles are
 /// conservatively rejected even if their changed bytes lie outside the band.
+pub fn guard_cells(frost:&FrostSurface)->u32 {
+    ((4.*0.063*f64::from(frost.face_resolution())/(2.*frost.radius_m())).ceil() as u32).saturating_add(3)
+}
+/// Conservative chart-local typed receipt filter. Dimension arithmetic is
+/// widened before extending the support/kernel band. A cross-face page never
+/// uses this shortcut; it lacks a whole pristine CPU seam certificate.
+pub fn changed_guard_edges(r:SnowHeightfieldRect,k:FrostTileKey,e:u32,p:u32)->[bool;4]{
+    if k.face!=r.face||e==0{return [false;4];}
+    let (a,b,c,d,p)=(u64::from(r.x0),u64::from(r.x0)+u64::from(r.width),u64::from(r.y0),u64::from(r.y0)+u64::from(r.height),u64::from(p));
+    let (x,y,e)=(u64::from(k.x)*u64::from(e),u64::from(k.y)*u64::from(e),u64::from(e));
+    let hit=|x0:u64,x1:u64,y0:u64,y1:u64| x<x1 && x+e>x0 && y<y1 && y+e>y0;
+    [hit(a.saturating_sub(p),a+p,c.saturating_sub(p),d+p),hit(b.saturating_sub(p),b+p,c.saturating_sub(p),d+p),
+     hit(a.saturating_sub(p),b+p,c.saturating_sub(p),c+p),hit(a.saturating_sub(p),b+p,d.saturating_sub(p),d+p)]
+}
 fn pristine_boundary(rect:SnowHeightfieldRect,frost:&FrostSurface)->[bool;4]{pristine_selected_boundary(rect,frost,[true;4])}
 fn pristine_selected_boundary(rect:SnowHeightfieldRect,frost:&FrostSurface,required:[bool;4])->[bool;4]{
     let n = frost.face_resolution();
     let e = frost.tile_edge();
     // Existing 6.3cm shoulder kernel: conservative cube-chart reach plus
     // rounding and fractional source-chunk bounds, no visual inference.
-    let pad =
-        ((4. * 0.063 * f64::from(n) / (2. * frost.radius_m())).ceil() as u32).saturating_add(3);
+    let pad=guard_cells(frost);
     let check = |x0: Option<u32>, x1: Option<u32>, y0: Option<u32>, y1: Option<u32>| {
         let (Some(x0), Some(x1), Some(y0), Some(y1)) = (x0, x1, y0, y1) else {
             return false;
@@ -1024,7 +1037,10 @@ impl SnowHeightfieldPage {
         }
         self.initial_dirty=None;
         self.revision=revision;
-        self.pristine_boundary=pristine_boundary(self.rect,frost);
+        let mut touched=[false;4];let pad=guard_cells(frost);
+        for k in keys{for (dst,changed) in touched.iter_mut().zip(changed_guard_edges(self.rect,k,edge,pad)){*dst|=changed;}}
+        let result=pristine_selected_boundary(self.rect,frost,touched);
+        for i in 0..4{if touched[i]{self.pristine_boundary[i]=result[i];}}
         Ok(blocks.into_values().collect())
     }
     fn required_edge_texels(&self, edge: ChunkEdge) -> Option<BTreeMap<FrostCell, u8>> {

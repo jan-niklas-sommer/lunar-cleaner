@@ -5,14 +5,14 @@
 //! the material binding and suppress only the same owned fallback entity.
 use super::*;
 use crate::global_snow_heightfield::{
-    SnowHeightfieldPage, SnowHeightfieldRect, SnowHeightfieldUpload, SnowSimpleContourRun, certify_live_pilot_boundary,
+    SnowHeightfieldPage, SnowHeightfieldRect, SnowHeightfieldUpload, SnowSimpleContourRun, certify_live_pilot_boundary, changed_guard_edges, guard_cells,
 };
 use crate::global_snow_heightfield_material::{
     MAX_SNOW_CONTOUR_WALL_SEGMENTS, SNOW_CONTOUR_WALL_RECORD_BYTES, SnowContourWallMaterial,
     SnowContourWallRecord as GpuWallRecord, SnowHeightfieldMaterial, SnowHeightfieldPlugin,
     exact_heightfield_image, padded_snow_aabb, snow_contour_wall_buffer,
     snow_contour_wall_capacity, snow_contour_wall_material, snow_contour_wall_mesh,
-    snow_heightfield_mapped_material, valid_virtual_core, snow_heightfield_with_road_tint, exact_road_tint_image, snow_heightfield_road_tint_binding, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
+    bind_heightfield_history, snow_heightfield_mapped_material, valid_virtual_core, snow_heightfield_with_road_tint, exact_road_tint_image, snow_heightfield_road_tint_binding, snow_heightfield_rebind, snow_contour_wall_buffer_with_capacity, snow_contour_wall_buffer_rows, snow_heightfield_two_slot_payload_bytes,
 };
 use bevy::{
     asset::{AssetId, RenderAssetUsages, UntypedAssetId},
@@ -68,11 +68,13 @@ pub(super) struct PilotJournal {
     rows: BTreeMap<u64, Vec<thaw::FrostTileKey>>,
     total: usize,
     scope: Option<JournalScope>,
+    latest_guard_change:Option<u64>,
 }
 #[derive(Clone, Copy)]
 struct JournalScope {
     rect: SnowHeightfieldRect,
     tile_edge: u32,
+    guard:u32,
 }
 impl JournalScope {
     fn includes(self, key: thaw::FrostTileKey) -> bool {
@@ -103,7 +105,7 @@ impl PilotJournal {
         }
         self.rows.clear();
         self.total = 0;
-        self.scope = None;
+        self.scope = None; self.latest_guard_change=None;
     }
     pub(super) fn observe(
         &mut self,
@@ -136,7 +138,9 @@ impl PilotJournal {
                 // worker, avoiding a large tree sort on the game thread.
                 let mut keys = Vec::new();
                 for key in row.delta.changed_tiles.iter().map(|t| t.key) {
-                    if self.scope.is_some_and(|scope| !scope.includes(key)) {
+                    let guard=self.scope.is_some_and(|scope|changed_guard_edges(scope.rect,key,scope.tile_edge,scope.guard).into_iter().any(|e|e));
+                    if guard{self.latest_guard_change=Some(seq);}
+                    if !guard && self.scope.is_some_and(|scope| !scope.includes(key)) {
                         continue;
                     }
                     if self
@@ -184,6 +188,10 @@ impl PilotJournal {
             keys.extend_from_slice(row);
         }
         Some(keys)
+    }
+    pub(super) fn pristine_guard_since(&self,rect:SnowHeightfieldRect,certified:u64,now:u64,generation:u64)->bool{
+        self.scope.is_some_and(|s|s.rect==rect) && self.generation==generation && self.last==Some(now)
+        && certified<=now && self.latest_guard_change.is_none_or(|seq|seq<=certified)
     }
     pub(super) fn covers_lease(&self,generation:u64,base:u64,target:u64)->bool{
         self.generation==generation && self.last==Some(target) && base<=target && target-base<=MAX_JOURNAL_RECEIPTS as u64 && (base==target || (base+1..=target).all(|seq|self.rows.contains_key(&seq)))
@@ -324,7 +332,7 @@ struct WallCpu {
     simple_edge:bool,
     lease:Option<WallSlots>, patches:Vec<WallSpan>,
     vertex_owners:BTreeMap<u32,BTreeSet<thaw::FrostTileKey>>,
-    displaced:Vec<Vec3>,
+    displaced:Arc<Vec<Vec3>>, history_owners:BTreeSet<thaw::FrostTileKey>,
     simple_runs:BTreeMap<thaw::FrostTileKey,Vec<SnowSimpleContourRun>>,
     support: Arc<WallSupport>,
     tiles: BTreeMap<thaw::FrostTileKey, Vec<GpuWallRecord>>,
@@ -385,6 +393,7 @@ struct RenderWitness {
     revision: u64,
     patch: Option<Arc<PatchBatch>>,
     dimensions: [u32; 2],
+    history_start:Option<f64>,
     wall: Option<WallWitness>,
     wall_revision: u64,
     wall_count: usize,
@@ -456,6 +465,7 @@ struct PilotState {
     active_slot: usize,
     swap_transition:Option<SwapTransition>,
     simple_blocked_owner:Option<Key>,
+    temporal:bool,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -466,7 +476,7 @@ pub(super) fn install(app: &mut App) {
     let simple_edge=lease_requested&&super::architecture_switch("FOREST_SNOW_SIMPLE_EDGE");
     if simple_edge{info!("SNOW_HEIGHTFIELD_SIMPLE_EDGE opt-in approximate vertical contour runs; exact canonical coverage and normal lease gates retained");}
     app.add_plugins(SnowHeightfieldPlugin)
-        .insert_resource(PilotState { lease_requested,simple_edge, ..Default::default() })
+        .insert_resource(PilotState { lease_requested,simple_edge,temporal:lease_requested&&super::architecture_switch("FOREST_SNOW_TEMPORAL"), ..Default::default() })
         .init_resource::<GpuProbe>()
         .add_plugins(ExtractResourcePlugin::<GpuProbe>::default())
         .add_systems(Startup, load_maps)
@@ -1000,6 +1010,7 @@ fn prepare_walls(
     page: &SnowHeightfieldPage,
     mut cpu: WallCpu,
     dirty: Option<&[thaw::FrostTileKey]>,
+    displayed:Option<&[Vec3]>,
 ) -> Result<(WallCpu, Option<PreparedWall>), String> {
     let mut changed=BTreeSet::new();
     if cpu.simple_edge {
@@ -1027,7 +1038,19 @@ fn prepare_walls(
                 changed.extend(owners.iter().copied());
             }}
         }
-        cpu.displaced=displaced;
+        if let Some(prior)=displayed {
+            if prior.len()!=displaced.len(){return Err("displayed wall support shape changed".into());}
+            // A reused physical slot may have a different previous tween even
+            // if its own target bytes did not change.
+            changed.append(&mut cpu.history_owners);
+            for (id,(src,dst)) in prior.iter().zip(&displaced).enumerate(){
+                if src!=dst{if let Some(owners)=cpu.vertex_owners.get(&(id as u32)){
+                    cpu.history_owners.extend(owners.iter().copied());
+                }}
+            }
+            changed.extend(cpu.history_owners.iter().copied());
+        }
+        cpu.displaced=Arc::new(displaced);
         for key in &changed{cpu.tiles.remove(key);}
         for r in changed.iter().filter_map(|k|cpu.simple_runs.get(k)).flatten(){
             let start=(r.body_a-cpu.support.origin).as_vec3();let end=(r.body_b-cpu.support.origin).as_vec3();
@@ -1040,6 +1063,10 @@ fn prepare_walls(
             let step=match (r.tangent_axis,r.tangent_step){(0,d) if d.abs()==1=>IVec2::new(i32::from(d),0),(1,d) if d.abs()==1=>IVec2::new(0,i32::from(d)),_=>return Err("invalid simple edge step".into())};
             let outward=(end-start).cross((na+nb).normalize_or_zero()).normalize_or_zero();
             let gpu=GpuWallRecord::new_merged_run_with_top(start,end,Vec2::from_array(r.uv_a),Vec2::from_array(r.uv_b),oct(na).ok_or("simple normal A")?,oct(nb).ok_or("simple normal B")?,UVec2::from_array(r.positive_texel),UVec2::from_array(r.zero_texel),step,r.length,outward,top_a,top_b).ok_or("invalid merged contour record")?;
+            let gpu=if let Some(prev)=displayed {
+                let [a,b]=r.interpolated_tops(prev).ok_or("missing displayed top support")?;
+                gpu.with_displayed_top(a,b).ok_or("invalid displayed wall endpoint")?
+            }else{gpu};
             cpu.tiles.entry(r.owner_tile).or_default().push(gpu);
         }
     } else {
@@ -1157,7 +1184,7 @@ fn install_wall(
     };
     let entity = world
         .spawn((
-            Name::new("Opt-in exact snow contour closure"),
+            Name::new("Opt-in exact snow contour closure"),bevy::mesh::MeshTag::new(0),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(staged.clone()),
             Transform::IDENTITY,
@@ -1377,7 +1404,7 @@ fn stage(
     let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
     let entity = world
         .spawn((
-            Name::new("Opt-in fixed terrain snow heightfield"),
+            Name::new("Opt-in fixed terrain snow heightfield"),bevy::mesh::MeshTag::new(0),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(staged.clone()),
             Transform::IDENTITY,
@@ -1430,7 +1457,7 @@ fn stage(
         initial_revision: key.source,
         revision: key.source,
         patch: None,
-        dimensions: [width, height],
+        dimensions: [width, height],history_start:None,
         wall: wall.as_ref().map(WallCandidate::witness),
         wall_revision: key.source,
         wall_count,
@@ -1481,18 +1508,26 @@ fn create_standby(world:&mut World, state:&mut PilotState, a:&Candidate)->Option
     let template=world.resource::<Assets<SnowHeightfieldMaterial>>().get(&a.staged)?.clone();
     let bounds=world.get::<Aabb>(a.entity).copied()?;
     let mask=world.resource_mut::<Assets<Image>>().add(image);
-    let (Some(st),Some(ac))=(snow_heightfield_rebind(&template,mask.clone(),core,false),snow_heightfield_rebind(&template,mask.clone(),core,true))else{world.resource_mut::<Assets<Image>>().remove(mask.id());return None;};
+    let (Some(mut st),Some(mut ac))=(snow_heightfield_rebind(&template,mask.clone(),core,false),snow_heightfield_rebind(&template,mask.clone(),core,true))else{world.resource_mut::<Assets<Image>>().remove(mask.id());return None;};
     let road_tint=a.road_tint.clone();let road_id=road_tint.as_ref().map(|r|r.handle.id());if snow_heightfield_road_tint_binding(&st)!=road_id||snow_heightfield_road_tint_binding(&ac)!=road_id{world.resource_mut::<Assets<Image>>().remove(mask.id());return None;}
+    if state.temporal{
+        bind_heightfield_history(&mut st,a.mask.clone());bind_heightfield_history(&mut ac,a.mask.clone());
+        let mut mats=world.resource_mut::<Assets<SnowHeightfieldMaterial>>();
+        for h in [&a.staged,&a.active]{bind_heightfield_history(&mut *mats.get_mut(h)?,mask.clone());}
+        let mut walls=world.resource_mut::<Assets<SnowContourWallMaterial>>();
+        let w=a.wall.as_ref()?;
+        for h in [&w.staged,&w.active]{bind_heightfield_history(&mut walls.get_mut(h)?.base,mask.clone());}
+    }
     let (staged,active)={let mut mats=world.resource_mut::<Assets<SnowHeightfieldMaterial>>();(mats.add(st),mats.add(ac))};
     let prepared=lease_wall(&wall_cpu)?;
     let mut wall=install_wall(world,a.key.parent,bounds,&staged,&active,Some(prepared)).ok()??;
     // Both slot entities share the actual identical fixed index/attribute mesh.
     let shared=a.wall.as_ref()?.mesh.clone();let duplicate=wall.mesh.clone();wall.mesh=shared.clone();world.entity_mut(wall.entity).insert(Mesh3d(shared));world.resource_mut::<Assets<Mesh>>().remove(duplicate.id());
     let mesh=a.mesh.clone();let key=a.key;let camera=a.camera;
-    let entity=world.spawn((Name::new("Opt-in inactive fixed snow heightfield slot"),Mesh3d(mesh.clone()),MeshMaterial3d(staged.clone()),Transform::IDENTITY,Visibility::Inherited,ChildOf(key.parent),SceneContactTag::Ignore,bounds)).id();
+    let entity=world.spawn((Name::new("Opt-in inactive fixed snow heightfield slot"),bevy::mesh::MeshTag::new(0),Mesh3d(mesh.clone()),MeshMaterial3d(staged.clone()),Transform::IDENTITY,Visibility::Inherited,ChildOf(key.parent),SceneContactTag::Ignore,bounds)).id();
     let token=state.next_token.checked_add(1)?;state.next_token=token;
     let maps=state.maps.as_ref()?;
-    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],road_tint:road_tint.as_ref().map(RoadTintGpu::witness),staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
+    let witness=RenderWitness{token,candidate:entity,camera,mesh:mesh.id(),images:[mask.id(),maps[0].id(),maps[1].id(),maps[2].id()],road_tint:road_tint.as_ref().map(RoadTintGpu::witness),staged:staged.id().untyped(),active:active.id().untyped(),enabled:false,initial_revision:key.source,revision:key.source,patch:None,dimensions:[width,height],history_start:None,wall:Some(wall.witness()),wall_revision:key.source,wall_count:wall_cpu.count()};
     let mut probe=world.resource_mut::<GpuProbe>();probe.standby=Some(witness);probe.standby_ack.store(0,Ordering::Release);probe.standby_active_ack.store(0,Ordering::Release);
     info!("SNOW_HEIGHTFIELD_LEASE standby staged chunk={:?} source={} token={} shared_mesh={:?} mask={:?} wall_buffer={:?}",key.id,key.source,token,mesh.id(),mask.id(),wall.buffer.id());
     Some(Candidate{key,token,camera,entity,mesh,mask,road_tint,staged,active,suppresses_fallback:false,page:Some(page),upload_target:None,wait_frames:0,debt_frames:0,wall_cpu:Some(wall_cpu),wall:Some(wall)})
@@ -1526,7 +1561,7 @@ fn presentation_switch(
     fleet: Option<Res<fleet::Fleet>>,
     loading: Option<Res<cozy_menu::loading::LoadingScreen>>,
     field: Option<Res<cozy_menu::FieldState>>,
-    meshes: Res<Assets<Mesh>>,
+    paint:(Res<Assets<Mesh>>,Res<Time>,Query<&mut bevy::mesh::MeshTag>),
     cameras: Query<(Entity, &Camera, Option<&RenderLayers>), With<GlobalCamera>>,
     parents: Query<(&GlobalStreamChunkPart, &Visibility, &Mesh3d)>,
     mut shells: Query<(&ChildOf, &Mesh3d, &Visibility, &mut RenderLayers), Without<GlobalCamera>>,
@@ -1543,7 +1578,15 @@ fn presentation_switch(
         &mut MeshMaterial3d<SnowContourWallMaterial>,
     )>,
 ) {
+    let (meshes,time,mut tags)=paint;
     let state=&mut *state;let probe=&mut *probe;
+    // Remove expired per-instance timestamps; a wrapped Bevy shader clock
+    // can never replay a completed thaw after a long-lived scene.
+    if let Some(w)=probe.request.as_mut(){if w.history_start.is_some_and(|s|time.elapsed_secs_f64()-time.delta_secs_f64()>s+0.12){
+        if let Ok(mut tag)=tags.get_mut(w.candidate){tag.value=0;}
+        if let Some(wall)=&w.wall{if let Ok(mut tag)=tags.get_mut(wall.entity){tag.value=0;}}
+        w.history_start=None;
+    }}
     // Double-buffer mode uses the already committed active slot as its
     // drawable prior. The CPU row is never declared current by this switch.
     if state.lease_requested {
@@ -1553,6 +1596,9 @@ fn presentation_switch(
             let owner_current=(||->Option<()> {
                 let (p,st,sn,pilot,v)=(play.as_ref()?,stream.as_ref()?,snow.as_ref()?,pilot.as_ref()?,view.as_ref()?);
                 let bridge=&p.bridge;let k=a.key;
+                let (camera,cam,layers)=cameras.single().ok()?;
+                if camera!=a.camera||!cam.is_active||layers.is_some_and(|l|!l.intersects(&RenderLayers::layer(0)))
+                    || bridge.role()!=SessionRole::Solo||bridge.local_split_selected(){return None;}
                 if !st.snow_pairing_enabled() || bridge.scene_world_identity()!=Some(k.world) || sn.async_snow.epoch()!=k.epoch || st.active_request(k.id)!=Some(k.request) || st.active_entities(k.id)!=Some((k.parent,None)) || !std::ptr::eq(v.terrain.as_ref(),st.terrain()) || st.state().grid().cell_for(pilot.dir)!=Some(k.id) {return None;}
                 let (marker,visible,earth)=parents.get(k.parent).ok()?;
                 if marker.staged || marker.layer!=StreamSurfaceLayer::Earth || marker.request!=k.request || *visible!=Visibility::Visible || earth.0.id()!=k.earth_mesh{return None;}
@@ -1591,12 +1637,18 @@ fn presentation_switch(
             // Validate every exact component first, then swap pre-culling in
             // one system. The former active texture is only writable after
             // its actual extracted material binding switches to staging.
+            if state.temporal{
+                let Some(w)=b.wall.as_ref()else{return;};
+                if tags.get(b.entity).is_err()||tags.get(w.entity).is_err(){state.lease_failed=true;return;}
+                let stamp=(time.elapsed_secs_wrapped()*1000.).floor() as u32+1;
+                tags.get_mut(b.entity).unwrap().value=stamp;tags.get_mut(w.entity).unwrap().value=stamp;
+            }
             let (mut a,mut b)=(state.candidate.take().unwrap(),state.standby.take().unwrap());
             tops.get_mut(a.entity).unwrap().3.0=a.staged.clone();tops.get_mut(b.entity).unwrap().3.0=b.active.clone();
             let aw=a.wall.as_ref().unwrap();let bw=b.wall.as_ref().unwrap();
             walls.get_mut(aw.entity).unwrap().3.0=aw.staged.clone();walls.get_mut(bw.entity).unwrap().3.0=bw.active.clone();
             a.suppresses_fallback=false;b.suppresses_fallback=true;state.active_slot=1-state.active_slot;
-            let mut active=probe.standby.take().unwrap();let mut standby=probe.request.take().unwrap();active.enabled=true;standby.enabled=false;probe.request=Some(active);probe.standby=Some(standby);
+            let mut active=probe.standby.take().unwrap();let mut standby=probe.request.take().unwrap();active.enabled=true;standby.enabled=false;active.history_start=state.temporal.then(||time.elapsed_secs_f64());standby.history_start=None;probe.request=Some(active);probe.standby=Some(standby);
             // The Arc belongs to the physical slot, not its temporary role.
             // An in-flight render observer for the old role must never write
             // its old token into the new active slot acknowledgement.
@@ -1975,10 +2027,11 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     }
     // Never use a stale or unknown boundary as a reason to postpone CPU debt.
     let Some(now)=key else {let a=state.candidate.as_mut().unwrap();a.debt_frames=a.debt_frames.saturating_add(1);if a.debt_frames>240{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=pair-debt-timeout");}return;};
-    let Some(rect)=a.page.as_ref().map(|p|p.rect)else{state.lease_failed=true;return;};
+    let Some((rect,base_guarded))=a.page.as_ref().map(|p|(p.rect,p.revision))else{state.lease_failed=true;return;};
     state.candidate.as_mut().unwrap().debt_frames=0;
     let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual lease Frost");
-    if certify_live_pilot_boundary(rect,frost).is_err(){state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=boundary");return;}
+    let guard_ok=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().is_some_and(|j|j.pristine_guard_since(rect,base_guarded,now.source,now.journal_generation));
+    if !guard_ok && certify_live_pilot_boundary(rect,frost).is_err(){state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=boundary");return;}
     if let Some((owner,target,task))=state.patch_worker.as_mut(){
         if let Some(result)=check_ready(task){let owner=*owner;let target=*target;state.patch_worker=None;
             let Some(b)=state.standby.as_mut().filter(|b|b.token==owner&&b.key.same_geometry(target)&&persistent_owner(world,target).is_ok())else{state.lease_failed=true;return;};
@@ -2000,6 +2053,9 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
         }
         return;
     }
+    // Two immutable sources: coalesce incoming receipts while the prior
+    // displayed state is still sampled. Never blend from an obsolete target.
+    if world.resource::<GpuProbe>().request.as_ref().and_then(|r|r.history_start).is_some(){return;}
     let Some(b)=state.standby.as_mut()else{return;};
     if let Some(target)=b.upload_target {
         let mut probe=world.resource_mut::<GpuProbe>();let token=probe.standby.as_ref().map(|r|r.token);
@@ -2008,6 +2064,7 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
         return;
     }
     let a=state.candidate.as_ref().unwrap();
+    let history=if state.temporal{a.wall_cpu.as_ref().map(|w|Arc::clone(&w.displaced))}else{None};
     if let Some(j)=world.resource_mut::<NativeSessionPlay>().heightfield_journal.as_mut(){j.prune(a.key.source.min(b.key.source));}
     if now.source==a.key.source || now.source==b.key.source {return;}
     let Some(keys)=world.resource::<NativeSessionPlay>().heightfield_journal.as_ref().and_then(|j|j.keys(b.key.source,now.source))else{state.lease_failed=true;info!("SNOW_HEIGHTFIELD_LEASE revoked reason=journal-gap");return;};
@@ -2015,9 +2072,9 @@ fn sync_lease(world:&mut World,state:&mut PilotState,key:Option<Key>){
     let Some(mut page)=b.page.take()else{state.lease_failed=true;return;};let Some(wall_cpu)=b.wall_cpu.take()else{state.lease_failed=true;return;};
     let frost=world.resource::<NativeSessionPlay>().bridge.surface().expect("actual lease Frost").clone();let owner=b.token;let base=b.key.source;
     let task=AsyncComputeTaskPool::get().spawn(async move{
-        let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;certify_live_pilot_boundary(page.rect,&frost)?;
+        let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;if !page.pristine_boundary.into_iter().all(|v|v){return Err("non-pristine lease boundary".into());}
         let mut batch=pack_patch(&page,rects,token,base,now.source)?;
-        let (mut wall_cpu,_)=prepare_walls(&page,wall_cpu,Some(&keys))?;
+        let (mut wall_cpu,_)=prepare_walls(&page,wall_cpu,Some(&keys),history.as_deref().map(Vec::as_slice))?;
         batch.wall_bytes=Some(std::mem::take(&mut wall_cpu.patches));
         Ok((page,batch,wall_cpu,None))
     });
@@ -2115,7 +2172,7 @@ fn synchronize(world: &mut World) {
                 let rects=page.refresh_dirty_tiles(&frost,&keys,now.source)?;
                 if !page.pristine_boundary.iter().all(|b|*b)||!page.pristine_outer_ring(){return Err("pilot changed outer seam".into());}
                 let batch=pack_patch(&page,rects,token,base,now.source)?;
-                let (wall_cpu,prepared)=prepare_walls(&page,wall_cpu,Some(&keys))?;
+                let (wall_cpu,prepared)=prepare_walls(&page,wall_cpu,Some(&keys),None)?;
                 Ok((page,batch,wall_cpu,prepared))
             });
             state.patch_worker=Some((owner,now,task));state.candidate=Some(c);return;
@@ -2128,8 +2185,8 @@ fn synchronize(world: &mut World) {
                     Ok((page,origin,wall_cpu,prepared,road_field))=>{let candidate=stage(world,&mut state,finished,page,origin,wall_cpu,prepared,road_field);state.candidate=candidate;if state.lease_requested {if let Some(a)=state.candidate.take(){state.active_slot=0;state.lease_armed=false;state.swap_transition=None;state.standby=create_standby(world,&mut state,&a);state.lease_failed=state.standby.is_none();state.candidate=Some(a);}}if state.candidate.is_none(){info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason=stage-seam-or-asset",finished.id,finished.source);state.rejected=Some(finished);}else {
                         let rect=state.candidate.as_ref().and_then(|c|c.page.as_ref()).map(|page|page.rect);
                         let mut play=world.resource_mut::<NativeSessionPlay>();
-                        let edge=play.bridge.surface().map(|f|f.tile_edge());
-                        if let Some(j)=play.heightfield_journal.as_mut(){j.prune(finished.source);j.scope=rect.zip(edge).map(|(rect,tile_edge)|JournalScope{rect,tile_edge});}
+                        let edge=play.bridge.surface().map(|f|(f.tile_edge(),guard_cells(f)));
+                        if let Some(j)=play.heightfield_journal.as_mut(){j.prune(finished.source);j.scope=rect.zip(edge).map(|(rect,(tile_edge,guard))|JournalScope{rect,tile_edge,guard}); j.latest_guard_change=None;}
                     }},
                     Err(e)=>{info!("SNOW_HEIGHTFIELD_PILOT rejected chunk={:?} source={} reason={e}",finished.id,finished.source);state.rejected=Some(finished);},
                 }}
@@ -2165,7 +2222,7 @@ fn synchronize(world: &mut World) {
             rendered_dry_chunk(&terrain,grid,&geometry)?;
             let origin=geometry.chunk_origin_body;
             let page=if paged{SnowHeightfieldPage::build_virtual_chunk(&geometry,&frost,key.source)?}else{SnowHeightfieldPage::build_full_chunk(&geometry,&frost,key.source)?};
-            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,lease:leased.then(WallSlots::default),patches:Vec::new(),vertex_owners:BTreeMap::new(),displaced:Vec::new(),simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None)?;
+            let support=wall_support(&page,origin)?;let (wall_cpu,prepared)=prepare_walls(&page,WallCpu{simple_edge,lease:leased.then(WallSlots::default),patches:Vec::new(),vertex_owners:BTreeMap::new(),displaced:Arc::default(),history_owners:BTreeSet::new(),simple_runs:BTreeMap::new(),support,tiles:BTreeMap::new()},None,None)?;
             let road_field=if road{Some(packed_road_field(&layout,&terrain,grid,&page,frost.face_resolution())?)}else{None};
             Ok((page,origin,wall_cpu,prepared,road_field))
         });
@@ -2500,7 +2557,8 @@ fn observe_gpu_one(r:&RenderWitness,ack:&AtomicU64,active_ack:&AtomicU64,meshes:
                     .and_then(|id| cache.get_render_pipeline(*id))
                     .is_some()
         });
-    let ready = prepared
+    let view_exists=views.iter().any(|(view,_)|view.retained_view_entity==key);
+    let ready = view_exists && prepared
         && actual_wall
         && actual_mask
         && (if visible {
@@ -2631,7 +2689,7 @@ mod tests {
                 width: 32,
                 height: 32,
             },
-            tile_edge: 16,
+            tile_edge: 16,guard:1,
         };
         let key = |face, x, y| thaw::FrostTileKey { face, x, y };
         assert!(scope.includes(key(thaw::FrostFace::PosX, 1, 2)));

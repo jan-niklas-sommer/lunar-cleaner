@@ -50,6 +50,10 @@ pub struct SnowHeightfieldExtension {
     // xyz=planet center in static mesh local coordinates; w=nominal thickness.
     #[uniform(104)]
     center_and_depth: Vec4,
+    // Exact previously DRAWN immutable slot during a short publication tween.
+    // The non-lease path aliases its own mask, requiring no extra image.
+    #[texture(118)]
+    history_mask: Handle<Image>,
     #[texture(105)]
     mask: Handle<Image>,
     #[texture(106)]
@@ -125,6 +129,13 @@ pub struct SnowContourWallRecord {
     rows: [[f32; 4]; 10],
 }
 impl SnowContourWallRecord {
+    /// Optional interpolation endpoints for the CPU's simplified wall ABI.
+    /// These used-to-be padding scalars are ignored by exact/legacy records.
+    pub fn with_displayed_top(mut self, a:Vec3,b:Vec3)->Option<Self>{
+        if self.rows[0][3]!=2.0 || !a.is_finite() || !b.is_finite(){return None;}
+        self.rows[0][3]=3.;self.rows[7]=a.extend(b.x).to_array();
+        self.rows[6][3]=b.y;self.rows[9][3]=b.z;Some(self)
+    }
     pub fn encoded(&self)->[u8;SNOW_CONTOUR_WALL_RECORD_BYTES]{
         let mut bytes=[0;SNOW_CONTOUR_WALL_RECORD_BYTES];
         for (dst,f) in bytes.chunks_exact_mut(4).zip(self.rows.iter().flatten()) {
@@ -529,9 +540,13 @@ pub fn snow_heightfield_rebind(
     if result.extension.core_and_visible.w & 1 == 0 {
         result.extension.road_tint = mask.clone();
     }
+    result.extension.history_mask=mask.clone();
     result.extension.mask = mask;
     result.extension.core_and_visible.z = u32::from(pilot_visible);
     Some(result)
+}
+pub fn bind_heightfield_history(m:&mut SnowHeightfieldMaterial,image:Handle<Image>){
+    m.extension.history_mask=image;
 }
 /// Admit only the real bounded static page pigment, with exactly the chart
 /// sampling convention used for its worker generation (cell-centred, no gutter).
@@ -691,6 +706,7 @@ pub fn snow_heightfield_mapped_material(
             corners_low: corner_pair(corner_texels[0], corner_texels[1]),
             corners_high: corner_pair(corner_texels[2], corner_texels[3]),
             center_and_depth: planet_center_local.extend(thickness_m),
+            history_mask:mask.clone(),
             road_tint: mask.clone(),
             mask,
             snow_color,
@@ -1093,7 +1109,7 @@ mod tests {
         assert!(make(p, z, IVec2::NEG_X, 3).is_none());
         assert!(make(p, p, IVec2::X, 1).is_none());
         assert!(make(p, UVec2::new(1, 0), IVec2::X, 1).is_none());
-        assert!(make(UVec2::new(8191, 2), UVec2::new(8191, 1), IVec2::X, 2).is_none());
+        assert!(make(UVec2::new(16383, 2), UVec2::new(16383, 1), IVec2::X, 2).is_none());
         assert!(make(UVec2::new(7, 2), UVec2::new(7, 1), IVec2::NEG_X, 7).is_some());
         let shader = include_str!("../../assets/forest_preview/global_snow_heightfield.wesl");
         assert!(shader.contains("let offset=step*index;"));
@@ -1106,7 +1122,7 @@ mod tests {
         assert!(shader.contains("frost_byte(pair.xy)>0u && frost_byte(pair.zw)==0u"));
         assert!(
             shader.contains(
-                "let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw));"
+                "let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw),phase);"
             )
         );
         assert!(shader.contains("let top_a=t0*a.x+t1*a.y+t2*a.z;"));
@@ -1129,7 +1145,7 @@ mod tests {
             shader.matches("require_visible_frost(in.color);").count(),
             3
         );
-        assert!(shader.contains("round(textureLoad(mask, texel, 0).r * 255.0)"));
+        assert!(shader.contains("round(textureLoad(source, texel, 0).r * 255.0)") && shader.contains("fn frost_byte(texel:vec2<i32>)->u32 {return mask_byte(mask,texel);}"));
         assert!(shader.contains("core_and_visible.z == 0u"));
         assert!(shader.contains("const SHELL_BIAS_M: f32 = 0.003;"));
     }

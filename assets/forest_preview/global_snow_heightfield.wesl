@@ -3,7 +3,7 @@
 // positive shell is opaque and displaced; only exact zero is removed. UV0
 // addresses core cell edges, UV1 encodes the original support normal, COLOR
 // carries canonical projective page (u*w,v*w,w,1), never snow pigment.
-import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+import bevy_pbr::render::{mesh_functions, mesh_view_bindings::globals, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io as pass_io;
 @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS)
@@ -21,6 +21,7 @@ import bevy_pbr::decal::clustered::apply_decals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> corners_high: vec4<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> center_and_depth: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var mask: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(118) var history_mask: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var snow_color: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var snow_color_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var snow_normal: texture_2d<f32>;
@@ -42,7 +43,7 @@ struct ContourWallRecord {
 @if(SNOW_CONTOUR_WALL)
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var<storage,read> contour_walls:array<ContourWallRecord>;
 
-fn frost_byte(texel: vec2<i32>) -> u32 {
+fn mask_byte(source:texture_2d<f32>,texel: vec2<i32>) -> u32 {
     // Unorm R8 round-trip is exact for all 256 distinct byte values. No linear
     // filtering, gamma conversion or mips for the coverage/discard decision.
     if ((core_and_visible.w & 2u) != 0u) {
@@ -50,15 +51,32 @@ fn frost_byte(texel: vec2<i32>) -> u32 {
         let cols = (core_and_visible.x + 65u) / 64u;
         let base = ((v.y/64u)*cols + v.x/64u)*2u;
         let header = vec2<i32>(i32(base%2048u),i32(base/2048u));
-        let lo=u32(round(textureLoad(mask,header,0).r*255.0));
-        let hi=u32(round(textureLoad(mask,header+vec2<i32>(1,0),0).r*255.0));
+        let lo=u32(round(textureLoad(source,header,0).r*255.0));
+        let hi=u32(round(textureLoad(source,header+vec2<i32>(1,0),0).r*255.0));
         let entry=lo+256u*hi;
         if entry==0u {return 255u;}
         let idx=entry-1u;
         let xy=vec2<u32>((idx%32u)*64u+v.x%64u,(1u+idx/32u)*64u+v.y%64u);
-        return u32(round(textureLoad(mask,vec2<i32>(xy),0).r*255.0));
+        return u32(round(textureLoad(source,vec2<i32>(xy),0).r*255.0));
     }
-    return u32(round(textureLoad(mask, texel, 0).r * 255.0));
+    return u32(round(textureLoad(source, texel, 0).r * 255.0));
+}
+fn frost_byte(texel:vec2<i32>)->u32 {return mask_byte(mask,texel);}
+fn display_byte(texel:vec2<i32>,phase:f32)->f32 {
+    let dst=f32(mask_byte(mask,texel));
+    if phase>=1.0 {return dst;}
+    return mix(f32(mask_byte(history_mask,texel)),dst,phase);
+}
+// Main sets a millisecond stamp on both meshes before visibility extraction.
+// Each committed tween owns its two witnessed textures until even the previous
+// rendered frame is past this interval (including depth, shadows and motion).
+fn tween(tag:u32,previous:bool)->f32{
+    if tag==0u {return 1.0;}
+    let start=f32(tag-1u)*0.001;
+    var age=globals.time-start;
+    if age < -1.0 {age+=3600.0;}
+    age-=select(0.0,globals.delta_time,previous);
+    return smoothstep(0.0,0.12,age);
 }
 fn page_texel(uv: vec2<f32>) -> vec2<i32> {
     let core=vec2<i32>(core_and_visible.xy);
@@ -75,12 +93,12 @@ fn page_texel(uv: vec2<f32>) -> vec2<i32> {
     if at_max.y { texel.y=select(core.y+1,core.y,edge_owner.w!=0u); }
     return clamp(texel,vec2<i32>(0),core+vec2<i32>(1));
 }
-fn vertex_fraction(uv: vec2<f32>) -> f32 {
+fn vertex_fraction(uv: vec2<f32>,phase:f32) -> f32 {
     // Both sides of any shared page or cube boundary use the exact same
     // canonical owner; otherwise, bilinear gutter samples smooth the *height*
     // only. Interpolation does not change the fragment's R8 coverage bit.
     if any(uv<=vec2<f32>(0.0)) || any(uv>=vec2<f32>(1.0)) {
-        return f32(frost_byte(page_texel(uv)))/255.0;
+        return display_byte(page_texel(uv),phase)/255.0;
     }
     let core=vec2<i32>(core_and_visible.xy);
     let grid=uv*vec2<f32>(core)+vec2<f32>(0.5);
@@ -90,19 +108,19 @@ fn vertex_fraction(uv: vec2<f32>) -> f32 {
     let a10=clamp(a+vec2<i32>(1,0),vec2<i32>(0),core+vec2<i32>(1));
     let a01=clamp(a+vec2<i32>(0,1),vec2<i32>(0),core+vec2<i32>(1));
     let a11=clamp(a+vec2<i32>(1,1),vec2<i32>(0),core+vec2<i32>(1));
-    return mix(mix(f32(frost_byte(a00)),f32(frost_byte(a10)),t.x),mix(f32(frost_byte(a01)),f32(frost_byte(a11)),t.x),t.y)/255.0;
+    return mix(mix(display_byte(a00,phase),display_byte(a10,phase),t.x),mix(display_byte(a01,phase),display_byte(a11,phase),t.x),t.y)/255.0;
 }
 fn decode_normal(o:vec2<f32>)->vec3<f32> {
     var n=vec3<f32>(o,1.0-abs(o.x)-abs(o.y));
     if n.z<0.0 { n=vec3<f32>((vec2<f32>(1.0)-abs(n.yx))*select(vec2<f32>(-1.0),vec2<f32>(1.0),n.xy>=vec2<f32>(0.0)),n.z); }
     return normalize(n);
 }
-fn displaced(p:vec3<f32>,uv:vec2<f32>,normal:vec3<f32>)->vec3<f32> {
+fn displaced(p:vec3<f32>,uv:vec2<f32>,normal:vec3<f32>,phase:f32)->vec3<f32> {
     // Existing authored support normal, not camera up. Full-depth uniform
     // edges retain the exact nominal shell thickness. Minimum depth only
     // avoids coplanar fighting where a positive cell lies in a coarse mixed
     // triangle; zero cells are discarded before any depth/shadow write.
-    let depth=max(SHELL_BIAS_M, center_and_depth.w*vertex_fraction(uv));
+    let depth=max(SHELL_BIAS_M, center_and_depth.w*vertex_fraction(uv,phase));
     return p+normal*depth;
 }
 @if(SNOW_CONTOUR_WALL)
@@ -137,7 +155,7 @@ fn wall_texels_live(record:ContourWallRecord,along:f32)->bool {
     return frost_byte(pair.xy)>0u && frost_byte(pair.zw)==0u;
 }
 @if(SNOW_CONTOUR_WALL)
-fn wall_vertex(slot:vec2<f32>)->ContourVertex {
+fn wall_vertex(slot:vec2<f32>,phase:f32)->ContourVertex {
     let index=u32(slot.x);
     if index>=arrayLength(&contour_walls) {
         return ContourVertex(vec3<f32>(0.0),vec3<f32>(0.0,1.0,0.0),slot.x,0.0,vec2<f32>(0.0));
@@ -160,9 +178,13 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
         // Straight vertical chord: no per-cell support triangle splitting.
         // Height/lighting use the same authored Earth normals and frost mask,
         // but internal kinks are deliberately only a visual approximation.
-        var top=displaced(bottom,endpoint.xy,support_normal);
-        if record.support0.w==2.0 {
+        var top=displaced(bottom,endpoint.xy,support_normal,phase);
+        if record.support0.w>=2.0 {
             top=select(record.support2.xyz,record.uv_oct2.xyz,at_b);
+            if record.support0.w==3.0 && phase<1.0 {
+                let prior=select(record.bary_b.xyz,vec3<f32>(record.bary_b.w,record.bary_a.w,record.outward.w),at_b);
+                top=mix(prior,top,phase);
+            }
         }
         let point=select(bottom,top,corner>=2u);
         let scatter_normal=normalize(record.outward.xyz*0.35+support_normal*0.65);
@@ -173,9 +195,9 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
     // DO NOT evaluate a new height at the boundary point: the actual top is
     // a rasterized triangle of the THREE displaced shared source vertices.
     // Barycentric interpolation of those same vertices is exactly its line.
-    let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw));
-    let t1=displaced(p1,record.uv_oct1.xy,decode_normal(record.uv_oct1.zw));
-    let t2=displaced(p2,record.uv_oct2.xy,decode_normal(record.uv_oct2.zw));
+    let t0=displaced(p0,record.uv_oct0.xy,decode_normal(record.uv_oct0.zw),phase);
+    let t1=displaced(p1,record.uv_oct1.xy,decode_normal(record.uv_oct1.zw),phase);
+    let t2=displaced(p2,record.uv_oct2.xy,decode_normal(record.uv_oct2.zw),phase);
     let a=record.bary_a.xyz;let b=record.bary_b.xyz;
     let bottom_a=p0*a.x+p1*a.y+p2*a.z;
     let bottom_b=p0*b.x+p1*b.y+p2*b.z;
@@ -208,8 +230,10 @@ fn wall_vertex(slot:vec2<f32>)->ContourVertex {
 @vertex
 fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     let raw=pass_io::decompress_vertex(v,v.instance_index);
+    let tag=mesh_functions::get_tag(v.instance_index);
+    let phase=tween(tag,false);
     @if(SNOW_CONTOUR_WALL)
-    let wall=wall_vertex(raw.uv);
+    let wall=wall_vertex(raw.uv,phase);
     @if(SNOW_CONTOUR_WALL)
     let normal=wall.normal;
     @if(SNOW_CONTOUR_WALL)
@@ -217,7 +241,7 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     @if(!SNOW_CONTOUR_WALL)
     let normal=decode_normal(raw.uv_b);
     @if(!SNOW_CONTOUR_WALL)
-    let p=displaced(raw.position,raw.uv,normal);
+    let p=displaced(raw.position,raw.uv,normal,phase);
     let model=mesh_functions::get_world_from_local(v.instance_index);
     var out:pass_io::VertexOutput;
     out.world_position=mesh_functions::mesh_position_local_to_world(model,vec4<f32>(p,1.0));
@@ -236,18 +260,21 @@ fn vertex(v:pass_io::Vertex)->pass_io::VertexOutput {
     @if(!SNOW_CONTOUR_WALL)
     out.uv_b=raw.uv_b;
     @if(SNOW_CONTOUR_WALL)
-    out.color=vec4<f32>(wall.id,wall.along,1.0,1.0);
+    out.color=vec4<f32>(wall.id,wall.along,1.0,phase);
     @if(!SNOW_CONTOUR_WALL)
-    out.color=raw.color;
+    out.color=vec4<f32>(raw.color.xyz,phase);
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index=v.instance_index;
     @if(VISIBILITY_RANGE_DITHER)
     out.visibility_range_dither=mesh_functions::get_visibility_range_dither_level(v.instance_index,model[3]);
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
-        // Static mesh motion/rebase remains correct; actual prior frost
-        // geometry is deliberately not simulated in this visual pilot.
+        let prior_phase=tween(tag,true);
+        @if(SNOW_CONTOUR_WALL)
+        let prior_position=wall_vertex(raw.uv,prior_phase).position;
+        @if(!SNOW_CONTOUR_WALL)
+        let prior_position=displaced(raw.position,raw.uv,normal,prior_phase);
         let prev=mesh_functions::get_previous_world_from_local(v.instance_index);
-        out.previous_world_position=mesh_functions::mesh_position_local_to_world(prev,vec4<f32>(p,1.0));
+        out.previous_world_position=mesh_functions::mesh_position_local_to_world(prev,vec4<f32>(prior_position,1.0));
     }
     return out;
 }
@@ -262,7 +289,21 @@ fn require_visible_frost(projective:vec4<f32>) {
         let uv=projective.xy/projective.z;
         // Projective ratio on the original support, not displaced position.
         if any(uv<vec2<f32>(-0.00001)) || any(uv>vec2<f32>(1.00001)) {discard;}
-        if frost_byte(page_texel(uv))==0u {discard;}
+        let px=page_texel(uv);
+        let target=frost_byte(px)>0u;
+        // Only transitioning zero-sign cells change coverage. This fixed
+        // cell-space ordered pattern does not swim with a moving camera or
+        // disagree between the color, shadow, depth and motion passes.
+        let alpha=projective.w;
+        if alpha<0.99999 {
+            let from=mask_byte(history_mask,px)>0u;
+            if from!=target{
+                let t=vec2<u32>(floor(clamp(uv,vec2<f32>(0.0),vec2<f32>(1.0))*vec2<f32>(core_and_visible.xy)*4.0));
+                let order=array<u32,16>(0u,8u,2u,10u,12u,4u,14u,6u,3u,11u,1u,9u,15u,7u,13u,5u);
+                let d=(f32(order[(t.x&3u)+4u*(t.y&3u)])+0.5)/16.0;
+                if !select(from,target,alpha>=d) {discard;}
+            }else if !target {discard;}
+        }else if !target {discard;}
     }
 }
 // Prepass/Shadow: same vertex displacement and exact coverage guard, both
