@@ -3097,8 +3097,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -3111,8 +3111,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "Main ed82aa96: adaptive-snow explicit verified Medium final-art local QA entry 36/36 Python, actual preflight Exit0; exact normal1c67b8dc two receipts+0 blank+motion native PASS. E250 other paid/save/Koop/other sizes open.",
-      "updated": "2027-01-01T00:50:43+00:00"
+      "note": "Extending existing native station QA for actual same-slot last safe body+heading/pitch Save/Leave/Continue, only examples/support/forest_session_station_autoproof.rs in current agent assignment; no GPU or normal user save. Prior fleet/economy evidence retained.",
+      "updated": "2027-01-02T13:52:29+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3561,5 +3561,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:51:06+00:00"
+  "reported_at": "2027-01-02T13:52:30+00:00"
 }
