@@ -3304,14 +3304,14 @@
     },
     {
       "task": "RESUME-POSE-CODEC-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_compact_extended_checkpoint.rs",
         "src/forest_planet/global_player_resume_pose.rs"
       ],
-      "note": "User requested last verified safe Solo pose on resume. Isolated backwards-compatible paged Solo codec + exact tests only; Doti owner capture remains pending handoff. No new product default.",
-      "updated": "2027-01-02T13:49:11+00:00"
+      "note": "8cfce986 (local candidate) explicit paged Solo V2 footer with V1 read compatibility, strict canonical and writer checks; safe invalid metadata fallback, 5 extracted/standalone tests PASS. Needs Doti owner/re-export handoff and full build/native proof. Not Main source or acceptance.",
+      "updated": "2027-01-02T13:54:17+00:00"
     }
   ],
   "acks": [
@@ -3561,5 +3561,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2027-01-02T13:53:45+00:00"
+  "reported_at": "2027-01-02T13:54:19+00:00"
 }
